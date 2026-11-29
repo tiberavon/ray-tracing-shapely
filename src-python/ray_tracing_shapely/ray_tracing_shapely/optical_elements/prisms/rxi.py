@@ -221,6 +221,10 @@ class RXIOptic(BasePrism):
 
         self.mirrors: List['Mirror'] = self._add_mirror_coating(breakpoints_deg)
 
+    def objects(self) -> List[Any]:
+        """The dome and its mirror coating: everything the RXI puts into a scene."""
+        return [self] + list(self.mirrors)
+
     # =========================================================================
     # s1 breakpoint / refinement machinery
     # =========================================================================

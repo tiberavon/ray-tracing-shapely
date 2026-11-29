@@ -191,7 +191,7 @@ format for nested lists and records. By convention the file is named
 | `objects[i].object` | **A primitive** — an object the engine builds from a record of its own fields: its `serialize()` record, with `type` the JavaScript simulator's type name (`"Mirror"`, `"Glass"`, `"Beam"`, `"PointSource"`, `"Detector"`, …). | record |
 | `objects[i].recipe`, `.args` | **A designed element** — one built from requirements: the name of its constructor (`"TIRCollimator"`, `"RRLens"`, …) and the arguments it was built with, by name, defaults included. A point is written `{"$point": [x, y]}`, a role or mechanism `{"$enum": "Role", "value": "wall"}`. | text, record |
 | `objects[i].part_of`, `.attribute`, `.index` | **A part** — an object an element's constructor made: the entry of the element that made it, and where the element keeps it (`primary`, entry 0). It is taken from the rebuilt element, not built again. | whole number, text, whole number (optional) |
-| `objects[i].in_scene` | `false` for an element written only because the scene holds its parts; it is built and not added. Absent means true. | true or false, optional |
+| `objects[i].in_scene` | `false` for an element written only because the scene holds its parts, or for a part the scene does not hold; it is built and not added. Absent means true. An element's entry that no part entry names opens with all of its parts (its `objects()`), each named after it. | true or false, optional |
 | `objects[i].role`, `.edge_labels` | The object's role, and its edges' labels (`{"0": ["B", "Base"]}`), where they were set by hand. | text, record, optional |
 
 Lengths are in the scene's own length unit, and angles in degrees where an

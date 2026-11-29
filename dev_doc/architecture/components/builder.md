@@ -31,6 +31,55 @@ Its other parameters are its form, and a change rebuilds it through the scene
 file, so a value its constructor refuses comes back as that refusal, with the
 scene as it was.
 
+## What the numbers mean, on the page
+
+A form of coordinates is only usable if the person can see where they fall,
+and a designed element's arguments only make sense together. So:
+
+- **The canvas has guides**, drawn by the page under the scene and never
+  saved: a grid at a round spacing (about 90 screen pixels between labelled
+  lines, finer lines between), the axes through the origin, the coordinates
+  of the labelled lines along the bottom and left edges, and a scale bar. The
+  pointer's coordinates and the view's size are in the canvas's corner. With
+  snapping on, the snap grid is drawn as dots; turned on with a grid too fine
+  or too coarse to see, it takes the drawn grid's finer spacing.
+- **A designed element's form starts from a working design, scaled to the
+  view** (`builder/starters.py`). Each recipe has an example known to build,
+  with its extent and which of its arguments are points and lengths. The
+  form's suggestion is that example scaled to `VIEW_SHARE` of the view and
+  centred in it: points and lengths scale, angles, indices and counts do not.
+  Values the person has not changed follow the view as it is zoomed and
+  panned. Each parameter shows its unit (scene units, degrees, or none) and
+  a line of help from its constructor's docstring. A choice its help names
+  (`"spline"` or `"polyline"`) is a dropdown. A selected designed element
+  shows the same help, and the points its arguments name are marked and
+  labelled on the canvas.
+- **A designed element shows what each argument did.** A parameter of a
+  selected element whose class draws it has an eye button. Pressed, the
+  argument's overlay is drawn on the element, the rays faded under it, and
+  its caption replaces the parameter's help; Esc or a second press hides
+  it. The overlay comes from the construction the element kept, so it is
+  the design's own geometry, not an illustration: an RR lens's etendue
+  is the two hyperbolas its seeds lie on, each seed angle its seed on its
+  hyperbola with the angle drawn, its index the design rays bending at the
+  seeds, its points per section the first section's points among the
+  points grown from them; an RX's or XR's acceptance angle is its two edge
+  bundles, and its lengths are dimensions between the points they place.
+  The class says what it draws (`parameter_overlays()`, in the shapes of
+  `optical_elements.overlays`). The editor passes it in the selection, and
+  an overlay that fails to draw is left out, not the selection.
+- **Each source says how many rays it emits.** The ray density is in the
+  toolbar. It applies to every source: a point source emits `500 × density`
+  rays, a beam one per `1 / density` of its width, and none if it is
+  narrower. That rule is the JavaScript simulator's and is kept, so a beam
+  that emits nothing is said, in the status line and in its properties, with
+  buttons to raise the density.
+- **A file is chosen, not only typed.** Browse lists a folder's subfolders
+  and JSON files (a host with no file dialog, such as a notebook, has no
+  other way). Open and Save refuse a missing path, a folder or a missing file
+  with the reason, the scene unchanged. A fault the editor did not foresee is
+  shown as an error by the widget, not left to freeze the page.
+
 ## The sculpt mode
 
 **Sculpt**, with a designed glass selected, edits it by its handles with its
@@ -99,6 +148,7 @@ names as `placement_points`, its directions left as they are.
 | `builder/agentic.py` | The eight sculpt tools an agent uses, added to the tool lists by an explicit `register()` (`KA7`): `sculpt_start`, `list_flux_tubes`, `describe_flux_tube`, `list_sculpt_handles`, `preview_handle_move`, `apply_handle_move`, `undo_handle_move`, `sculpt_report`. They send the editor's own `sculpt_*` messages, to the scene the notebook attaches (`attach`: a scene, an editor, or a builder widget, whose page is refreshed after each change so a person watches the agent work). Plain dicts, errors as values, names listed, arguments checked, lists capped (`KA2`–`KA9`). |
 | `builder/editor.py` | `SceneEditor`: the scene, the selection, the palette, construction and drags through the objects' hooks, properties through `property_schema` and key paths, designed elements through `recipe_parameters`, undo and redo as scene-file snapshots, save and open, the view (zoom about a point, pan, fit) and a quick trace after each change. `state()` is everything a view draws, as JSON, with each object's designed element and recipe, and a point object's place (`at`). |
 | `builder/sculpt.py` | `SculptSession`: the sculpt mode's state and rules. The tubes as cut and the bundles as aimed (their seeds replayed on every trace), the estimate of a move (`estimate`), the events between two traces (`events_between`), the preview limit of each edge measured at each apply (`learn`), and the handles a view draws. |
+| `builder/starters.py` | What a designed element's form starts from: `EXAMPLES` (per recipe, a design known to build, its extent, its point and length arguments, a summary, and help where the docstring has none), `suggested_args(recipe, viewbox)` (the example scaled into the view), `parameter_info(recipe)` (each parameter's help and unit). A test checks every example's recorded extent against the built one. |
 | `builder/server.py` | `python -m ray_tracing_shapely.builder.server`: one editor served on standard input and output, in JSON lines (`serve_lines`, which `graph.server` uses too), for a host that is not a notebook. It takes the editor's messages, plus `hello` (the page's module and CSS, so the host serves the very page this version draws with) and `load_text` (a document's text as the scene). Every reply carries the scene file's text for the host's document. That text is withheld while an object is half-built, and when the document could not be read, so a document is never overwritten with something it did not say. |
 | `builder/widget.py` | `scene_builder(scene=None, path=None)`: the editor as an `anywidget` widget. The page's JavaScript is one module with no build step: the canvas, the handles, the drag preview, the palette with a form for a designed element's arguments, the scene as a tree (each designed element with its parts; a row selects, a hover highlights), and a property form built from the selected object's schema. Each object has a grip: an invisible copy of its drawing whose stroke is the click extent wide, above the rays and labels, so a press within 10 screen pixels of an object takes it rather than panning; a press that still hits none picks the nearest point object (a point source) within the same extent. Rays, labels' layer aside, and the handles take no clicks: a handle shows where to grab, and the object's own hit test finds the part. A press on empty canvas pans; the **Pan** button makes every drag pan, objects included, until pressed again or Esc. |
 
@@ -108,6 +158,8 @@ names as `placement_points`, its directions left as they are.
 - `analysis.scene_file`: the scene file, the primitive and recipe registries, `recipe_parameters`.
 - `svg_renderer`: the drawing, with each object's identity on its elements.
 - `flows.widget.find_files`: the scene files offered by Open.
+- `core.glass_spans.outline_coords` and a curved mirror's `sample_points`: an object's extent, which Fit frames.
+- A designed element's `parameter_overlays()` (`optical_elements.overlays`), where its class has one: the RR lens, the RX and the XR concentrators.
 
 ## Promises this component makes and relies on
 

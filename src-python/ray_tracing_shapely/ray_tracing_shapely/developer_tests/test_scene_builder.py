@@ -344,3 +344,19 @@ def test_the_state_gives_point_objects_their_place_and_parts_their_element():
     assert element["owner"] is None and element["recipe"] == "XRConcentrator"
     assert parts and all(p["recipe"] == "XRConcentrator" and p["type"] == "SplineMirror" for p in parts)
     assert ed.handle({"type": "select", "name": parts[0]["name"]})["selected"]["name"] == xr.name   # a part selects its element
+
+
+def test_an_xr_placed_from_its_form_comes_with_its_primary_which_moves_with_it():
+    # KW-BUILDER-02: the primary was left out, so the light passed where it should reflect
+    from ray_tracing_shapely.builder import starters
+    ed = SceneEditor(quick_max_rays=0)
+    st = ed.handle({"type": "place", "name": "XRConcentrator", "args": starters.EXAMPLES["XRConcentrator"].args})
+    assert st["error"] is None
+    assert [(o["type"], o["owner"]) for o in st["objects"]] == [("XRConcentrator", None),
+                                                               ("SplineMirror", "XRConcentrator1")]
+    primary = ed.scene.objs[1]
+    assert primary in ed._obj("XRConcentrator1").objects()
+    before = min(y for _, y in primary.points)
+    ed._move_recipe(ed._obj("XRConcentrator1"), 0.0, 1.0)
+    assert len(ed.scene.objs) == 2 and min(y for _, y in ed.scene.objs[1].points) == pytest.approx(before + 1.0)
+

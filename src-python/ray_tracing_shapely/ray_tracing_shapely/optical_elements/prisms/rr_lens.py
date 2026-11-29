@@ -353,5 +353,92 @@ class RRLens(BasePrism):
         vertices = n_right + n_left + x_left + x_right
         return vertices
 
+    def parameter_overlays(self) -> dict:
+        """What each argument did, drawn on the lens (`optical_elements.overlays`): the edge
+        points and the axis, the two seed hyperbolas the etendue shapes, each seed on its
+        hyperbola, the design rays the index bends, the first points of each surface."""
+        from ..overlays import Overlay, extent, outline_overlay, size_of
+
+        e1, e2, r1, r2 = self.e1, self.e2, self.r1, self.r2
+        N, X = self.seed_N, self.seed_X
+        outline = list(self.polyline_vertices)
+        box = extent(list(outline) + [e1, e2, r1, r2], grow=0.25)
+        L = size_of(box)
+        h_E = hyp(e1, e2, self.etendue, 1.0)
+        h_R = hyp(r1, r2, self.etendue, 1.0)
+        axis = [(self.axis_x, box[1]), (self.axis_x, box[3])]
+        out = {}
+
+        edge = Overlay("The edge points: light from the emitter E1E2 is sent to the receiver "
+                       "R1R2. The lens is symmetric about the vertical line midway between them "
+                       "(dashed): the right half is designed, the left half is its mirror image.")
+        edge.line([e1, e2], "key").line([r1, r2], "key").line(axis, "guide")
+        for p, label in ((e1, "E1"), (e2, "E2"), (r1, "R1"), (r2, "R2")):
+            edge.point(p, label)
+        for name in ("e1", "e2", "r1", "r2"):
+            out[name] = edge.as_dict()
+
+        def hyperbolas(o: Overlay, which: str = "both") -> Overlay:
+            if which in ("both", "E"):
+                o.curve(h_E, 0.0, 2.0 * math.pi, box, "locus")
+            if which in ("both", "R"):
+                o.curve(h_R, 0.0, 2.0 * math.pi, box, "locus")
+            return o
+
+        o = Overlay(f"Etendue U = {self.etendue:g}: the seeds lie on two hyperbolas, the points "
+                    f"whose distances to E1 and E2 (and to R1 and R2) differ by U/2 = "
+                    f"{self.etendue / 2:g}. A larger U opens the hyperbolas and moves the seeds; "
+                    "it is the light the lens accepts from the emitter.")
+        hyperbolas(o).point(e1, "E1", "guide").point(e2, "E2", "guide")
+        o.point(r1, "R1", "guide").point(r2, "R2", "guide").point(N, "N").point(X, "X")
+        out["etendue"] = o.as_dict()
+
+        for name, seed, label, n_seed, F, G, which, deg in (
+                ("seed_n_angle_deg", N, "N", self.n_seed_N, e1, e2, "E", self.seed_n_angle_deg),
+                ("seed_x_angle_deg", X, "X", self.n_seed_X, r1, r2, "R", self.seed_x_angle_deg)):
+            surface = "N surface (facing the emitter)" if label == "N" else "X surface (facing the receiver)"
+            fl, gl = ("E1", "E2") if which == "E" else ("R1", "R2")
+            o = Overlay(f"Seed angle φ = {deg:g}°: picks the seed {label}, the {surface}'s first "
+                        f"point, on the hyperbola with foci {fl} and {gl}. φ is measured at {fl} "
+                        f"from the direction {fl}→{gl}, counter-clockwise (the arc). The surface is grown from "
+                        "this point, with the normal drawn.")
+            hyperbolas(o, which)
+            a = math.atan2(G[1] - F[1], G[0] - F[0])
+            o.line([F, (F[0] + 2 * L * math.cos(a), F[1] + 2 * L * math.sin(a))], "guide", arrow=True)
+            o.line([F, seed], "guide").point(F, fl, "guide").point(G, gl, "guide")
+            r, phi = 0.5 * L, math.radians(deg) % (2.0 * math.pi)
+            o.curve(lambda t: (F[0] + r * math.cos(a + t), F[1] + r * math.sin(a + t)), 0.0, phi,
+                    box, "key", samples=90)
+            o.normal(seed, n_seed, L).point(seed, label)
+            out[name] = o.as_dict()
+
+        # the design rays through the seeds, as the first-section fan starts from them
+        end = self.CO_1[-1].p
+        o = Overlay(f"Refractive index n = {self.n_lens:g}: how much the rays bend at each surface. "
+                    "The rays from E1 and from E2 both refract at the seed N and leave the X "
+                    "surface toward R1; every point of both surfaces is placed so that such "
+                    "rays keep the same optical path.")
+        o.ray([e1, N, X, r1], "E1").ray([e2, N, end, r1], "E2")
+        o.normal(N, self.n_seed_N, 0.6 * L).normal(X, self.n_seed_X, 0.6 * L)
+        o.point(N, "N").point(X, "X").point(e1, "E1", "guide").point(e2, "E2", "guide").point(r1, "R1", "guide")
+        out["n"] = o.as_dict()
+
+        Np = self.n_points_per_section
+        o = Overlay(f"Points per section N_p = {Np}: the first section of each surface, "
+                    f"{Np + 1} points each (bright), on the X surface from the rays leaving N "
+                    "and on the N surface from the rays leaving X (fans drawn). The rest of each "
+                    "surface (faint) is grown from them, out to the axis. More points per "
+                    "section, a finer surface.")
+        o.points(self.n_surface_points, "faint").points(self.x_surface_points, "faint")
+        for q in self.CO_1:
+            o.line([N, q.p], "faint")
+        for q in self.CO_2:
+            o.line([X, q.p], "faint")
+        o.points(self.CO_1, "key").points(self.CO_2, "key").point(N, "N", "guide").point(X, "X", "guide")
+        out["n_points_per_section"] = o.as_dict()
+
+        out["edges"] = outline_overlay(self).as_dict()
+        return out
+
 
 __all__ = ['RRLens']

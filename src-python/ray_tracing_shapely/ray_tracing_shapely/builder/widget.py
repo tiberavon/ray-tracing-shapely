@@ -71,7 +71,10 @@ def _builder_class() -> type:
             if (message or {}).get("type") == "refresh":
                 self.refresh()
                 return self.state
-            self.editor.handle(message or {})
+            try:
+                self.editor.handle(message or {})
+            except Exception as exc:                 # noqa: BLE001 -- a fault shown, not a page left frozen
+                self.editor.error = f"internal error on {(message or {}).get('type')!r}: {type(exc).__name__}: {exc}"
             self.refresh()
             return self.state
 
@@ -116,9 +119,21 @@ const svgEl = (tag, attrs = {}) => {
 // A number as shown: 12 significant digits, so 1e-15 of noise reads as 0.
 const shown = (v) => (typeof v === "number" && Number.isFinite(v)) ? Number(v.toPrecision(12)) : v;
 
+// The choices a text parameter's help names, quoted ("spline" or "polyline"); none if fewer than two.
+const choicesOf = (spec) => {
+  if (spec.type || kindOf(spec.annotation) !== "text" || typeof spec.default !== "string") return null;
+  const found = [...new Set([...String(spec.help || "").matchAll(/["']([a-z_]+)["']/g)].map((m) => m[1]))];
+  return found.length >= 2 && found.includes(spec.default) ? found : null;
+};
+
 // A form field for a property (schema entry) or a recipe parameter; calls done(value).
 function field(spec, value, done) {
   const t = spec.type || kindOf(spec.annotation);
+  const choices = choicesOf(spec);
+  if (choices) {
+    const s = el("select", {}, choices.map((c) => el("option", { value: c, selected: c === value }, c)));
+    s.addEventListener("change", () => done(s.value)); return s;
+  }
   if (t === "boolean") {
     const c = el("input", {type: "checkbox"}); c.checked = !!value;
     c.addEventListener("change", () => done(c.checked)); return c;
@@ -132,13 +147,17 @@ function field(spec, value, done) {
     return s;
   }
   if (t === "point") {
-    const v = value || {x: 0, y: 0}, isList = Array.isArray(v);
-    const xi = el("input", {type: "number", step: "any", value: shown(isList ? v[0] : v.x)});
-    const yi = el("input", {type: "number", step: "any", value: shown(isList ? v[1] : v.y)});
-    const go = () => done(isList || spec.annotation ? [Number(xi.value), Number(yi.value)]
-                                                     : {x: Number(xi.value), y: Number(yi.value)});
+    // An unset optional point shows empty, not (0, 0); a pair that is not a position (a range of
+    // indices) is labelled from/to.
+    const v = value ?? null, isList = Array.isArray(v) || (v === null && !!spec.annotation);
+    const at = (i) => v === null ? "" : shown(Array.isArray(v) ? v[i] : (i ? v.y : v.x));
+    const xi = el("input", {type: "number", step: "any", value: at(0)});
+    const yi = el("input", {type: "number", step: "any", value: at(1)});
+    const go = () => { if (xi.value === "" || yi.value === "") return;
+      done(isList ? [Number(xi.value), Number(yi.value)] : {x: Number(xi.value), y: Number(yi.value)}); };
     xi.addEventListener("change", go); yi.addEventListener("change", go);
-    return el("span", {class: "rsb-point"}, "x", xi, "y", yi);
+    const [a, b] = /range/.test(spec.name || "") ? ["from", "to"] : ["x", "y"];
+    return el("span", {class: "rsb-point"}, a, xi, b, yi);
   }
   if (t === "number") {
     const i = el("input", {type: "number", step: "any", value: shown(value) ?? ""});
@@ -166,9 +185,9 @@ function render({ model, el: root }) {
 
   // The canvas is one element for the widget's life: its listeners and the pointer capture
   // survive every redraw, and during a drag only its drawing is replaced (paint).
-  let canvasBox = null;
+  let canvasBox = null, svgHost = null, readout = null, explainBox = null;
   const cur = () => model.get("state");
-  const svgOf = () => canvasBox && canvasBox.querySelector("svg");
+  const svgOf = () => svgHost && svgHost.querySelector("svg");
   const toSceneWith = (m, evt) => { const svg = svgOf(); const pt = svg.createSVGPoint();
     pt.x = evt.clientX; pt.y = evt.clientY; const p = pt.matrixTransform(m); return { x: p.x, y: -p.y }; };
   const toSceneNow = (evt) => toSceneWith(svgOf().getScreenCTM().inverse(), evt);
@@ -224,11 +243,113 @@ function render({ model, el: root }) {
         for (const n of svg.querySelectorAll(`[data-uuid="${o.uuid}"]`)) n.classList.add("rsb-hover");
   };
 
+  // A round step (1, 2 or 5 times a power of ten) at least `raw` long.
+  const niceStep = (raw) => { const p = 10 ** Math.floor(Math.log10(raw));
+    for (const m of [1, 2, 5, 10]) if (m * p >= raw * (1 - 1e-9)) return m * p; return 10 * p; };
+  // The drawn grid's spacings: labelled lines about 90 px apart, and four or five finer lines between.
+  const spacing = (px) => { const major = niceStep(90 * px), m = Math.round(major / 10 ** Math.floor(Math.log10(major)));
+    return { major, minor: major / (m === 2 ? 4 : 5) }; };
+  const label = (v) => String(Number(v.toPrecision(10)));
+  // Scene units per screen pixel, as the canvas is drawn now (its width, not the editor's nominal one).
+  const pixel = (s) => { const svg = svgOf(), w = svg && svg.getBoundingClientRect().width;
+    return w ? s.view.viewbox[2] / w : 1 / s.view.scale; };
+  const decimals = (px) => Math.max(0, Math.min(12, -Math.floor(Math.log10(px))));
+
+  // The guides, under the scene: a grid at a round spacing (about 90 px between labelled lines), the
+  // axes through the origin, the coordinates of the labelled lines along the bottom and left edges,
+  // and a scale bar. With snapping on, the snap grid as dots, when they are far enough apart to see.
+  function guides(svg, s) {
+    if (memo.guides === false) return;
+    const [vx, vy, vw, vh] = s.view.viewbox, px = pixel(s);
+    const { major, minor } = spacing(px);
+    const g = svgEl("g", { class: "rsb-guides" }), lines = svgEl("g", { transform: "scale(1, -1)" });
+    const line = (x1, y1, x2, y2, cls) => lines.append(svgEl("line", { x1, y1, x2, y2, class: cls }));
+    for (const [step, cls] of [[minor, "rsb-grid-minor"], [major, "rsb-grid-major"]]) {
+      if (step / px < 6) continue;
+      for (let x = Math.ceil(vx / step) * step; x <= vx + vw; x += step) line(x, vy, x, vy + vh, cls);
+      for (let y = Math.ceil(vy / step) * step; y <= vy + vh; y += step) line(vx, y, vx + vw, y, cls);
+    }
+    if (vx <= 0 && 0 <= vx + vw) line(0, vy, 0, vy + vh, "rsb-axis");
+    if (vy <= 0 && 0 <= vy + vh) line(vx, 0, vx + vw, 0, "rsb-axis");
+    const gs = s.settings.grid_size;
+    if (s.settings.snap_to_grid && gs / px >= 8 && (vw / gs) * (vh / gs) < 4000)
+      for (let x = Math.ceil(vx / gs) * gs; x <= vx + vw; x += gs)
+        for (let y = Math.ceil(vy / gs) * gs; y <= vy + vh; y += gs)
+          lines.append(svgEl("circle", { cx: x, cy: y, r: 1.2 * px, class: "rsb-snap" }));
+    g.append(lines);
+    const text = (x, y, t, anchor, cls = "rsb-guide-label") => {
+      const n = svgEl("text", { x, y, "text-anchor": anchor, "font-size": 10 * px, class: cls }); n.textContent = t; g.append(n); };
+    for (let x = Math.ceil(vx / major) * major; x <= vx + vw; x += major)       // svg y is the scene's -y
+      if (x - vx > 30 * px && vx + vw - x > 14 * px) text(x, -vy - 4 * px, label(x), "middle");
+    for (let y = Math.ceil(vy / major) * major; y <= vy + vh; y += major)
+      if (y - vy > 16 * px) text(vx + 4 * px, -y - 3 * px, label(y), "start");
+    // the scale bar, bottom right: one labelled spacing
+    const bx = vx + vw - 16 * px - major, by = -vy - 22 * px, tick = 4 * px;
+    const bar = svgEl("path", { d: `M ${bx} ${by - tick} V ${by} H ${bx + major} V ${by - tick}`, class: "rsb-scalebar" });
+    g.append(bar);
+    text(bx + major / 2, by - 4 * px, `${label(major)} unit${major === 1 ? "" : "s"}`, "middle", "rsb-guide-label rsb-scalebar-label");
+    const bg = svg.querySelector(":scope > rect");
+    if (bg) bg.after(g); else svg.prepend(g);
+  }
+
+  // An argument's overlay (optical_elements.overlays): lines and points in scene coordinates,
+  // y up, each drawn in its style; context first, what the argument sets on top.
+  const OVERLAY_ORDER = ["faint", "locus", "guide", "normal", "ray", "key"];
+  function drawOverlay(ov, px) {
+    const g = svgEl("g", { class: "rsb-explain" });
+    const P = ([x, y]) => `${x} ${-y}`;
+    const text = ([x, y], t, cls) => {
+      const e = svgEl("text", { x: x + 5 * px, y: -y - 5 * px, "font-size": 11 * px, class: `rsb-ex-label ${cls}` });
+      e.textContent = t; g.append(e);
+    };
+    const shapes = [...ov.shapes].sort((a, b) => OVERLAY_ORDER.indexOf(a.style) - OVERLAY_ORDER.indexOf(b.style));
+    for (const sh of shapes) {
+      const cls = `rsb-ex-${sh.style}`;
+      if (sh.kind === "line" && sh.points.length > 1) {
+        const pts = sh.points;
+        g.append(svgEl("path", { d: "M " + pts.map(P).join(" L "), class: `rsb-ex-line ${cls}` }));
+        if (sh.arrow) {
+          const [x1, y1] = pts[pts.length - 2], [x2, y2] = pts[pts.length - 1];
+          const a = Math.atan2(y2 - y1, x2 - x1), h = 9 * px, w = 0.4;
+          const side = (t) => [x2 - h * Math.cos(a + t), y2 - h * Math.sin(a + t)];
+          g.append(svgEl("path", { d: `M ${P(side(-w))} L ${P([x2, y2])} L ${P(side(w))} Z`, class: `rsb-ex-head ${cls}` }));
+        }
+        if (sh.label) {
+          const a = pts[0], b = pts[pts.length - 1];
+          text(sh.arrow && pts.length > 2 ? a : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], sh.label, cls);
+        }
+      } else if (sh.kind === "point") {
+        g.append(svgEl("circle", { cx: sh.at[0], cy: -sh.at[1], r: (sh.style === "faint" ? 2.5 : 3.5) * px,
+                                   class: `rsb-ex-point ${cls}` }));
+        if (sh.label) text(sh.at, sh.label, cls);
+      }
+    }
+    return g;
+  }
+  const eyeIcon = (on) => {
+    const i = svgEl("svg", { viewBox: "0 0 24 24", width: 16, height: 16, "aria-hidden": "true" });
+    i.append(svgEl("path", { d: "M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z", fill: "none", stroke: "currentColor", "stroke-width": 2 }));
+    i.append(svgEl("circle", { cx: 12, cy: 12, r: 3.2, fill: on ? "currentColor" : "none", stroke: "currentColor", "stroke-width": 2 }));
+    return i;
+  };
+
+  // The pointer's position, and the view's size, in scene units, in the canvas's corner.
+  const showPointer = (evt) => {
+    const s = cur(); if (!readout || !s || !svgOf()) return;
+    const px = pixel(s), d = decimals(px), [, , vw, vh] = s.view.viewbox;
+    const view = `view ${label(Number(vw.toPrecision(3)))} × ${label(Number(vh.toPrecision(3)))}`;
+    if (!evt) { readout.textContent = view; return; }
+    const p = toSceneNow(evt);
+    readout.textContent = `x ${p.x.toFixed(d)}  y ${p.y.toFixed(d)} · ${view}`;
+  };
+
   function paint(s) {
-    canvasBox.innerHTML = s.svg;
+    svgHost.innerHTML = s.svg;
     const svg = svgOf();
     if (!svg) return;
     svg.removeAttribute("width"); svg.removeAttribute("height");
+    guides(svg, s);
+    if (readout && !readout.textContent.startsWith("x ")) showPointer(null);
     // Each object's grip: an invisible copy of what is drawn, its stroke the click extent wide
     // (10 screen pixels each side), above the rays and the labels, so a press near an object
     // takes it rather than panning; a 2 px line or a label over it is no longer a near miss.
@@ -250,7 +371,25 @@ function render({ model, el: root }) {
       for (const n of svg.querySelectorAll(`[data-uuid="${sel.uuid}"]`)) n.classList.add("rsb-selected");
       for (const h of sel.handles || [])
         overlay.append(svgEl("circle", { cx: h.x, cy: h.y, r: 4 / s.view.scale, class: "rsb-handle" }));
+      // a designed element's defining points, marked and named, so its form's numbers have a place
+      const explaining = memo.explain && memo.explain.name === sel.name && (sel.overlays || {})[memo.explain.key];
+      if ((sel.points || []).length && !explaining) {     // an overlay marks its own points
+        const px = pixel(s), marks = svgEl("g", { class: "rsb-defpoints" });
+        for (const q of sel.points) {
+          const a = 4 * px;
+          marks.append(svgEl("path", { d: `M ${q.x - a} ${-q.y - a} L ${q.x + a} ${-q.y + a} M ${q.x - a} ${-q.y + a} L ${q.x + a} ${-q.y - a}`,
+                                       class: "rsb-defpoint" }));
+          const t = svgEl("text", { x: q.x + 5 * px, y: -q.y - 5 * px, "font-size": 10 * px, class: "rsb-defpoint-label" });
+          t.textContent = q.name.toUpperCase(); marks.append(t);
+        }
+        svg.append(marks);
+      }
     }
+    // one argument's overlay, asked for by its eye button: what that argument did, on the element
+    const ex = sel && memo.explain && memo.explain.name === sel.name && (sel.overlays || {})[memo.explain.key];
+    if (explainBox) { explainBox.textContent = ex ? `Showing ${memo.explain.key} (Esc hides it)` : ""; explainBox.hidden = !ex; }
+    svg.classList.toggle("rsb-explaining", !!ex);         // the rays faded under it
+    if (ex) svg.append(drawOverlay(ex, pixel(s)));
     if (s.sculpt) {
       const active = drag && drag.sculpt && drag.sculpt.handle_id;
       for (const h of s.sculpt.handles)
@@ -274,8 +413,14 @@ function render({ model, el: root }) {
   function canvas() {
     if (canvasBox) return canvasBox;
     const box = canvasBox = el("div", { class: "rsb-canvas" });
+    svgHost = el("div", { class: "rsb-svg" });
+    readout = el("div", { class: "rsb-readout" });
+    explainBox = el("div", { class: "rsb-explain-caption", hidden: true });
+    box.append(svgHost, readout, explainBox);
+    box.addEventListener("pointerleave", () => { readout.textContent = ""; showPointer(null); });
     box.addEventListener("pointermove", (evt) => {
       if (!svgOf()) return;
+      if (!(drag && drag.pan)) showPointer(evt);
       if (drag && drag.pan) {
         const p = toSceneWith(drag.m0, evt), vb = drag.vb;
         drag.dx = p.x - drag.start.x; drag.dy = p.y - drag.start.y;
@@ -346,7 +491,10 @@ function render({ model, el: root }) {
         send({ type: "select", name: o.name });
     });
     box.tabIndex = 0;                                   // Esc leaves the Pan mode
-    box.addEventListener("keydown", (evt) => { if (evt.key === "Escape" && memo.panMode) { memo.panMode = false; redraw(); } });
+    box.addEventListener("keydown", (evt) => {
+      if (evt.key !== "Escape") return;
+      if (memo.panMode) { memo.panMode = false; redraw(); } else if (memo.explain) { memo.explain = null; redraw(); }
+    });
     box.addEventListener("wheel", (evt) => {
       if (!svgOf()) return;
       evt.preventDefault();
@@ -384,28 +532,62 @@ function render({ model, el: root }) {
     }
   }
 
+  // How each primitive is drawn, for its button's tooltip.
+  const HOW = { PointSource: "click where it goes", Beam: "press at one end of the beam, drag to the other",
+    SingleRay: "press where the ray starts, drag towards where it goes",
+    AngleSource: "press at the source, drag towards its direction", Glass: "click each corner; click the first to close",
+    SphericalLens: "press at one end of its axis, drag to the other" };
   function palette(s) {
     const cur = s.tool && s.tool.name;
     const prims = s.palette.primitives.map((n) =>
-      el("button", { class: "rsb-tool" + (cur === n ? " rsb-on" : ""),
+      el("button", { class: "rsb-tool" + (cur === n ? " rsb-on" : ""), title: `${n}: ${HOW[n] || "press at one end, drag to the other"}`,
                      onclick: () => { memo.recipe = null; send({ type: "tool", name: cur === n ? null : n }); } }, n));
-    const select = el("select", {
-      onchange: (e) => { memo.recipe = e.target.value || null; memo.args = {}; redraw(); } },
+    const select = el("select", { title: "a designed element: its form opens on the right",
+      onchange: (e) => { memo.recipe = e.target.value || null; memo.args = {}; if (memo.recipe && s.tool) send({ type: "tool", name: null }); else redraw(); } },
       el("option", { value: "" }, "Designed element…"),
       s.palette.recipes.map((r) => el("option", { value: r.name, selected: memo.recipe === r.name }, r.name)));
-    const out = [el("div", { class: "rsb-row" },
-      el("button", { class: "rsb-tool" + (!cur ? " rsb-on" : ""), onclick: () => send({ type: "tool", name: null }) }, "Select"),
-      prims), el("div", { class: "rsb-row" }, select)];
-    const r = memo.recipe && s.palette.recipes.find((x) => x.name === memo.recipe);
-    if (r) {
-      const rows = r.parameters.filter((p) => p.name !== "position").map((p) =>
-        el("label", { class: "rsb-param" + (p.required ? " rsb-required" : "") }, p.name,
-           field(p, memo.args[p.name] ?? p.default, (v) => { memo.args[p.name] = v; })));
-      out.push(el("div", { class: "rsb-recipe" }, rows,
-        el("button", { onclick: () => send({ type: "tool", name: r.name, args: memo.args }) },
-           r.parameters.some((p) => p.name === "position") ? "Place: click on the canvas" : "Place")));
-    }
-    return out;
+    return [el("div", { class: "rsb-title" }, "Draw"),
+      el("div", { class: "rsb-palette" },
+        el("button", { class: "rsb-tool" + (!cur ? " rsb-on" : ""), title: "select and move objects",
+                       onclick: () => send({ type: "tool", name: null }) }, "Select"), prims),
+      el("div", { class: "rsb-title" }, "Add"), select];
+  }
+
+  // A designed element's form: its example scaled into the view, each parameter with its unit and
+  // help, the ones a design is usually changed by first, the rest under "More".
+  function recipeForm(s, r) {
+    const value = (p) => memo.args[p.name] !== undefined ? memo.args[p.name] : (p.suggested ?? p.default);
+    const row = (p) => el("label", { class: "rsb-param" + (p.required ? " rsb-required" : "") },
+      el("span", {}, p.name.replace(/_deg$/, ""), p.unit ? el("span", { class: "rsb-unit" }, ` (${p.unit})`) : null,
+         memo.args[p.name] !== undefined ? el("span", { class: "rsb-edited", title: "changed from the suggestion" }, " ●") : null),
+      field(p, value(p), (v) => { memo.args[p.name] = v; redraw(); }),
+      p.help ? el("span", { class: "rsb-help" }, p.help) : null);
+    const hasPosition = r.parameters.some((p) => p.name === "position");
+    const main = r.parameters.filter((p) => p.name !== "position" && (p.required || p.suggested !== null && p.suggested !== undefined));
+    const more = r.parameters.filter((p) => p.name !== "position" && !main.includes(p));
+    const args = () => Object.fromEntries(r.parameters.map((p) => [p.name, value(p)])
+      .filter(([, v]) => v !== null && v !== undefined));
+    // Placing can take seconds (an SMS design is computed): the buttons say so until the answer.
+    const place = (at, evt) => { memo.placing = true;
+      const buttons = evt && evt.target.closest(".rsb-row"); if (buttons) buttons.replaceChildren(el("span", { class: "rsb-note" }, "Building…"));
+      send({ type: "place", name: r.name, args: args(), at }); };
+    const center = () => { const [vx, vy, vw, vh] = s.view.viewbox; return [vx + vw / 2, vy + vh / 2]; };
+    return el("div", { class: "rsb-form" },
+      el("div", { class: "rsb-title" }, `New ${r.name}`),
+      r.summary ? el("div", { class: "rsb-hint" }, r.summary) : null,
+      el("div", { class: "rsb-hint rsb-small-note" }, "Starts from a working design scaled to the view. The values you " +
+         "have not changed (no ●) follow the view as you zoom and pan."),
+      main.map(row),
+      more.length ? el("details", {}, el("summary", {}, `More (${more.length})`), more.map(row)) : null,
+      el("div", { class: "rsb-row" },
+        hasPosition ? [el("button", { class: "rsb-primary", onclick: (e) => place(center(), e) }, "Place in view"),
+                       el("button", { title: "then click on the canvas where it goes",
+                                      onclick: () => { memo.awaitClick = true; send({ type: "tool", name: r.name, args: args() }); } },
+                          "Place by clicking")]
+                    : el("button", { class: "rsb-primary", onclick: (e) => place(undefined, e) }, "Place"),
+        el("button", { title: "back to the suggestion, scaled to the view as it is now",
+                       onclick: () => { memo.args = {}; redraw(); } }, "Reset"),
+        el("button", { onclick: () => { memo.recipe = null; memo.args = {}; if (s.tool) send({ type: "tool", name: null }); else redraw(); } }, "Cancel")));
   }
 
   function tree(s) {
@@ -431,17 +613,67 @@ function render({ model, el: root }) {
 
   function inspector(s) {
     const sel = s.selected;
-    if (!sel) return el("div", { class: "rsb-hint" }, s.tool ? `Placing ${s.tool.name}: click and drag on the canvas`
-      : "Click an object to select it; drag it, or a handle, to change it. Shift snaps to directions, ctrl mirrors or copies, alt toggles the grid.");
+    if (!sel) {
+      if (s.tool) return el("div", { class: "rsb-hint" }, `Placing ${s.tool.name}: ` +
+        (s.tool.kind === "recipe" ? "click on the canvas where it goes." : `${HOW[s.tool.name] || "press at one end, drag to the other"}.`),
+        el("div", {}, el("button", { onclick: () => send({ type: "tool", name: null }) }, "Cancel")));
+      return el("div", { class: "rsb-hint" },
+        el("p", {}, "Add an object from the left: a primitive is drawn on the canvas, a designed element has a form."),
+        el("p", {}, "Click an object to select it; drag it, or one of its handles, to change it. Shift snaps to directions, " +
+                    "ctrl mirrors or copies, alt toggles the snapping."),
+        el("p", {}, "Drag the empty canvas to pan; the wheel zooms about the pointer. The pointer's coordinates are in the canvas's corner."));
+    }
+    const overlays = sel.overlays || {};
     const rows = (sel.properties || sel.parameters || []).map((p) => {
       const key = p.key ?? p.name;
-      return el("label", { class: "rsb-param" }, (p.label || p.name) + (p.unit ? ` (${p.unit})` : ""),
-        field(p, p.value, (v) => send({ type: "set", name: sel.name, key, value: v })));
+      const ov = overlays[key], on = !!ov && !!memo.explain && memo.explain.name === sel.name && memo.explain.key === key;
+      const eye = ov ? el("button", { class: "rsb-eye" + (on ? " rsb-on" : ""), type: "button",
+          title: on ? "hide it (Esc)" : "show on the element what this does",
+          "aria-pressed": on ? "true" : "false", "aria-label": `show ${key} on the element`,
+          onclick: (e) => { e.preventDefault(); memo.explain = on ? null : { name: sel.name, key }; redraw(); } }, eyeIcon(on)) : null;
+      return el("label", { class: "rsb-param" + (on ? " rsb-explaining" : "") },
+        el("span", { class: "rsb-param-head" },
+          el("span", {}, p.label || String(key).replace(/_deg$/, ""), p.unit ? el("span", { class: "rsb-unit" }, ` (${p.unit})`) : null),
+          eye),
+        field(p, p.value, (v) => send({ type: "set", name: sel.name, key, value: v })),
+        on ? el("span", { class: "rsb-help rsb-explain-text" }, ov.caption) : p.help ? el("span", { class: "rsb-help" }, p.help) : null);
     });
+    const anyEye = Object.keys(overlays).length > 0;
+    const density = s.settings.ray_density;
+    const emits = sel.emits === undefined ? null : el("div", { class: "rsb-emits" + (sel.emits ? "" : " rsb-error") },
+      sel.emits ? `Emits ${sel.emits} ray${sel.emits === 1 ? "" : "s"} at ray density ${density}.`
+                : `Emits no rays at ray density ${density}: a beam emits one per ${Number((1 / density).toPrecision(3))} units of its width.`,
+      el("div", { class: "rsb-row" }, "Ray density (all sources):",
+        el("button", { title: "halve the ray density", onclick: () => send({ type: "settings", ray_density: density / 2 }) }, "÷2"),
+        el("button", { title: "double the ray density", onclick: () => send({ type: "settings", ray_density: density * 2 }) }, "×2"),
+        sel.emits ? null : el("button", { title: "ten times the ray density", onclick: () => send({ type: "settings", ray_density: density * 10 }) }, "×10")));
     return el("div", {},
       el("div", { class: "rsb-title" }, `${sel.name}`, el("span", { class: "rsb-type" }, ` ${sel.recipe || sel.type}`)),
+      emits,
+      anyEye ? el("div", { class: "rsb-hint" }, "The eye by a parameter shows on the element what it does.") : null,
       rows,
       el("button", { class: "rsb-danger", onclick: () => send({ type: "delete", name: sel.name }) }, "Delete"));
+  }
+
+  // A folder's subfolders and scene files, for a host with no file dialog: a folder opens, a file
+  // fills the path (a double click opens it).
+  function browser(s) {
+    const b = s.browse; if (!b) return null;
+    const sep = b.dir.includes("\\") && !b.dir.includes("/") ? "\\" : "/";
+    const join = (name) => b.dir.replace(/[\\/]$/, "") + sep + name;
+    const pick = (path) => { memo.path = path; redraw(); };
+    return el("div", { class: "rsb-browse" },
+      el("div", { class: "rsb-row" }, el("b", {}, b.dir),
+        b.parent ? el("button", { onclick: () => send({ type: "browse", dir: b.parent }) }, "↑ Up") : null,
+        el("button", { onclick: () => send({ type: "browse", close: true }) }, "Close")),
+      el("div", { class: "rsb-browse-list" },
+        b.entries.length ? b.entries.map((e) => el("div", {
+            class: "rsb-browse-entry" + (e.dir ? " rsb-dir" : e.scene ? " rsb-scene" : "") + (memo.path === join(e.name) ? " rsb-on" : ""),
+            title: e.dir ? "open this folder" : "click to choose, double-click to open",
+            onclick: () => e.dir ? send({ type: "browse", dir: join(e.name) }) : pick(join(e.name)),
+            ondblclick: () => { if (!e.dir) send({ type: "open", path: join(e.name) }); } },
+          e.dir ? `${e.name}/` : e.name))
+          : el("div", { class: "rsb-hint" }, "No folders or .json files here")));
   }
 
   function sculptPanel(s) {
@@ -486,28 +718,47 @@ function render({ model, el: root }) {
     const hosted = s.host === "vscode";              // the host saves and opens the file itself
     const path = hosted ? null : el("input", { type: "text", list: "rsb-files", value: memo.path ?? s.path ?? "scene.scene.json",
                                oninput: (e) => { memo.path = e.target.value; } });
+    const sep = () => el("span", { class: "rsb-sep" });
+    const checkbox = (checked, title, onchange, text) => { const c = el("input", { type: "checkbox" }); c.checked = checked;
+      c.addEventListener("change", () => onchange(c.checked)); return el("label", { title }, c, text); };
+    // Snapping turned on with a grid that is too fine or too coarse to see: the grid set to the
+    // drawn grid's finer spacing, so what is drawn is what is snapped to.
+    const snap = (on) => {
+      const px = pixel(s), gs = s.settings.grid_size, [, , vw] = s.view.viewbox, m = { type: "settings", snap_to_grid: on };
+      if (on && (gs / px < 8 || gs > vw / 4)) m.grid_size = spacing(px).minor;
+      send(m);
+    };
     return el("div", { class: "rsb-row rsb-bar" },
       el("button", { disabled: !s.can_undo, onclick: () => send({ type: "undo" }) }, "Undo"),
       el("button", { disabled: !s.can_redo, onclick: () => send({ type: "redo" }) }, "Redo"),
-      el("button", { onclick: () => send({ type: "view", fit: true }) }, "Fit"),
+      sep(),
+      el("button", { title: "zoom to show every object", onclick: () => send({ type: "view", fit: true }) }, "Fit"),
+      el("button", { title: "zoom in", onclick: () => send({ type: "view", zoom: 1.25 }) }, "+"),
+      el("button", { title: "zoom out", onclick: () => send({ type: "view", zoom: 0.8 }) }, "−"),
       el("button", { class: memo.panMode ? "rsb-on" : "", title: "drag anywhere on the canvas to move the view (Esc leaves)",
                      onclick: () => { memo.panMode = !memo.panMode; redraw(); } }, "Pan"),
+      checkbox(memo.guides !== false, "the grid, the axes, their coordinates and a scale bar", (v) => { memo.guides = v; redraw(); }, " guides"),
+      sep(),
+      el("label", { title: "how many rays each source emits: a point source 500 × this around it, a beam one per 1/this " +
+                           "units of its width (none if it is narrower). It applies to every source." }, "ray density ",
+        el("input", { type: "number", step: "any", min: "0", class: "rsb-small", value: s.settings.ray_density,
+                      onchange: (e) => { const v = Number(e.target.value); if (v > 0) send({ type: "settings", ray_density: v }); else redraw(); } })),
+      checkbox(s.settings.snap_to_grid, "snap points to the grid (alt while dragging does the opposite)", snap, " snap"),
+      el("input", { type: "number", step: "any", class: "rsb-small", value: s.settings.grid_size, title: "the snap grid's spacing, in scene units",
+                    onchange: (e) => send({ type: "settings", grid_size: Number(e.target.value) }) }),
+      sep(),
       s.sculpt ? el("button", { class: "rsb-on", onclick: () => send({ type: "sculpt_stop" }) }, "Sculpting")
         : el("button", { disabled: !(s.selected && s.selected.kind === "recipe"),
                          title: "edit the selected designed glass by its handles, its light in view",
                          onclick: () => send({ type: "sculpt_start", glass: s.selected.name }) }, "Sculpt"),
-      el("button", { onclick: () => send({ type: "view", zoom: 1.25 }) }, "+"),
-      el("button", { onclick: () => send({ type: "view", zoom: 0.8 }) }, "−"),
-      el("label", {}, (() => { const c = el("input", { type: "checkbox" }); c.checked = s.settings.snap_to_grid;
-        c.addEventListener("change", () => send({ type: "settings", snap_to_grid: c.checked })); return c; })(), " grid"),
-      el("input", { type: "number", class: "rsb-small", value: s.settings.grid_size, title: "grid size",
-                    onchange: (e) => send({ type: "settings", grid_size: Number(e.target.value) }) }),
-      !hosted && [path, el("datalist", { id: "rsb-files" }, (s.files || []).map((f) => el("option", { value: f }))),
-        el("button", { onclick: () => send({ type: "save", path: path.value }) }, "Save"),
-        el("button", { onclick: () => send({ type: "open", path: path.value }) }, "Open"),
+      !hosted && [sep(), path, el("datalist", { id: "rsb-files" }, (s.files || []).map((f) => el("option", { value: f }))),
+        el("button", { class: s.browse ? "rsb-on" : "", title: "choose a file or a folder",
+                       onclick: () => send(s.browse ? { type: "browse", close: true } : { type: "browse" }) }, "Browse…"),
+        el("button", { title: "open the scene file in the box", onclick: () => send({ type: "open", path: path.value }) }, "Open"),
+        el("button", { title: "save the scene to the file in the box", onclick: () => send({ type: "save", path: path.value }) }, "Save"),
         el("button", { title: "Write the scene in the web simulator's format (phydemo.app/ray-optics)",
                        onclick: () => send({ type: "export_web", path: path.value.replace(/(\.scene)?\.json$/, "") + ".web.json" }) },
-           "Export for the web")]);
+           "Export (web)")]);
   }
 
   function redraw() {
@@ -521,17 +772,26 @@ function render({ model, el: root }) {
       if (right && s.sculpt) right.replaceChildren(sculptPanel(s));
       return;
     }
+    if (memo.placing) {                                // the answer to a place: the form closes unless refused
+      memo.placing = false;
+      if (!s.error) { memo.recipe = null; memo.args = {}; }
+    }
+    if (memo.awaitClick && !s.tool) { memo.awaitClick = false; if (!s.error) { memo.recipe = null; memo.args = {}; } }
+    const selName = s.selected ? s.selected.name : null;   // an object selected: its properties, not the form
+    if (selName !== memo.lastSelected) { if (selName) memo.recipe = null; memo.lastSelected = selName; }
     const status = [s.error && el("span", { class: "rsb-error" }, s.error),
                     el("span", {}, `${s.objects.length} objects · ${s.trace.segments} ray segments`),
-                    s.trace.note && el("span", { class: "rsb-note" }, s.trace.note),
+                    s.trace.note && el("span", { class: "rsb-note" + (/no rays/.test(s.trace.note) ? " rsb-warn" : "") }, s.trace.note),
                     s.notice && el("span", { class: "rsb-note" }, s.notice),
                     s.path && el("span", { class: "rsb-note" }, s.path)];
+    const recipe = !s.sculpt && memo.recipe && s.palette.recipes.find((x) => x.name === memo.recipe);
     root.replaceChildren(el("div", { class: "rsb" + (s.host === "vscode" ? " rsb-vscode" : "") },
       toolbar(s),
+      browser(s),
       el("div", { class: "rsb-main" },
         el("div", { class: "rsb-left" }, palette(s), tree(s)),
         canvasBox,
-        el("div", { class: "rsb-right" }, s.sculpt ? sculptPanel(s) : inspector(s))),
+        el("div", { class: "rsb-right" }, s.sculpt ? sculptPanel(s) : recipe ? recipeForm(s, recipe) : inspector(s))),
       el("div", { class: "rsb-status" }, status)));
   }
   model.on("change:state", redraw);
@@ -544,14 +804,49 @@ export { field, kindOf };
 _CSS = r"""
 .rsb { font: 13px system-ui, sans-serif; color: #222; display: flex; flex-direction: column; gap: 6px; }
 .rsb-row { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
-.rsb-bar input[type=text] { width: 16em; }
+.rsb-bar input[type=text] { width: 12em; }
+.rsb-bar { font-size: 12px; }
+.rsb-bar button { padding: 1px 6px; }
 .rsb-small { width: 4.5em; }
-.rsb-main { display: grid; grid-template-columns: 14em 1fr 16em; gap: 8px; align-items: start; }
-.rsb-left .rsb-row { flex-direction: column; align-items: stretch; }
-.rsb-tool { text-align: left; }
+.rsb-main { display: grid; grid-template-columns: 13em 1fr 18em; gap: 8px; align-items: start; }
+.rsb-left select { width: 100%; }
+.rsb-palette { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; margin-bottom: 6px; }
+.rsb-tool { text-align: left; font-size: 12px; padding: 2px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rsb-on { background: #2b6cb0; color: white; border-color: #2b6cb0; }
-.rsb-canvas { border: 1px solid #ccc; background: white; min-height: 300px; }
+.rsb-primary { background: #2b6cb0; color: white; border: 1px solid #2b6cb0; }
+.rsb-sep { width: 1px; align-self: stretch; background: #ccc; margin: 0 4px; }
+.rsb-canvas { border: 1px solid #ccc; background: white; min-height: 300px; position: relative; }
 .rsb-canvas svg { width: 100%; height: auto; display: block; touch-action: none; cursor: crosshair; }
+.rsb-readout { position: absolute; right: 4px; top: 3px; font: 11px ui-monospace, monospace; color: #444;
+  background: rgba(255, 255, 255, 0.85); padding: 0 4px; pointer-events: none; white-space: pre; }
+.rsb-canvas .rsb-guides { pointer-events: none; }
+.rsb-grid-minor { stroke: #f0f0f0; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.rsb-grid-major { stroke: #dcdcdc; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.rsb-axis { stroke: #9a9a9a; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.rsb-snap { fill: #90a4c0; }
+.rsb-guide-label { fill: #777; font-family: system-ui, sans-serif; }
+.rsb-canvas .rsb-defpoints { pointer-events: none; }
+.rsb-defpoint { stroke: #c05621; stroke-width: 1.5px; vector-effect: non-scaling-stroke; fill: none; }
+.rsb-defpoint-label { fill: #c05621; font-family: system-ui, sans-serif; }
+.rsb-scalebar { fill: none; stroke: #333; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.rsb-scalebar-label { fill: #333; }
+.rsb-form .rsb-param { margin: 6px 0; }
+.rsb-unit { font-weight: 400; color: #666; }
+.rsb-edited { color: #d69e2e; }
+.rsb-help { font-size: 11px; color: #666; font-weight: 400; line-height: 1.3; }
+.rsb-small-note { font-size: 11px; margin: 4px 0; }
+.rsb-form details { margin: 6px 0; }
+.rsb-form summary { cursor: pointer; color: #2b6cb0; }
+.rsb-emits { margin: 4px 0 8px; font-size: 12px; }
+.rsb-warn { color: #b7791f; }
+.rsb-browse { border: 1px solid #ccc; padding: 4px 6px; background: #fafafa; }
+.rsb-browse-list { max-height: 12em; overflow-y: auto; column-width: 16em; }
+.rsb-browse-entry { cursor: pointer; padding: 1px 4px; border-radius: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rsb-browse-entry:hover { background: #ebf4ff; }
+.rsb-browse-entry.rsb-dir { color: #2b6cb0; }
+.rsb-browse-entry.rsb-scene { font-weight: 600; }
+.rsb-status .rsb-note.rsb-warn { color: #b7791f; }
+.rsb-hint p { margin: 0 0 6px; }
 .rsb-canvas.rsb-panmode svg { cursor: grab; }
 .rsb-canvas.rsb-panmode.rsb-grabbing svg { cursor: grabbing; }
 .rsb-canvas.rsb-panmode .rsb-hover { filter: none; }
@@ -581,6 +876,32 @@ _CSS = r"""
 .rsb-handle { fill: white; stroke: #d69e2e; stroke-width: 0.4; vector-effect: non-scaling-stroke; }
 .rsb-rubber { stroke: #2b6cb0; stroke-dasharray: 2 2; fill: none; vector-effect: non-scaling-stroke; }
 .rsb-param { display: grid; grid-template-columns: 1fr; gap: 2px; margin: 4px 0; }
+.rsb-param-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.rsb-eye { padding: 0 3px; line-height: 0; border: 1px solid transparent; background: none; color: #718096; cursor: pointer; }
+.rsb-eye:hover { color: #2b6cb0; border-color: #cbd5e0; }
+.rsb-eye.rsb-on { color: #b83280; border-color: #b83280; background: #fff5f7; }
+.rsb-param.rsb-explaining { background: #fff5f7; outline: 1px solid #fbb6ce; padding: 2px 4px; }
+.rsb-explain-text { color: #702459; }
+.rsb-explain-caption { position: absolute; left: 4px; top: 3px; max-width: 70%; padding: 2px 6px;
+  font: 12px system-ui, sans-serif; color: #521b41; background: rgba(255, 245, 247, 0.94);
+  border: 1px solid #fbb6ce; border-radius: 3px; pointer-events: none; }
+.rsb-explain-caption[hidden] { display: none; }
+.rsb-canvas .rsb-explain { pointer-events: none; }
+.rsb-explaining #layer-rays { opacity: 0.15; }
+.rsb-ex-line { fill: none; stroke-width: 1.5px; vector-effect: non-scaling-stroke; }
+.rsb-explain path.rsb-ex-head { stroke: none; }
+.rsb-ex-point { stroke: #fff; stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.rsb-ex-label { font-family: system-ui, sans-serif; font-weight: 600; paint-order: stroke;
+  stroke: #fff; stroke-width: 3px; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+.rsb-ex-key { stroke: #b83280; fill: #b83280; } .rsb-ex-line.rsb-ex-key { stroke-width: 2.5px; fill: none; }
+.rsb-ex-ray { stroke: #dd6b20; fill: #dd6b20; } .rsb-ex-line.rsb-ex-ray { fill: none; }
+.rsb-ex-normal { stroke: #2f855a; fill: #2f855a; } .rsb-ex-line.rsb-ex-normal { fill: none; stroke-dasharray: 4 3; }
+.rsb-ex-locus { stroke: #6b46c1; fill: #6b46c1; } .rsb-ex-line.rsb-ex-locus { fill: none; stroke-width: 1.5px; }
+.rsb-ex-guide { stroke: #4a5568; fill: #4a5568; } .rsb-ex-line.rsb-ex-guide { fill: none; stroke-dasharray: 5 4; stroke-width: 1px; }
+.rsb-ex-faint { stroke: #a0aec0; fill: #a0aec0; } .rsb-ex-line.rsb-ex-faint { fill: none; stroke-width: 0.8px; }
+.rsb-ex-point.rsb-ex-faint { stroke: none; fill: #718096; }
+.rsb-ex-label.rsb-ex-key, .rsb-ex-label.rsb-ex-ray, .rsb-ex-label.rsb-ex-guide, .rsb-ex-label.rsb-ex-locus,
+.rsb-ex-label.rsb-ex-normal, .rsb-ex-label.rsb-ex-faint { stroke: #fff; }
 .rsb-param input[type=number], .rsb-param input[type=text] { width: 100%; box-sizing: border-box; }
 .rsb-point { display: flex; gap: 3px; align-items: center; }
 .rsb-point input { width: 6em !important; }

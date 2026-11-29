@@ -321,4 +321,86 @@ class XRConcentrator(BasePrism):
         return out
 
 
+    def parameter_overlays(self) -> dict:
+        """What each argument did, drawn on the optic (`optical_elements.overlays`): the
+        receiver and the axis, the bundles the acceptance angle tilts, P0 and its normal, P1
+        and the wavefront w1 along the design ray, the seed circle's points."""
+        import math
+
+        from ..overlays import Overlay, edge_bundles, extent, outline_overlay, size_of
+        from .nonimaging_geometry import rfr
+
+        r1, r2, p0, n0, P1, W1 = self.r1, self.r2, self.p0, self.n0, self.P1, self.W1
+        cx = 0.5 * (r1[0] + r2[0])
+        mirror = [q.p for q in self.mirror_points]
+        box = extent(list(self.polyline_vertices) + mirror + [r1, r2], grow=0.1)
+        L = size_of(box)
+        axis = [(cx, box[1]), (cx, box[3])]
+        mirrored = lambda p: (2.0 * cx - p[0], p[1])  # noqa: E731 -- the right half from the left
+        th = math.radians(self.theta_deg)
+        s1 = (-math.sin(th), math.cos(th))           # w1's normal, up: its light travels along -s1
+        out = {}
+
+        o = Overlay("The receiver R1R2, in the dielectric and facing down: the primary mirror "
+                    "below sends the light up through R onto it. The optic is symmetric about "
+                    "the vertical line through its centre (dashed).")
+        o.line([r1, r2], "key").line(axis, "guide").point(r1, "R1").point(r2, "R2")
+        out["r1"] = out["r2"] = o.as_dict()
+
+        o = Overlay(f"Acceptance half-angle θ = {self.theta_deg:g}°: the two edge bundles "
+                    "falling on the primary, tilted by +θ and −θ from the vertical. One is "
+                    "sent to R1 and the other to R2; light within ±θ reaches the receiver.")
+        step = max(1, len(mirror) // 3)
+        at = mirror[step::step][:2]
+        edge_bundles(o, at + [mirrored(p) for p in at], [(-s1[0], -s1[1]), (s1[0], -s1[1])], 2.0 * L)
+        o.line(axis, "guide").line([r1, r2], "guide")
+        out["theta_deg"] = o.as_dict()
+
+        t = rfr(((r2[0] - p0[0]) / math.dist(r2, p0), (r2[1] - p0[1]) / math.dist(r2, p0)), n0, self.n_lens, 1.0)
+        ray = [r2, p0, P1, W1]
+        o = Overlay("P0: R's point on the axis, below the receiver, where the design ray from "
+                    "R2 leaves the dielectric. R is grown from it.")
+        o.ray(ray).point(p0, "P0").point(r2, "R2", "guide")
+        out["p0"] = o.as_dict()
+
+        o = Overlay("n0: R's normal at P0 (drawn). It sets how the ray from R2 refracts "
+                    "there, and so where P1 lies.")
+        o.normal(p0, n0, L).ray([r2, p0, (p0[0] + 1.5 * L * t[0], p0[1] + 1.5 * L * t[1])]).point(p0, "P0", "guide")
+        out["n0"] = o.as_dict()
+
+        o = Overlay(f"Refractive index n = {self.n_lens:g}: how much the ray from R2 bends "
+                    "leaving the dielectric at P0. The primary at P1 sends it up, "
+                    "perpendicular to the wavefront w1; every point keeps its optical path.")
+        o.ray(ray).normal(p0, n0, 0.6 * L).point(p0, "P0").point(P1, "P1", "guide")
+        out["n"] = o.as_dict()
+
+        o = Overlay(f"P1 extension = {math.dist(p0, P1):g}: P1, the primary's first point, this "
+                    "far from P0 along the refracted ray (the solid segment).")
+        o.ray(ray).line([p0, P1], "key", label=f"{math.dist(p0, P1):g}")
+        o.point(p0, "P0", "guide").point(P1, "P1")
+        out["p1_extension"] = o.as_dict()
+
+        v = (s1[1], -s1[0])
+        o = Overlay(f"Wavefront offset = {math.dist(P1, W1):g}: the wavefront w1, "
+                    "perpendicular to the bundle tilted +θ, passes this far from P1 (the solid "
+                    "segment). It fixes the optical path every point of the design keeps.")
+        o.ray(ray).line([P1, W1], "key", label=f"{math.dist(P1, W1):g}")
+        o.line([(W1[0] - 2 * L * v[0], W1[1] - 2 * L * v[1]), (W1[0] + 2 * L * v[0], W1[1] + 2 * L * v[1])],
+               "locus", label="w1")
+        o.point(P1, "P1", "guide").point(W1, "W1")
+        out["wavefront_offset"] = o.as_dict()
+
+        Q1 = mirrored(P1)
+        o = Overlay(f"Seed points = {len(self.seed_points)}: the primary's first points, on the "
+                    "circle arc from Q1 to P1 (bright, ends included). One chain of points "
+                    "grows from each (faint), alternating between the primary and R. More "
+                    "seed points, denser surfaces.")
+        o.points(self.lens_points, "faint").points(self.mirror_points, "faint")
+        o.points(self.seed_points, "key").point(Q1, "Q1", "guide").point(P1, "P1", "guide")
+        out["n_points_on_seed_circle"] = o.as_dict()
+
+        out["edges"] = outline_overlay(self).as_dict()
+        return out
+
+
 __all__ = ['XRConcentrator']

@@ -45,7 +45,9 @@ unchanged, gives back exactly the scene that was saved.
 - **A part comes from its owner.** An object an element's constructor made
   (an XR concentrator's primary mirrors, an RXI's mirror) is taken from the
   rebuilt element, once, so the two cannot disagree and a part is not
-  duplicated.
+  duplicated. An element is its whole optic (its `objects()`): an entry
+  that lists none of its parts opens with them all, named after it, and a
+  part the scene did not hold is written as not in it (`KW-BUILDER-02`).
 - **Checked before it is written.** Every object is rebuilt from what the
   file will hold and compared with the original. One that would not come
   back the same is refused, by name, saying how it differs; nothing is

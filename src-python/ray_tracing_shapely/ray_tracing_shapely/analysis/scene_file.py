@@ -34,9 +34,13 @@ An object is written in one of three ways:
   what lets a parameter study change ``cavity_depth`` and get the collimator
   that depth gives, rather than the old outline.
 - **A part** of a designed element (an XR concentrator's primary mirrors,
-  which its constructor builds as objects of their own) as a reference to the
-  element and the attribute holding it. Opening the file rebuilds the element,
-  then takes the part from it, so the two cannot disagree.
+  an RXI's mirror coating, which their constructors build as objects of their
+  own) as a reference to the element and the attribute holding it. Opening the
+  file rebuilds the element, then takes the part from it, so the two cannot
+  disagree. A designed element is its whole optic (`objects()`): an entry
+  that lists none of its parts (a builder's placement, a constructor block)
+  is opened with them all, named after it; a part the scene did not hold is
+  written as not in it, so it stays out.
 
 Every object carries its name, and names are unique where given: a study
 compares runs object by object ([C-LABEL-01]).
@@ -472,6 +476,12 @@ def scene_to_dict(scene: Any) -> Dict[str, Any]:
         if owner is not None and not any(owner is o for o in order):
             order.append(owner)
         i += 1
+    # A part an element has and the scene does not hold is written as not in the scene: an entry
+    # with none of its parts is opened with them all.
+    for obj in list(order):
+        for part in _extra_objects(obj):
+            if not any(part is o for o in order):
+                order.append(part)
     index_of = {id(o): k for k, o in enumerate(order)}
 
     entries: List[Dict[str, Any]] = []
@@ -594,10 +604,37 @@ def scene_from_dict(data: Dict[str, Any]) -> Any:
     # mirror); the file's order and membership decide instead.
     scene.objs.clear()
     scene.optical_objs.clear()
-    for entry, obj in zip(entries, built):
-        if entry.get("in_scene", True):
-            scene.add_object(obj)
+    # An element whose entry lists none of its parts is its whole optic: its parts follow it.
+    with_parts = {e["part_of"] for e in entries if "part_of" in e}
+    taken = {e["name"] for e in entries if e.get("name")}
+    for k, (entry, obj) in enumerate(zip(entries, built)):
+        if not entry.get("in_scene", True):
+            continue
+        scene.add_object(obj)
+        if "recipe" in entry and k not in with_parts:
+            for part in _extra_objects(obj):
+                part.name = _part_name(obj, part, taken)
+                scene.add_object(part)
     return scene
+
+
+def _extra_objects(obj: Any) -> List[Any]:
+    """The objects a designed element puts into a scene besides itself (an XR's primary, an
+    RXI's mirror coating): what its ``objects()`` lists, or none."""
+    listed = getattr(obj, "objects", None)
+    return [o for o in listed() if o is not obj] if callable(listed) else []
+
+
+def _part_name(owner: Any, part: Any, taken: set) -> str:
+    """A part opened with its element, named after it (``XR1_X``), unique among `taken`."""
+    base = part.name or "part"
+    if owner.name and not base.startswith(owner.name):
+        base = f"{owner.name}_{base}"
+    name, k = base, 2
+    while name in taken:
+        name, k = f"{base}{k}", k + 1
+    taken.add(name)
+    return name
 
 
 def assemble(entries: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] = None) -> Any:

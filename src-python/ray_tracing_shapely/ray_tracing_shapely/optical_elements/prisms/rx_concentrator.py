@@ -252,4 +252,67 @@ class RXConcentrator(BasePrism):
                 + list(reversed(mirror_left_only)) + mirror_right)
 
 
+    def parameter_overlays(self) -> dict:
+        """What each argument did, drawn on the optic (`optical_elements.overlays`): the
+        receiver and the axis, the two bundles the acceptance angle tilts, P0 and P1 and the
+        design ray through them, the seed circle's points."""
+        from ..overlays import Overlay, edge_bundles, extent, outline_overlay, size_of
+
+        r1, r2, P0, P1, d1, d2 = self.r1, self.r2, self.P0, self.P1, self.d1, self.d2
+        cx = 0.5 * (r1[0] + r2[0])
+        box = extent(list(self.polyline_vertices) + [r1, r2], grow=0.1)
+        L = size_of(box)
+        axis = [(cx, box[1]), (cx, box[3])]
+        mirrored = lambda p: (2.0 * cx - p[0], p[1])  # noqa: E731 -- the right half from the left
+        out = {}
+
+        o = Overlay("The receiver R1R2, immersed in the glass and facing down: the light "
+                    "entering the top is reflected by the mirror onto it. The optic is "
+                    "symmetric about the vertical line through its centre (dashed).")
+        o.line([r1, r2], "key").line(axis, "guide").point(r1, "R1").point(r2, "R2")
+        out["r1"] = out["r2"] = o.as_dict()
+
+        o = Overlay(f"Acceptance half-angle θ = {self.theta_deg:g}°: the two edge bundles, "
+                    "tilted by +θ and −θ from the vertical. The surfaces are designed so that "
+                    "the bundle tilted one way reaches R1 and the other R2; light within ±θ "
+                    "reaches the receiver.")
+        edges = [q.p for q in self.lens_points]
+        edges = edges[:: max(1, len(edges) // 3)][:3] + [mirrored(q) for q in edges[:: max(1, len(edges) // 3)][1:3]]
+        edge_bundles(o, edges, [d1, d2], 1.5 * L)
+        o.line(axis, "guide").line([r1, r2], "guide")
+        out["theta_deg"] = o.as_dict()
+
+        o = Overlay(f"Top height = {self.top_height:g}: P0, the top surface's centre, this far "
+                    "above the receiver (the dimension drawn).")
+        o.line([(cx, r1[1]), P0], "key", arrow=True, label=f"{self.top_height:g}")
+        o.line([r1, r2], "guide").point(P0, "P0")
+        out["top_height"] = o.as_dict()
+
+        ray = [(P0[0] - 1.5 * L * d2[0], P0[1] - 1.5 * L * d2[1]), P0, P1, r1]
+        o = Overlay(f"Mirror depth = {self.mirror_depth:g}: P1, the mirror's first point, this "
+                    "far from P0 along the ray refracted there (the solid segment). P1's "
+                    "mirror sends that ray to R1.")
+        o.ray(ray).line([P0, P1], "key", label=f"{self.mirror_depth:g}")
+        o.point(P0, "P0", "guide").point(P1, "P1").point(r1, "R1", "guide")
+        out["mirror_depth"] = o.as_dict()
+
+        o = Overlay(f"Refractive index n = {self.n_lens:g}: how much the rays bend entering the "
+                    "top. The design ray of the bundle tilted −θ refracts at P0, reflects at "
+                    "P1 and reaches R1; every point of both surfaces keeps its optical path.")
+        o.ray(ray).normal(P0, (0.0, 1.0), 0.6 * L).point(P0, "P0").point(P1, "P1").point(r1, "R1", "guide")
+        out["n"] = o.as_dict()
+
+        Q1 = mirrored(P1)
+        o = Overlay(f"Seed points = {len(self.seed_points)}: the mirror's first points, on the "
+                    "circle arc from Q1 to P1 (bright, ends included). One chain of points "
+                    "grows from each (faint), alternating between the mirror and the top, "
+                    "out to the rim. More seed points, denser surfaces.")
+        o.points(self.lens_points, "faint").points(self.mirror_points, "faint")
+        o.points(self.seed_points, "key").point(Q1, "Q1", "guide").point(P1, "P1", "guide")
+        out["n_seed"] = o.as_dict()
+
+        out["edges"] = outline_overlay(self).as_dict()
+        return out
+
+
 __all__ = ['RXConcentrator']

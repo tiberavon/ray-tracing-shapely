@@ -40,15 +40,33 @@ Messages (JSON; positions in scene coordinates, y up):
 - ``{"type": "select", "name": <name | null>}``, ``{"type": "delete", "name"}``.
 - ``{"type": "set", "name", "key", "value"}``: a primitive's property by its
   key path (``property_schema``), or a recipe's argument (``recipe_parameters``).
+- ``{"type": "place", "name": <recipe>, "args": {..}, "at"?: [x, y]}``: a
+  designed element placed at once, from its form: at ``at`` if it has a
+  ``position`` and ``at`` is given, else as its arguments say. The palette's
+  form starts from ``state()["palette"]["recipes"][i]["parameters"][j]
+  ["suggested"]``: a known design scaled into the view (`builder.starters`),
+  with each parameter's ``unit`` and ``help``.
+- ``state()["selected"]["overlays"]``, for a designed element whose class
+  draws them: per argument, a caption and shapes in scene coordinates that
+  show what the argument did (an RR lens's seed on its hyperbola), for the
+  view to draw over the element on request (`optical_elements.overlays`).
 - ``{"type": "undo"}``, ``{"type": "redo"}``.
 - ``{"type": "save", "path"}``, ``{"type": "open", "path"}``: the scene file.
   Open also reads the web simulator's files, converted; ``{"type":
   "export_web", "path"}`` writes the scene in that format. What either left
-  out is said in ``state()["notice"]``.
+  out is said in ``state()["notice"]``. A path that cannot be read or
+  written is refused with the reason, as any other message.
+- ``{"type": "browse", "dir"?}``: the folder's subfolders and scene files,
+  as ``state()["browse"]`` (``dir`` absolute, ``parent``, ``entries``), for
+  a view with no file dialog; ``{"type": "browse", "close": true}`` drops it.
 - ``{"type": "view", "zoom": f, "x", "y"}`` (about a point), ``{"type": "view",
   "pan": [dx, dy]}`` (scene units), ``{"type": "view", "fit": true}``.
 - ``{"type": "settings", "grid_size", "snap_to_grid", "ray_density",
-  "quick_max_rays"}``.
+  "quick_max_rays"}``. The ray density sets how many rays each source
+  emits: a point source ``500 * ray_density`` around it, a beam one per
+  ``1 / ray_density`` of its width (none, if it is narrower). What each
+  source emits is in ``state()["sources"]``, and a source emitting none is
+  said in ``state()["trace"]["note"]``.
 - The sculpt mode (`builder.sculpt`): ``{"type": "sculpt_start", "glass"?,
   "receiver"?, "tubes"?, "bundles"?}`` (the glass becomes a `SculptedGlass`;
   its light is cut into tubes at the receiver, its edge bundles aimed);
@@ -83,6 +101,7 @@ from ..core.mouse import Mouse, MousePoint
 from ..core.scene import Scene
 from ..core.simulator import Simulator
 from ..core.svg_renderer import SVGRenderer
+from . import starters
 from .sculpt import SculptError, SculptSession, sculptable
 
 #: The primitives the palette offers, in its order: the JavaScript
@@ -151,6 +170,7 @@ class SceneEditor:
         self._segments: List[Any] = []
         self._trace_note: Optional[str] = None
         self.sculpt: Optional[SculptSession] = None
+        self.browse: Optional[Dict[str, Any]] = None
         self.center = MousePoint(0.0, 0.0)
         if path is not None:
             self.scene = self._read(path)
@@ -240,6 +260,17 @@ class SceneEditor:
                 self._trace_note = f"quick trace stopped at {self.quick_max_rays} segments"
         except Exception as exc:                    # noqa: BLE001 -- shown, the scene kept
             self._trace_note = f"the quick trace failed: {type(exc).__name__}: {exc}"
+            return
+        dark = [name for name, n in self._sources().items() if n == 0]
+        if dark:
+            note = (f"{', '.join(dark)} {'emits' if len(dark) == 1 else 'emit'} no rays at ray density "
+                    f"{self.scene.ray_density:g}: a beam emits one ray per {1 / self.scene.ray_density:.3g} "
+                    f"units of its width. Raise the ray density.")
+            self._trace_note = note if self._trace_note is None else f"{self._trace_note}; {note}"
+
+    def _sources(self) -> Dict[str, int]:
+        """Each light source's name and the number of rays it emits at the scene's ray density."""
+        return {obj.name: emitted_rays(obj) for obj in self.scene.objs if _is_source(obj)}
 
     def viewbox(self) -> List[float]:
         """The visible region, y up: [min_x, min_y, width, height] in scene units."""
@@ -272,16 +303,7 @@ class SceneEditor:
                           trusted=p is None or p["trusted"])
 
     def _points(self, obj: Any) -> List[MousePoint]:
-        out: List[MousePoint] = []
-        for key in ("p1", "p2"):
-            p = getattr(obj, key, None)
-            if isinstance(p, dict) and "x" in p:
-                out.append(MousePoint(p["x"], p["y"]))
-        if isinstance(getattr(obj, "x", None), (int, float)) and isinstance(getattr(obj, "y", None), (int, float)):
-            out.append(MousePoint(obj.x, obj.y))
-        for p in getattr(obj, "path", None) or []:
-            out.append(MousePoint(p["x"], p["y"]))
-        return out
+        return [MousePoint(x, y) for x, y in extent_points(obj)]
 
     def fit(self) -> None:
         """Centre and scale the view on the scene's objects."""
@@ -324,14 +346,43 @@ class SceneEditor:
                                "handles": self._handles(obj)}
         if recipe:
             args = obj._construction_args
+            info = starters.parameter_info(recipe)
             out["recipe"] = recipe
-            out["parameters"] = [dict(p, value=_plain(args.get(p["name"]))) for p in sf.recipe_parameters(recipe)
-                                 if p["name"] not in ("name", "role")]
+            out["parameters"] = [dict(p, value=_plain(args.get(p["name"])), **info[p["name"]])
+                                 for p in sf.recipe_parameters(recipe) if p["name"] not in ("name", "role")]
+            # the points its arguments name (an RR lens's E1, E2, R1, R2), for the view to mark
+            out["points"] = []
+            for p in out["parameters"]:
+                v = p["value"]
+                if p["unit"] != "scene units" or not isinstance(v, list) or not v:
+                    continue
+                if isinstance(v[0], (int, float)) and len(v) == 2:
+                    out["points"].append({"name": p["name"], "x": v[0], "y": v[1]})
+                elif all(isinstance(q, list) and len(q) == 2 for q in v):
+                    out["points"].extend({"name": f"{p['name']}[{i}]", "x": q[0], "y": q[1]} for i, q in enumerate(v))
+            # what each argument did, drawn over the element, for the arguments its class can show
+            out["overlays"] = parameter_overlays(obj)
         else:
             out["properties"] = [dict(e, value=_plain(get_by_key_path(obj, e["key"], type(obj).serializable_defaults)))
                                  for e in type(obj).property_schema(obj, self.scene)
                                  if e["key"] != ""]
+        if _is_source(obj):
+            out["emits"] = emitted_rays(obj)
         return out
+
+    def _palette(self) -> Dict[str, Any]:
+        """The palette, and each designed element's form: a known design scaled into the view, each
+        parameter with its unit and help."""
+        viewbox, recipes = self.viewbox(), []
+        for r in sf.list_recipes():
+            if r in starters.NOT_IN_PALETTE:
+                continue
+            suggested, info = starters.suggested_args(r, viewbox) or {}, starters.parameter_info(r)
+            example = starters.EXAMPLES.get(r)
+            recipes.append({"name": r, "summary": example.summary if example else "",
+                            "parameters": [dict(p, suggested=_plain(suggested.get(p["name"])), **info[p["name"]])
+                                           for p in sf.recipe_parameters(r) if p["name"] not in ("name", "role")]})
+        return {"primitives": PALETTE_PRIMITIVES, "recipes": recipes}
 
     def state(self, draw: bool = True) -> Dict[str, Any]:
         """Everything a view draws: the drawing, the objects, the selection, the palette.
@@ -367,13 +418,12 @@ class SceneEditor:
             "tool": self.tool and {"name": self.tool["name"], "kind": self.tool["kind"]},
             "constructing": self._constructing is not None,
             "drag": drag,
-            "palette": {"primitives": PALETTE_PRIMITIVES,
-                        "recipes": [{"name": r, "parameters": [p for p in sf.recipe_parameters(r)
-                                                               if p["name"] not in ("name", "role")]}
-                                    for r in sf.list_recipes()]},
+            "palette": self._palette(),
             "settings": {"grid_size": self.scene.grid_size, "snap_to_grid": self.scene.snap_to_grid,
                          "ray_density": self.scene.ray_density, "quick_max_rays": self.quick_max_rays},
+            "sources": self._sources(),
             "trace": {"segments": len(self._segments), "note": self._trace_note},
+            "browse": self.browse,
             "path": self.path,
             "can_undo": bool(self._undo), "can_redo": bool(self._redo),
             "error": self.error,
@@ -394,6 +444,8 @@ class SceneEditor:
             if handler is None:
                 raise EditorError(f"unknown message type {kind!r}")
             handler(message)
+        except OSError as exc:                       # a file: missing, a folder, not allowed
+            self.error = f"{exc.strerror or type(exc).__name__}: {exc.filename}" if exc.filename else str(exc)
         except (EditorError, sf.SceneFileError, ValueError, TypeError, KeyError) as exc:
             self.error = str(exc) if isinstance(exc, (EditorError, sf.SceneFileError, SculptError)) \
                 else f"{type(exc).__name__}: {exc}"
@@ -492,10 +544,17 @@ class SceneEditor:
         self._commit(pending["before"])
 
     def _place_recipe(self, press: MousePoint, release: MousePoint) -> None:
-        name, args = self.tool["name"], copy.deepcopy(self.tool["args"])
+        self._place(self.tool["name"], self.tool["args"], [release.x, release.y])
+
+    def _place(self, name: str, args: Dict[str, Any], at: Optional[List[float]]) -> None:
+        args = copy.deepcopy(args)
         params = {p["name"]: p for p in sf.recipe_parameters(name)}
-        if "position" in params:
-            args["position"] = [release.x, release.y]
+        missing = [p for p, spec in params.items()
+                   if spec["required"] and p not in ("name", "role", "position") and args.get(p) is None]
+        if missing:
+            raise EditorError(f"{name} needs {', '.join(missing)} before it is placed")
+        if "position" in params and at is not None:
+            args["position"] = [float(at[0]), float(at[1])]
         new_name = self._new_name(name)
         self._rebuild(lambda data: data["objects"].append({"name": new_name, "recipe": name,
                                                            "args": _plain(args)}))
@@ -531,6 +590,12 @@ class SceneEditor:
         else:
             raise EditorError(f"no tool {name!r}")
         self._pending = None
+
+    def _on_place(self, m: Dict[str, Any]) -> None:
+        name = m.get("name")
+        if name not in sf.list_recipes():
+            raise EditorError(f"no designed element {name!r}; there are: {', '.join(sf.list_recipes())}")
+        self._place(name, dict(m.get("args") or {}), m.get("at"))
 
     def _on_select(self, m: Dict[str, Any]) -> None:
         name = m.get("name")
@@ -596,10 +661,18 @@ class SceneEditor:
         self.path = str(sf.save_scene(self.scene, Path(path).expanduser()))
 
     def _on_open(self, m: Dict[str, Any]) -> None:
+        if not m.get("path"):
+            raise EditorError("open needs a path: type one, or choose a file with Browse")
+        path = Path(m["path"]).expanduser()
+        if path.is_dir():
+            raise EditorError(f"{m['path']} is a folder: choose a scene file in it")
+        if not path.exists():
+            raise EditorError(f"no file {m['path']} (from {Path.cwd()})")
         scale = self.scene.scale
-        self.scene = self._read(Path(m["path"]).expanduser())
+        self.scene = self._read(path)                     # a file that is not a scene leaves the scene as it was
         self.scene.scale = scale
         self.path = str(m["path"])
+        self.browse = None
         self._name_all()
         self.selected, self.tool, self._constructing, self._pending = None, None, None, None
         self.sculpt = None
@@ -607,6 +680,25 @@ class SceneEditor:
         self._redo.clear()
         self.fit()
         self._trace()
+
+    def _on_browse(self, m: Dict[str, Any]) -> None:
+        if m.get("close"):
+            self.browse = None
+            return
+        start = m.get("dir") or (str(Path(self.path).expanduser().parent) if self.path else ".")
+        folder = Path(start).expanduser().resolve()
+        if not folder.is_dir():
+            raise EditorError(f"{start} is not a folder")
+        entries = []
+        for p in sorted(folder.iterdir(), key=lambda p: (not p.is_dir(), p.name.lower())):
+            if p.name.startswith("."):
+                continue
+            if p.is_dir():
+                entries.append({"name": p.name, "dir": True})
+            elif p.suffix == ".json":                      # scene files, and the web simulator's
+                entries.append({"name": p.name, "dir": False, "scene": p.name.endswith(".scene.json")})
+        self.browse = {"dir": str(folder), "parent": str(folder.parent) if folder.parent != folder else None,
+                       "entries": entries}
 
     def _read(self, path: Any) -> Scene:
         """A scene file: this package's, or the web simulator's, converted (what it left out said)."""
@@ -790,6 +882,63 @@ def _xy(p: Any):
     return (p["x"], p["y"]) if isinstance(p, dict) else (p.x, p.y)
 
 
+def extent_points(obj: Any) -> List[tuple]:
+    """Points spanning what an object draws: its end points, its point, its outline with its curved
+    edges sampled (not only its vertices), a curved mirror's own samples. Fit frames these."""
+    out: List[tuple] = []
+    for key in ("p1", "p2"):
+        p = getattr(obj, key, None)
+        if isinstance(p, dict) and "x" in p:
+            out.append((p["x"], p["y"]))
+    if isinstance(getattr(obj, "x", None), (int, float)) and isinstance(getattr(obj, "y", None), (int, float)):
+        out.append((obj.x, obj.y))
+    path = getattr(obj, "path", None) or []
+    if path:
+        try:
+            from ..core.glass_spans import outline_coords  # noqa: PLC0415
+            out.extend((x, y) for x, y in outline_coords(path))
+        except Exception:                            # noqa: BLE001 -- a path the spans do not read: its vertices
+            out.extend((p["x"], p["y"]) for p in path)
+    if not out and callable(getattr(obj, "sample_points", None)):
+        try:
+            out.extend((x, y) for x, y in obj.sample_points())
+        except Exception:                            # noqa: BLE001 -- nothing to frame it by
+            pass
+    return out
+
+
+def parameter_overlays(obj: Any) -> Dict[str, Any]:
+    """A designed element's overlays (`optical_elements.overlays`): per argument, a caption and
+    the shapes that show what it did; empty for a class that draws none. An overlay that fails
+    to draw is left out, never the selection with it."""
+    draw = getattr(obj, "parameter_overlays", None)
+    if draw is None:
+        return {}
+    try:
+        return _plain(draw())
+    except (ArithmeticError, ValueError, TypeError, AttributeError, IndexError):
+        return {}
+
+
+def _is_source(obj: Any) -> bool:
+    """A light source of the core: what emits rays when the trace starts (not a detector, whose start
+    clears its readings)."""
+    return ".light_source." in type(obj).__module__ and callable(getattr(obj, "on_simulation_start", None))
+
+
+def emitted_rays(obj: Any) -> int:
+    """How many rays a light source emits at its scene's ray density, as the trace would start them."""
+    try:
+        result = obj.on_simulation_start()
+    except Exception:                                # noqa: BLE001 -- the trace says why
+        return 0
+    if isinstance(result, dict):
+        result = result.get("newRays")
+    if not result:
+        return 0
+    return len(result) if isinstance(result, list) else 1
+
+
 
 def _shift_args(name: str, recipe: str, args: Dict[str, Any], dx: float, dy: float) -> None:
     """A recipe's arguments moved by (dx, dy): its ``position``, or its placement points.
@@ -818,4 +967,5 @@ def _shift_args(name: str, recipe: str, args: Dict[str, Any], dx: float, dy: flo
             args[k] = [x + dx, y + dy]
 
 
-__all__ = ["EditorError", "PALETTE_PRIMITIVES", "SceneEditor"]
+__all__ = ["EditorError", "PALETTE_PRIMITIVES", "SceneEditor", "emitted_rays", "extent_points",
+           "parameter_overlays"]

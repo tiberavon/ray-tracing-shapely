@@ -21,7 +21,9 @@ Every primitive and every designed element round-trips: built, saved, loaded,
 the same serialize(), the same names, roles and labels, the same rays when
 traced. A designed element is saved as its recipe, so changing one argument in
 the file gives what the constructor gives with that argument. Parts (an XR's
-primary mirrors, an RXI's mirror) come back as their owner's own objects, once.
+primary mirrors, an RXI's mirror) come back as their owner's own objects, once;
+an entry listing none of its parts opens with them all, and a part the scene
+did not hold stays out.
 A scene that would not come back the same is refused, by name.
 ===============================================================================
 """
@@ -218,6 +220,37 @@ def test_an_element_in_the_scene_only_through_its_parts_is_written_not_added():
     assert data["objects"][-1]["recipe"] == "XRConcentrator" and data["objects"][-1]["in_scene"] is False
     loaded = sf.scene_from_dict(data)
     assert [o.name for o in loaded.objs] == [o.name for o in scene.objs]
+
+
+@pytest.mark.parametrize("recipe, args, part_type", [
+    ("XRConcentrator", {"r1": [-0.5, 0.0], "r2": [0.5, 0.0], "theta_deg": 2.0, "p0": [0.0, -4.0],
+                        "n0": [0.0, -1.0], "n": 1.5}, "SplineMirror"),
+    ("RXIOptic", {"n": 1.5, "phi_edge_deg": 50.0, "size": 30.0, "depth": 45.0}, "Mirror"),
+])
+def test_an_entry_listing_none_of_its_parts_opens_with_them_all_once(recipe, args, part_type):
+    # KW-BUILDER-02: an XR's primary and an RXI's coating are part of the optic, so an entry with
+    # no part entries (a builder's placement, a constructor block) is opened with them
+    entries = [{"name": "a", "recipe": recipe, "args": args}, {"name": "b", "recipe": recipe, "args": args}]
+    scene = sf.assemble(entries)
+    names = [o.name for o in scene.objs]
+    assert [type(o).__name__ for o in scene.objs] == [recipe, part_type, recipe, part_type]
+    assert names[1].startswith("a_") and names[3].startswith("b_") and len(set(names)) == 4
+    a = scene.get_object_by_name("a")
+    assert scene.objs[1] in a.objects() and scene.objs[1]._built_inside is a
+
+    again = sf.scene_from_dict(sf.scene_to_dict(scene))      # its parts now listed: once, not twice
+    assert [o.name for o in again.objs] == names
+    assert [_signature(o) for o in again.objs] == [_signature(o) for o in scene.objs]
+
+
+def test_a_part_the_scene_does_not_hold_stays_out():
+    scene = Scene()
+    xr = XRConcentrator(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=2.0, p0=(0.0, -4.0), n0=(0.0, -1.0), n=1.5)
+    xr.name = "dielectric only"
+    scene.add_object(xr)
+    data = sf.scene_to_dict(scene)
+    assert [e.get("in_scene", True) for e in data["objects"]] == [True, False]
+    assert [o.name for o in sf.scene_from_dict(data).objs] == ["dielectric only"]
 
 
 def test_the_construction_record():
