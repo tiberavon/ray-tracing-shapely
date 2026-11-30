@@ -58,6 +58,7 @@ from .sms_chain import (
 )
 
 if TYPE_CHECKING:
+    from ..symmetry import SymmetrySet
     from ...core.scene import Scene
 
 
@@ -505,6 +506,24 @@ class RXIOpticDirect(BasePrism):
             if role is not None:
                 self._edge_role_tags[i] = role
             self._edge_mechanisms[label] = mechanism
+
+    def symmetry(self) -> "SymmetrySet":
+        """The mirror symmetry the construction makes (`optical_elements.symmetry`, `C-SYM-01`): the
+        halves are mirror images about ``axis``, the perpendicular bisector of R1R2, and the index
+        arithmetic of the chains is the pair map. The top is one spline in three pieces (TOP, m_T, TOP):
+        its Hermite point i and point m - 1 - i are mirror images; m_T is its own image and the two
+        TOP pieces (edges 0 and 2) each other's. The bottom mirrors m_B (edges 4 and 8) pair point i
+        with m - 1 - i; the cavity is its own image, its middle point on the axis. The vertices pair;
+        the outline is symmetric as a whole.
+
+        Raises:
+            SymmetryError: The optic has no name.
+        """
+        from ..symmetry import bisector, mirrored_glass  # noqa: PLC0415
+        if self.edges != "spline":
+            return mirrored_glass(self, bisector(self.r1, self.r2))
+        return mirrored_glass(self, bisector(self.r1, self.r2), point_pairs=(("MT", "MT"), (4, 8), ("CAV", "CAV")),
+                              edge_pairs=(("MT", "MT"), (0, 2), (4, 8), ("CAV", "CAV")))
 
 
 __all__ = ['RXIOpticDirect']

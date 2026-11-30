@@ -105,9 +105,38 @@ designed point.
   that the estimate's error stays within 10% of the change.
 - Undo is the builder's; an undo past the start leaves the mode, the glass as
   it was.
+- **A symmetric glass moves in pairs.** Where the glass's base declares its
+  symmetry (an RR lens does), a handle's mirror partner is shown when the
+  pointer is over it, and a drag moves both: the same push, the opposite turn.
+  The preview is the sum of the two first-order estimates. Alt-drag moves the
+  handle alone, a declared break. Either way the edit is written with
+  `"symmetric"` (true or false), so the file says which it was; an edit list
+  without the key moves one point, as it did before symmetric edits.
+- **The symmetry is drawn and listed.** The sculpt layer shows each mirror line
+  dashed, and a link between each pair of points coloured by its residual on a
+  fixed scale: green at 0, amber at the tolerance, red at ten times it, each
+  with its constraint id. The panel lists the constraints worst first. The
+  report is measured once per scene state, not on every drag frame.
 - **An agent sculpts through the same messages** (`builder.agentic`): it
   previews several handles, applies the best within its limit, reads the
   events, and repeats. Attached to a builder widget, the page shows each step.
+
+## How a section becomes a solid
+
+The inspector's **3D solid** row declares a designed element's generator from
+what its design offers: revolve about its axis, extrude (with its length) or
+free, or none. It is sent as `generator_declare`, is undoable, and is saved
+with the scene file in the element's entry. The profile export reads it.
+
+## Symmetry the user declares
+
+`symmetry_declare` adds constraints to the scene's own set and `symmetry_clear`
+drops them. They are undoable like any change and saved with the scene file
+under `symmetry` (scene file 1.2). Each must resolve on the scene, and the line
+it names must be given or already declared; an element's line is copied. A
+designed element's own constraints are not saved: they come back with its
+recipe. `state()["symmetry"]` carries every constraint's residual, worst first,
+with its owner (an element's name, or `user`).
 
 ## Hosts
 
@@ -145,7 +174,8 @@ names as `placement_points`, its directions left as they are.
 
 | File | What it holds |
 |---|---|
-| `builder/agentic.py` | The eight sculpt tools an agent uses, added to the tool lists by an explicit `register()` (`KA7`): `sculpt_start`, `list_flux_tubes`, `describe_flux_tube`, `list_sculpt_handles`, `preview_handle_move`, `apply_handle_move`, `undo_handle_move`, `sculpt_report`. They send the editor's own `sculpt_*` messages, to the scene the notebook attaches (`attach`: a scene, an editor, or a builder widget, whose page is refreshed after each change so a person watches the agent work). Plain dicts, errors as values, names listed, arguments checked, lists capped (`KA2`–`KA9`). |
+| `builder/agentic.py` | The fifteen tools an agent sculpts, reads symmetry and declares generators with, added to the tool lists by an explicit `register()` (`KA7`): `sculpt_start`, `list_flux_tubes`, `describe_flux_tube`, `list_sculpt_handles`, `preview_handle_move`, `apply_handle_move`, `undo_handle_move`, `sculpt_report`, and `list_symmetry_constraints`, `symmetry_report`, `declare_symmetry`, `infer_symmetry`, and `list_generators`, `declare_generator`, `reduction_report`. A move is symmetric where the glass declares a partner, unless `symmetric=false`. `list_flux_tubes` gives each tube's mirror partner and Map B difference where the scene was symmetric when the tubes were cut (the pairs are kept with the cut, so a later break shows in the differences), and `sculpt_report` gives Map A's asymmetry. They send the editor's own `sculpt_*` and `symmetry_*` messages, to the scene the notebook attaches (`attach`: a scene, an editor, or a builder widget, whose page is refreshed after each change so a person watches the agent work). Plain dicts, errors as values, names listed, arguments checked, lists capped (`KA2`–`KA9`). |
+| `builder/field_tools.py` | Six tools on the Winston-Welford method, added by an explicit `register()` (`KA7`): `etendue_between` (strings, or windows past obstacles), `vector_flux_at` (**J**, sin of the half-angle, the zone), `trace_field_line`, `design_flowline_mirrors` (a CPC, trumpet or CEC; with `add`, placed through the editor's `place`), `mirror_disturbance` (an element's measured field against its design field, in noise units), `etendue_dilution` (Map C). A field is given as segments or as a designed element of the attached scene (`agentic.attach`). Plain dicts, errors as values, names listed, arguments checked, lists capped (`KA2`–`KA9`); no name starts `flow_`. Every result carries `validity_3d` (`field_3d.validity_3d`, `C-FIELD-05`): what it says about the solid, from the element's declared generator and the scene's reduction report, or for each solid a design offers. |
 | `builder/editor.py` | `SceneEditor`: the scene, the selection, the palette, construction and drags through the objects' hooks, properties through `property_schema` and key paths, designed elements through `recipe_parameters`, undo and redo as scene-file snapshots, save and open, the view (zoom about a point, pan, fit) and a quick trace after each change. `state()` is everything a view draws, as JSON, with each object's designed element and recipe, and a point object's place (`at`). |
 | `builder/sculpt.py` | `SculptSession`: the sculpt mode's state and rules. The tubes as cut and the bundles as aimed (their seeds replayed on every trace), the estimate of a move (`estimate`), the events between two traces (`events_between`), the preview limit of each edge measured at each apply (`learn`), and the handles a view draws. |
 | `builder/starters.py` | What a designed element's form starts from: `EXAMPLES` (per recipe, a design known to build, its extent, its point and length arguments, a summary, and help where the docstring has none), `suggested_args(recipe, viewbox)` (the example scaled into the view), `parameter_info(recipe)` (each parameter's help and unit). A test checks every example's recorded extent against the built one. |

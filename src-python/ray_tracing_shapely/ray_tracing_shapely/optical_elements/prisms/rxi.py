@@ -86,6 +86,7 @@ from .base_prism import BasePrism
 from ..roles import Role
 
 if TYPE_CHECKING:
+    from ..symmetry import SymmetrySet
     from ...core.scene import Scene
     from ...core.scene_objs.mirror.mirror import Mirror
 
@@ -276,6 +277,21 @@ class RXIOptic(BasePrism):
     # =========================================================================
     # Geometry
     # =========================================================================
+
+    def symmetry(self) -> "SymmetrySet":
+        """The mirror symmetry the construction makes (`optical_elements.symmetry`, `C-SYM-01`): the
+        optic is drawn symmetric about the y-axis, turned by ``rotation`` and moved so that the centroid
+        of its vertices, which lies on that axis, is at ``position``. So ``axis`` runs through
+        ``position`` along the turned y-axis; the vertices pair about it, and the outline is symmetric
+        as a whole.
+
+        Raises:
+            SymmetryError: The optic has no name.
+        """
+        import math  # noqa: PLC0415
+        from ..symmetry import axis_line, mirrored_glass  # noqa: PLC0415
+        t = math.radians(self._rotation)
+        return mirrored_glass(self, axis_line(tuple(self._position), (-math.sin(t), math.cos(t))))
 
     def _compute_path(
         self,

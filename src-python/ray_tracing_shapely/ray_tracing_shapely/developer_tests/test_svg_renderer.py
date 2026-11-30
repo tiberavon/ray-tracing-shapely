@@ -458,8 +458,40 @@ def test_annotation_sizes_are_user_space_not_pixels():
     return True
 
 
+def test_gap_rays_are_drawn_as_upstream_draws_them():
+    """KW-CORE-04: a ray flagged ``gap`` (upstream, the first of a continuous run, for image
+    detection only) is drawn; a RaySetSource flags all of its rays, a point source some."""
+    import re
+    from ray_tracing_shapely.builder import SceneEditor
+    from ray_tracing_shapely.core.scene import Scene
+    from ray_tracing_shapely.core.scene_objs.light_source.point_source import PointSource
+    from ray_tracing_shapely.core.simulator import Simulator
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+    from ray_tracing_shapely.optical_elements.sources.ray_set_source import RaySetSource
+
+    def rays(svg):
+        return len(re.findall(r'<line class="ray"', svg))
+
+    s = Scene()
+    s.add_object(RaySetSource.from_rays(s, [(0, 0), (0, 1), (0, 2)], [(1, 0)] * 3, [1.0] * 3))
+    editor = SceneEditor(s, width=300, height=200)
+    editor.handle({'type': 'view', 'fit': True})
+    assert len(editor._segments) == 3 and all(g.gap for g in editor._segments)
+    assert rays(editor.svg()) == 3
+    s = Scene()
+    s.add_object(PointSource(s, {'x': 0.0, 'y': 0.0, 'brightness': 0.5}))
+    segments = Simulator(s, max_rays=5000).run()
+    drawn = SVGRenderer(width=200, height=200, viewbox=(-50, -50, 100, 100))
+    drawn.draw_scene(s, segments, draw_objects=False)
+    assert any(g.gap for g in segments) and rays(drawn.to_string()) == len(segments)
+    hidden = SVGRenderer(width=200, height=200, viewbox=(-50, -50, 100, 100))
+    hidden.draw_scene(s, segments, draw_objects=False, draw_gap_rays=False)
+    assert rays(hidden.to_string()) == sum(1 for g in segments if not g.gap)
+
+
 def run_all_tests():
     tests = [
+        ("gap rays are drawn, as upstream", test_gap_rays_are_drawn_as_upstream_draws_them),
         ("ray_subsample=1 (default) draws everything", test_ray_subsample_default_draws_everything),
         ("ray_subsample=N reduces drawn count", test_ray_subsample_reduces_drawn_count),
         ("ray_subsample_seed is reproducible", test_ray_subsample_seed_is_reproducible),

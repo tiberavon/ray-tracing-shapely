@@ -195,6 +195,7 @@ function render({ model, el: root }) {
   // The point object nearest the pointer within the click extent (10 screen pixels, as Python's
   // hit test): its drawn dot is too small, and the rays leaving it, to be hit by the drawing alone.
   const PICK_PX = 10;
+  const SYMMETRY_ROWS = 12;   // the panel's rows, worst first (the state carries more)
   const pickPoint = (s, p) => {
     let best = null, bestD = PICK_PX / s.view.scale;
     for (const o of s.objects || []) {
@@ -391,11 +392,21 @@ function render({ model, el: root }) {
     svg.classList.toggle("rsb-explaining", !!ex);         // the rays faded under it
     if (ex) svg.append(drawOverlay(ex, pixel(s)));
     if (s.sculpt) {
-      const active = drag && drag.sculpt && drag.sculpt.handle_id;
-      for (const h of s.sculpt.handles)
-        overlay.append(svgEl("circle", { cx: h.x, cy: h.y, r: (h.handle_id === active ? 5 : 3) / s.view.scale,
-          class: "rsb-handle rsb-sculpt-handle" + (h.handle_id === active ? " rsb-sculpt-active" : ""),
+      // the handle dragged (or under the pointer), and its mirror partner, which a drag moves with it
+      // unless the drag is a declared break (alt held)
+      const active = (drag && drag.sculpt && drag.sculpt.handle_id) || memo.hoverHandle;
+      const one = s.sculpt.handles.find((h) => h.handle_id === active);
+      const broken = drag && drag.sculpt && !drag.symmetric;
+      const partner = one && one.partner && one.partner !== one.handle_id && !broken ? one.partner : null;
+      const mate = partner && s.sculpt.handles.find((h) => h.handle_id === partner);
+      if (one && mate)
+        overlay.append(svgEl("line", { x1: one.x, y1: one.y, x2: mate.x, y2: mate.y, class: "rsb-sculpt-pair-link" }));
+      for (const h of s.sculpt.handles) {
+        const on = h.handle_id === active, paired = h.handle_id === partner;
+        overlay.append(svgEl("circle", { cx: h.x, cy: h.y, r: (on || paired ? 5 : 3) / s.view.scale,
+          class: "rsb-handle rsb-sculpt-handle" + (on ? " rsb-sculpt-active" : "") + (paired ? " rsb-sculpt-partner" : ""),
           "data-handle-id": h.handle_id }));
+      }
     }
     if (drag && !drag.pan && !drag.sculpt) preview(svg, overlay, s);
   }
@@ -430,7 +441,13 @@ function render({ model, el: root }) {
       if (drag && drag.sculpt) {
         drag.now = toSceneNow(evt);
         drag.delta = sculptDelta(drag, cur().sculpt.fine);
-        pushMove({ type: "sculpt_preview", handle_id: drag.sculpt.handle_id, kind: drag.kind, delta: drag.delta });
+        pushMove({ type: "sculpt_preview", handle_id: drag.sculpt.handle_id, kind: drag.kind, delta: drag.delta,
+                   symmetric: drag.symmetric });
+        return;
+      }
+      if (cur().sculpt && !drag && !memo.panMode) {     // sculpting: the handle under the pointer, and its partner
+        const h = pickHandle(cur(), toSceneNow(evt)), id = h ? h.handle_id : null;
+        if (id !== memo.hoverHandle) { memo.hoverHandle = id; redraw(); }
         return;
       }
       if (building()) pushMove({ type: "move", ...toSceneNow(evt), ...keys(evt) });
@@ -449,7 +466,8 @@ function render({ model, el: root }) {
       const s = cur(), p = toSceneNow(evt);
       if (s.sculpt && !memo.panMode) {                    // sculpting: a handle, or the view panned
         const h = pickHandle(s, p);
-        if (h) { drag = { start: p, now: p, sculpt: h, kind: evt.shiftKey ? "normal" : "position", delta: 0 }; redraw(); return; }
+        if (h) { drag = { start: p, now: p, sculpt: h, kind: evt.shiftKey ? "normal" : "position", delta: 0,
+                          symmetric: !evt.altKey }; redraw(); return; }
         drag = { start: p, now: p, pan: true, m0: svgOf().getScreenCTM().inverse(), vb: s.view.viewbox, dx: 0, dy: 0 };
         return;
       }
@@ -472,7 +490,8 @@ function render({ model, el: root }) {
       const s = cur();
       if (drag.sculpt) {                                // release applies: the edit recorded, the light re-traced
         const d = drag; drag = null; moveNext = null;
-        if (d.delta) send({ type: "sculpt_apply", handle_id: d.sculpt.handle_id, kind: d.kind, delta: d.delta });
+        if (d.delta) send({ type: "sculpt_apply", handle_id: d.sculpt.handle_id, kind: d.kind, delta: d.delta,
+                            symmetric: d.symmetric });
         else send({ type: "sculpt_preview", clear: true });
         return;
       }
@@ -652,7 +671,31 @@ function render({ model, el: root }) {
       emits,
       anyEye ? el("div", { class: "rsb-hint" }, "The eye by a parameter shows on the element what it does.") : null,
       rows,
+      sel.generator_offers ? generatorRow(sel) : null,
       el("button", { class: "rsb-danger", onclick: () => send({ type: "delete", name: sel.name }) }, "Delete"));
+  }
+
+  // How the element's section becomes a solid: declared by the user from what its design offers.
+  function generatorRow(sel) {
+    const g = sel.generator, offers = sel.generator_offers;
+    const label = (o) => o.kind === "revolve" ? `revolve ${o.why || ""}`.trim() : o.kind === "extrude" ? "extrude" : "free";
+    const current = g ? offers.findIndex((o) => o.kind === g.kind &&
+      (o.kind !== "revolve" || JSON.stringify(o.axis) === JSON.stringify(g.axis))) : -1;
+    const declareOffer = (i, length) => {
+      if (i < 0) { send({ type: "generator_declare", name: sel.name, generator: null }); return; }
+      const o = offers[i];
+      if (o.kind === "extrude") send({ type: "generator_declare", name: sel.name, generator: {
+        kind: "extrude", plane_axes: o.plane_axes, extrude_axis: o.extrude_axis, length: length || (g && g.length) || 1 } });
+      else if (o.kind === "revolve") send({ type: "generator_declare", name: sel.name, generator: { kind: "revolve", axis: o.axis } });
+      else send({ type: "generator_declare", name: sel.name, generator: { kind: "free" } });
+    };
+    const pick = el("select", { title: "how the section becomes a 3D solid (saved with the scene; the profile export reads it)",
+                                onchange: (e) => declareOffer(Number(e.target.value)) },
+      el("option", { value: -1, selected: current < 0 }, "not declared"),
+      offers.map((o, i) => el("option", { value: i, selected: i === current }, label(o))));
+    const length = g && g.kind === "extrude" ? el("input", { type: "number", step: "any", class: "rsb-small", value: g.length,
+      title: "the extrusion's length (scene units)", onchange: (e) => declareOffer(current, Number(e.target.value)) }) : null;
+    return el("label", { class: "rsb-param rsb-generator" }, el("span", { class: "rsb-param-head" }, "3D solid"), pick, length);
   }
 
   // A folder's subfolders and scene files, for a host with no file dialog: a folder opens, a file
@@ -676,13 +719,34 @@ function render({ model, el: root }) {
           : el("div", { class: "rsb-hint" }, "No folders or .json files here")));
   }
 
+  // The constraints, worst first, each coloured by its residual over its tolerance (as the drawing).
+  const residualColour = (r, tol, atol) => {
+    if (r.distance === null || r.angle_deg === null) return "#a0aec0";
+    const k = Math.max(r.distance / tol, r.angle_deg / atol);
+    const mix = (a, b, t) => "#" + a.map((v, i) => Math.round(v + (b[i] - v) * Math.min(Math.max(t, 0), 1))
+      .toString(16).padStart(2, "0")).join("");
+    return k <= 1 ? mix([56, 161, 105], [214, 158, 46], k) : mix([214, 158, 46], [197, 48, 48], (k - 1) / 9);
+  };
+  function symmetryPanel(sy) {
+    const shown = sy.entries.slice(0, SYMMETRY_ROWS);
+    return el("div", { class: "rsb-symmetry" },
+      el("div", { class: "rsb-title" }, `Symmetry: ${sy.holds} hold, ${sy.broken} broken` +
+                                        (sy.unresolved ? `, ${sy.unresolved} unresolved` : "")),
+      shown.map((r) => el("div", { class: "rsb-symmetry-row", "data-constraint-id": r.id, "data-status": r.status,
+                                   title: r.detail || r.id },
+        el("span", { class: "rsb-symmetry-dot", style: `background:${residualColour(r, sy.tol, sy.angle_tol_deg)}` }),
+        `${r.id.replace(/^[a-z_]+:/, "")}: ${r.status === "unresolved" ? "unresolved" : fmt(r.distance, 2)}` +
+        (r.angle_deg ? `, ${fmt(r.angle_deg, 2)}°` : ""))),
+      sy.total > shown.length ? el("div", { class: "rsb-hint" }, `${sy.total - shown.length} more hold or are nearer holding`) : null);
+  }
+
   function sculptPanel(s) {
     const sc = s.sculpt, p = sc.preview;
     const num = (value, title, done) => el("input", { type: "number", step: "any", class: "rsb-small", value: fmt(value), title,
                                                        onchange: (e) => done(Number(e.target.value)) });
     const rows = [];
     if (p) rows.push(el("div", { class: "rsb-sculpt-preview" + (p.trusted ? "" : " rsb-error") },
-      `${p.handle_id} ${p.kind === "normal" ? "turned" : "moved"} ${fmt(p.delta)}${p.kind === "normal" ? "°" : ""}: ` +
+      `${p.handle_id}${p.partner ? " and " + p.partner : ""} ${p.kind === "normal" ? "turned" : "moved"} ${fmt(p.delta)}${p.kind === "normal" ? "°" : ""}: ` +
       `${fmt(p.ratio, 2)} of its span (limit ${fmt(p.limit, 2)})`,
       p.trusted ? null : el("div", {}, "past the first-order range: release to re-trace")));
     if (sc.bundles) rows.push(el("div", { class: "rsb-title" }, "Map A: S spread per bundle"),
@@ -695,9 +759,11 @@ function render({ model, el: root }) {
     if (sc.events && sc.events.length) rows.push(el("div", { class: "rsb-title" }, "Events"),
       sc.events.map((e) => el("div", { class: "rsb-sculpt-event", "data-kind": e.kind },
         `${e.kind.replace(/_/g, " ")}${e.tube_id ? " " + e.tube_id : e.bundle_id ? " " + e.bundle_id : ""}: ${e.detail}`)));
+    if (s.symmetry) rows.push(symmetryPanel(s.symmetry));
     return el("div", { class: "rsb-sculpt" },
       el("div", { class: "rsb-title" }, `Sculpting ${sc.glass}`),
       el("div", { class: "rsb-hint" }, "Drag a handle along its normal to move its point; shift-drag to turn its tangent. " +
+                                        "A handle with a mirror partner moves it too; alt-drag moves it alone (a declared break). " +
                                         "The drag previews at first order; release records the edit and traces again."),
       el("label", { class: "rsb-param" }, "Show",
         (() => { const m = el("select", { onchange: (e) => send({ type: "sculpt_settings", map: e.target.value }) },
@@ -859,6 +925,10 @@ _CSS = r"""
 .rsb-canvas .sculpt-untrusted { opacity: 0.35; }
 .rsb-sculpt-handle { fill: white; stroke: #2d3748; }
 .rsb-sculpt-active { fill: #d69e2e; }
+.rsb-sculpt-partner { fill: #ebf4ff; stroke: #3182ce; }
+.rsb-sculpt-pair-link { stroke: #3182ce; stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; }
+.rsb-symmetry-row { font-size: 12px; margin: 1px 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rsb-symmetry-dot { display: inline-block; width: 8px; height: 8px; border-radius: 4px; margin-right: 4px; }
 .rsb-sculpt-row, .rsb-sculpt-event { font-size: 12px; margin: 2px 0; }
 .rsb-sculpt-event { color: #9c4221; }
 .rsb-sculpt-preview { margin: 4px 0; }

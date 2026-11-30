@@ -53,6 +53,21 @@ untouched by a refusal: nothing is added to it.
 `bake` turns a sculpted glass into a plain `BasePrism` through its profile
 (`export_profile`, `BasePrism.from_profile`): the same outline and labels,
 the edits' history gone.
+
+**Symmetry.** A base that declares its symmetry (`RRLens.symmetry`) declares it
+for the sculpted glass too (`symmetry`), measured on the edited outline.
+An edit with ``"symmetric": true`` moves the point and its mirror partner
+(`C-SYM-02`): the same delta along the partner's outward normal for a
+``"position"`` edit, the opposite turn for a ``"normal"`` one (a mirror runs
+the outline the other way). A point on the mirror line is its own partner:
+it moves along its normal, the line, once; turning its tangent would break
+its normal along the line and is refused. ``"symmetric": false`` moves the
+point alone, a declared break, kept in the edit list. An edit without the
+key moves the point alone, as edit lists saved before symmetric edits did.
+`profile_symmetry` says how the glass can be exported (`C-SYM-03`): as a
+solid of revolution about the base's mirror line when the edits kept every
+constraint, else ``free``, with the worst constraint that broke and by how
+much. The baked glass keeps that declaration.
 ===============================================================================
 """
 
@@ -60,7 +75,7 @@ from __future__ import annotations
 
 import copy
 import math
-from typing import Any, Dict, List, Optional, Sequence
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from ..optical_elements.prisms.base_prism import BasePrism
 from .first_order import _label
@@ -124,6 +139,8 @@ def _edit_fields(k: int, edit: Any) -> Dict[str, Any]:
         raise SculptError(f"edit {k}: index is an integer and delta a number: {exc}") from exc
     if not math.isfinite(out["delta"]):
         raise SculptError(f"edit {k}: delta must be finite, got {out['delta']}")
+    if "symmetric" in out and not isinstance(out["symmetric"], bool):
+        raise SculptError(f"edit {k}: symmetric is true or false, got {out['symmetric']!r}")
     return out
 
 
@@ -191,6 +208,7 @@ class SculptedGlass(BasePrism):
         self.__dict__.update(own)
         self.base_recipe = base["recipe"]
         spans = _spline_edges(self)
+        partners = None                                # the base's mirror pairs, read once if an edit asks
         self.edits: List[Dict[str, Any]] = []
         for k, raw in enumerate(edits):
             edit = _edit_fields(k, raw)
@@ -200,25 +218,108 @@ class SculptedGlass(BasePrism):
                 raise SculptError(f"edit {k}: edge {edit['edge']!r} is a {span.kind}, not a spline: it has no "
                                   f"handles")
             handle = fo.Handle(self.name or "", edge, edit["index"], edit["kind"], _label(self, edge))
-            try:
-                desc = fo.edited_descriptor(self, span, handle, edit["delta"])
-            except fo.FirstOrderError as exc:
-                raise SculptError(f"edit {k}: {exc}") from exc
-            self.path[span.path_indices[0]]["curve"] = desc
-            self.edits.append({"edge": _label(self, edge) or edge, "index": handle.index,
-                               "kind": handle.kind, "delta": edit["delta"]})
-            spans = _spline_edges(self)               # the edited edge, for the next edit's normal
+            moves = [(edge, handle.index, edit["delta"])]
+            if edit.get("symmetric") is True:
+                if partners is None:
+                    partners = self._partners()
+                partner = partners.get((_label(self, edge) or str(edge), handle.index))
+                if partner is None:
+                    raise SculptError(f"edit {k}: point {handle.index} of edge {edit['edge']!r} has no mirror "
+                                      f"partner in its base's symmetry; give \"symmetric\": false to move it alone")
+                p_edge = _edge_index(self, spans, k, partner[0])
+                if (p_edge, partner[1]) == (edge, handle.index):
+                    if handle.kind == "normal":
+                        raise SculptError(f"edit {k}: point {handle.index} of edge {edit['edge']!r} is on the mirror "
+                                          "line; turning its tangent breaks its normal along the line. Declare the "
+                                          "break with \"symmetric\": false")
+                else:
+                    # A mirror image runs the outline the other way: the same push along the outward
+                    # normal, the opposite turn of the tangent.
+                    moves.append((p_edge, partner[1], edit["delta"] if handle.kind == "position" else -edit["delta"]))
+            for m_edge, m_index, m_delta in moves:
+                m_span = spans[m_edge]
+                m_handle = fo.Handle(self.name or "", m_edge, m_index, handle.kind, _label(self, m_edge))
+                try:
+                    desc = fo.edited_descriptor(self, m_span, m_handle, m_delta)
+                except fo.FirstOrderError as exc:
+                    raise SculptError(f"edit {k}: {exc}") from exc
+                self.path[m_span.path_indices[0]]["curve"] = desc
+                spans = _spline_edges(self)           # the edited edge, for the next move's normal
+            kept = {"edge": _label(self, edge) or edge, "index": handle.index, "kind": handle.kind,
+                    "delta": edit["delta"]}
+            if "symmetric" in edit:
+                kept["symmetric"] = bool(edit["symmetric"])
+            self.edits.append(kept)
         _check_outline(self.path)
         self.__dict__.pop("_curve_cache", None)
         self.name = name if name is not None else original.name
 
+    def _partners(self) -> Dict[Tuple[str, int], Tuple[str, int]]:
+        """(edge label, point index) -> its mirror partner's, from the base's declared symmetry on this
+        glass (a point on the mirror line is its own partner).
+
+        Raises:
+            SculptError: The base declares no symmetry.
+        """
+        from ..optical_elements.symmetry import NormalAlong, OnLine, PointRef, Symmetric, SymmetryError  # noqa: PLC0415
+        saved = self.name
+        self.name = saved or "_"                      # the declaration names its pieces; any name will do
+        try:
+            sym = self.symmetry()
+        except SymmetryError as exc:
+            raise SculptError(f"a symmetric edit needs its base's mirror pairs: {exc}") from exc
+        finally:
+            self.name = saved
+        out: Dict[Tuple[str, int], Tuple[str, int]] = {}
+        for c in sym.constraints:
+            if isinstance(c, Symmetric) and isinstance(c.a, PointRef) and isinstance(c.b, PointRef):
+                a, b = (str(c.a.edge), c.a.index), (str(c.b.edge), c.b.index)
+                out[a], out[b] = b, a
+            elif isinstance(c, (OnLine, NormalAlong)) and isinstance(c.a, PointRef):
+                a = (str(c.a.edge), c.a.index)
+                out[a] = a
+        return out
+
+    def symmetry(self) -> Any:
+        """The symmetry its base declares (`optical_elements.symmetry`), on this glass: the same lines
+        and the same pieces, measured on the edited outline.
+
+        Raises:
+            SymmetryError: The base declares none, or this glass has no name.
+        """
+        from . import scene_file as sf  # noqa: PLC0415
+        from ..optical_elements.symmetry import SymmetryError  # noqa: PLC0415
+        make = getattr(sf.recipe_class(self.base_recipe), "symmetry", None)
+        if make is None:
+            raise SymmetryError(f"its base, a {self.base_recipe}, declares no symmetry")
+        return make(self)
+
+    def profile_symmetry(self) -> Dict[str, Any]:
+        """The profile's symmetry for this glass (`C-PROFILE-01`): ``revolve`` about its base's mirror
+        line when every constraint the base declares holds on the edited glass, else ``free``, with
+        the report's counts and its worst constraint (`C-SYM-03`)."""
+        from ..optical_elements.symmetry import declared, report_of  # noqa: PLC0415
+        sym = declared(self)
+        report = report_of(self, sym) if sym is not None else None
+        if report is None:
+            return {"kind": "free", "reason": f"its base, a {self.base_recipe}, declares no symmetry"}
+        if report.all_hold and len(sym.lines) == 1:
+            line = next(iter(sym.lines.values()))
+            return {"kind": "revolve", "axis": {"point": list(line.point), "direction": list(line.direction)}}
+        w = report.worst
+        return {"kind": "free", "reason": f"{report.broken + report.unresolved} of {len(report.entries)} symmetry "
+                                          f"constraints do not hold; the worst, {w.id}, is off by {w.distance:.3g}"}
+
     def bake(self, scene: Optional[Any] = None) -> BasePrism:
         """This glass as a plain `BasePrism`, through its profile: its outline and labels, its edits'
-        history gone."""
+        history gone. The baked glass keeps, as ``profile_symmetry``, the symmetry it can be exported
+        with: ``revolve`` when the edits kept every constraint its base declares, else ``free``."""
         from ..optical_elements.prisms.profile_export import export_profile  # noqa: PLC0415
+        declaration = self.profile_symmetry()
         profile = export_profile(self, symmetry={"kind": "free"}, physical_params={}, numerical_params={})
         baked = BasePrism.from_profile(scene or self.scene, profile, n=float(self.refIndex))
         baked.name = self.name
+        baked.profile_symmetry = declaration
         return baked
 
 

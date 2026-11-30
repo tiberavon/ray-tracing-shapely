@@ -1,0 +1,76 @@
+# `analysis_field`
+
+How much light can pass between two curves, where it flows net, and the lines
+it flows along: the étendue, the vector flux **J** and its flow lines of
+nonimaging optics' first design method (Chaves, *Introduction to Nonimaging
+Optics*, Ch. 4–5; Winston, Jiang and Ries, *Field Theory of Nonimaging
+Optics*).
+
+The library designs optics by constant optical path length: the SMS chains,
+the Cartesian ovals, the RXI. Before any of those, a designer asks whether the
+beam wanted is possible with the source at hand, and where the light of the
+source flows. This component answers both without tracing. The étendue is
+computed from strings or from optical path lengths, and a beam's budget is
+given in its 2D section and as a solid. The field of Lambertian segments is
+computed in closed form, with its potential and its lines. A mirror along a
+flow line leaves the field as it is (the Winston–Welford method), so the flow
+lines are also where such mirrors go.
+
+## Concepts this component realises
+
+- **`KD5`**: every quantity is checked against the book's closed forms: the
+  crossed strings (eq. 4.48), the components of **J** of a flat source
+  (eq. 5.43), |**J**| = 2n sin θ along the bisector of the edge rays (eq. 5.23,
+  5.39), ∇·**J** = 0 (eq. 5.34), **J** = 2(−∂G/∂x₂, ∂G/∂x₁) (eq. 5.33), and the
+  flow lines of a flat source as the hyperbolas `nonimaging_geometry.hyp`
+  draws.
+- **`KC3`**: the integrator's step and length, the Gauss–Legendre panels, and
+  the number of equal-étendue parts are numerical arguments, apart from the
+  field's physical description (segments, index, radiance).
+
+## Modules
+
+| File | What it holds |
+|---|---|
+| `analysis/etendue.py` | `etendue_strings` (Hottel's crossed strings between a Lambertian segment and a target segment, `EtendueResult`), `etendue_optical` (eq. 4.48 from four optical path lengths), `etendue_of_beam` (`EtendueBudget`: 2n a sin θ in the section and π n² A sin² θ as a solid), `etendue_ceiling` (the share of a source a beam can hold, in 2D and 3D, and a note when only the 2D figure fits); `EtendueError`. With `obstacles`, `etendue_strings` integrates the flux of **J** across the target exactly, window by window (`_windows`: the target cut where it lines up with two of the source's ends and the obstacles' corners; between cuts a sum of distances, the strings bending at the corners); a target hidden wholly is refused. |
+| `analysis/vector_flux.py` | `LambertianSegments` (one-sided Lambertian pieces in one medium, a piece's end possibly at infinity, `toward(d)`: a half-line; `intervals` seen from a point; `from_dict`, `as_dict`); `vector_flux`, `half_angle_deg`, `zone` (the edges bounding the light at a point, a corner where two pieces meet not one of them); `potential_G` (G along a straight line, by Gauss–Legendre); `flow_line` (RK4 along **J**/\|**J**\|, going on across zone boundaries, each found by bisection and kept, a tangent jump there refused, or stopping at the first with `stop_at_zone`; stopping at its length, a box, or the source; `FlowLine`); `flow_lines_by_etendue` (k + 1 lines through a cut divided into equal étendue, `EtendueCut`); `FieldError`. `LambertianSegments(obstacles=...)`: opaque segments or polygons; a point sees a piece only where none is in the way (`_unblocked`: the interval split at the obstacles' corners, each part tested along its middle direction), each window's ends named by the piece end or the corner (`O<k>.v<i>`) and carrying its point; a point inside an obstacle is refused. `vector_flux_grid`: **J** over arrays of points at once, equal to `vector_flux` to the last bit or two (numpy's trig against the math module's; bit-identical where they agree), NaN where singular (with obstacles, point by point). |
+| `analysis/measured_field.py` | **J** measured from a trace, nothing added to the scene: `Grid`, `track_length` (the track-length estimator, Σ P ℓ **t** / A, each segment cut exactly at the grid's lines, vectorised), `measure_vector_flux` (`MeasuredField`: the mean of one trace per seed on a fresh copy, every ray traced, `MIN_BRIGHTNESS_EXP`; the noise floor from the seeds), `lstar_of_beam` (L* = P / 2nW sin α), `divergence`, `analytic_on` (an analytic field averaged per cell), `crossing_profile` (the irradiance on a line from the rays crossing it), `mirror_disturbance` (`Disturbance`: the measured field against an element's design field inside a region, in units of the noise, `C-FIELD-04`). |
+| `analysis/field_3d.py` | What a 2D field says about the solid. `disk_vector_flux` (**J** of a Lambertian disk, Chaves eq. 5.51–5.52 times n², without cancellation; arrays accepted), `disk_etendue` (eq. 5.50), `disk_half_angle_deg`, `disk_flow_line` (RK4 in a meridian plane, `DiskFlowLine`), `trough_etendue` (U₃D = (π n / 2) L U₂D, and the same summed over slices of p₃), `validity_3d` (for a generator: exact flow lines for an extrusion and for a revolved disk, an approximation for any other revolved field, nothing undeclared; with a reduction report, the rays the trace is exact for), `Field3DError`. `C-FIELD-05`. |
+| `analysis/field_layer.py` | `draw_field_layer`: a field as an `SVGRenderer` layer (`layer-field`): the half-angle background (|**J**|/2n on the sequential scale), **J** arrows, zone boundaries between cells of different zones, flow lines (an `EtendueCut`'s, with their etendue), a `Disturbance` cell by cell on the fixed residual scale; each element with its id and value (`KB6`). |
+| `analysis/p3_slices.py` | An extruded optic traced in 3D by the 2D engine, one momentum along the extrusion at a time: `slice_scene` (each glass's index read through `apparent_ratio`, √(n² − p₃²)/√(1 − p₃²), per wavelength; the copy marked, its scene file keeping the mark), `in_section` (a slice's S back to ∫ n* ds), `slice_weights` (an isotropic filament: uniform in p₃; a Lambertian strip: (2/π)√(1 − p₃²)), `sum_over_slices` (`SliceSum`: the solid's share, `fresnel_exact` false through glass, `KW-SYM-01`). Paths and total internal reflection exact (`C-SYM-08`). |
+| `analysis/dilution.py` | `map_c`, Map C of a tube set (`MapC`): per source (`SourceDilution`) the étendue it gave (the box its seeds cover in (x, p), each end widened by half its edge gap), the window its delivered light needs at the receiver over that (the window dilution), the ideal window |p − p0| ≤ U/(2W), the local outline and the covered cells at each cell count with the rays per cell; per tube (`TubeDilution`) the share of its light outside the ideal window. A point source, a source off one line or a receiver that is not a line detector is refused (`DilutionError`). |
+| `analysis/flowline_pair.py` | `FlowLinePair`, a recipe: the general Winston–Welford design, two `SplineMirror`s through the flow lines from two start points of any `LambertianSegments` field, each with **J**'s direction as its tangent; the CPC, the trumpet and the CEC of `nonimaging_design` are its closed forms. It lives here, not with them, because it integrates the field. |
+
+## What it produces
+
+- Étendues and budgets as plain numbers and dataclasses with `as_dict`.
+- Fields and flow lines as points, unit tangents and the zone of each point,
+  JSON-ready.
+
+## What it needs from elsewhere
+
+- `nonimaging_design`'s `optical_elements.flowline.base.FlowLineMirrors` and `SplineMirror`, which
+  `FlowLinePair` is built of.
+- `nonimaging_design`'s `nonimaging_geometry.hyp`, as the oracle a flow line
+  of a flat source is checked against (tests only).
+
+## Promises this component makes and relies on
+
+| Contract | This component's part |
+|---|---|
+| `C-ETENDUE-01` | **Owns** it. The étendue across a segment is the same from the strings, from the optical paths and from the flux of **J**. |
+| `C-FIELD-01` | **Owns** it. **J** of a Lambertian segment lies along the bisector of the edge rays, points away from the source, and has magnitude 2n sin θ. |
+| `C-FIELD-03` | **Owns** it. Map C reads no dilution for an ideal optic (a full CPC: window 1, no light outside the window in any tube) and some for a spoiled one, from an extended source only. |
+| `C-FIELD-02` | **Owns** it. A flow line of a flat Lambertian source stays on its hyperbola, to a bound measured for the step, fourth order in the step. |
+| `C-FIELD-04` | **Owns** it. The measured field of an ideal flow-line mirror is its design field within the estimator's noise; a mirror off its flow line reads above it. |
+| `C-FIELD-05` | **Owns** it. A Lambertian disk's field is the book's and its flux is eq. 5.50's étendue; its meridional flow lines are the strip's hyperbolas and its magnitude is not; a trough's étendue is the section's over p₃; every field result carries `validity_3d`. |
+| `C-SYM-08` | **Owns** it. A p₃ slice at p₃ = 0 traces as the plain scene, and an extruded mirror-only optic gives the same projected paths at every p₃; powers through glass are not promised (`KW-SYM-01`). |
+
+## Known gaps
+
+- Obstacles: a piece that hides another is refused, not computed.
+- A **J** measured from a trace and the disturbance of a mirror against its design field are not built yet;
+  nor is the field of a Lambertian disk in 3D.
+- Map C needs an extended source: the builder's point sources have none, and `list_flux_tubes` says so.
+- The CEC's design field is not written down: Chaves Sec. 3.2 builds it by the edge-ray principle, not
+  from a field, and the field its ellipses are flow lines of is still to be derived.

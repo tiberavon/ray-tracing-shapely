@@ -17,7 +17,7 @@ limitations under the License.
 ===============================================================================
 The agent's sculpt tools, on the Example 9.1 RR lens (Chaves)
 ===============================================================================
-- register() adds the eight tools to the three lists once, in agreement
+- register() adds the fifteen tools to the three lists once, in agreement
   (KA7, C-AGENT-02); the MCP server publishes them and they run through it;
 - every answer is a plain dict, JSON as it is (KA3); errors are values, and a
   name not found says which tool lists the names (KA2, KA4); every argument
@@ -94,7 +94,7 @@ def test_register_adds_the_sculpt_tools_once_in_agreement(monkeypatch):
     assert {fn.__name__ for fn, _, _ in tools.TOOLS} <= names
     assert {fn.__name__ for fn, _, _ in tools.TOOLS} <= {fn.__name__ for fn in tool_registry.get_exposed_tools()}
     assert tool_registry.check_tool_lists() == []
-    assert len(tools.TOOLS) == 8
+    assert len(tools.TOOLS) == 15
 
 
 @pytest.mark.skipif(importlib.util.find_spec("mcp") is None, reason="mcp not installed (the agentic extra)")
@@ -118,7 +118,11 @@ def test_the_mcp_server_publishes_the_tools_and_they_run_through_it(monkeypatch)
 
         tools.attach(_scene())
         assert _ok(call("sculpt_start", {"glass": "lens", "bundles": False}))["tubes"] == 8
-        assert _ok(call("list_flux_tubes", {}))["tubes"][0]["tube_id"] == "E1/T0"
+        listed = _ok(call("list_flux_tubes", {}))
+        assert listed["tubes"][0]["tube_id"] == "E1/T0"
+        # The lens's sources are points: no area in phase space, so no Map C, and the reply says why.
+        assert "not computed" in listed["note"] and "is a point" in listed["note"]
+        assert "map_c" not in listed["tubes"][0]
     finally:
         tools.detach()
         sys.modules.pop(name, None)
@@ -177,7 +181,10 @@ def test_a_session_from_start_to_report(session, tmp_path):
     for b, p in zip(applied["map_a"], preview["bundles"]):
         assert b["spread"] == pytest.approx(p["spread_after"], rel=0.02)    # the preview, borne out
     report = _ok(tools.sculpt_report(str(tmp_path / "c.svg")))
-    assert report["edits"] == [{"edge": "X", "index": 20, "kind": "position", "delta": 1e-4}]
+    # the lens declares its symmetry: the move was symmetric, X/31 moved with X/20, and the file says so
+    assert preview["partner"] == "lens/X/31"
+    assert report["edits"] == [{"edge": "X", "index": 20, "kind": "position", "delta": 1e-4, "symmetric": True}]
+    assert report["svg"]["elements"]["sculpt-symmetry-pair"] == 54 and report["svg"]["elements"]["sculpt-mirror-line"] == 1
     assert report["map_a"]["start"] != report["map_a"]["now"]
     assert report["svg"]["bytes"] > 10_000 and report["svg"]["elements"]["sculpt-bundle-ray"] > 0
     assert (tmp_path / "c.svg").read_text().startswith("<svg")

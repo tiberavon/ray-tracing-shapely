@@ -85,6 +85,12 @@ its path (relative to the profile's folder), the format its parser takes,
 the file's count, flux and digest, and how its 2D section is sliced. The
 file is not in the profile.
 
+**Where the symmetry declaration comes from.** The profile's `symmetry` is
+the generator declared on the element (`generators.declare`, saved with its
+scene), unless the exporter is given one, which overrides it. With neither,
+the export is refused and names what the element offers. The schema is
+unchanged: an extrusion's `ends` stays on the element.
+
 **Guarantees.** The receiving side never has to derive a normal from
 neighbouring points. At a sharp corner the two spans meeting there carry
 two different normals, and neither is averaged with the other.

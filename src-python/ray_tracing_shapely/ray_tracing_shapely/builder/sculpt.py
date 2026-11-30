@@ -50,6 +50,12 @@ kind is reported as events:
 - ``bundle_off_route``: rays of a bundle left its designed route;
 - ``outline_refused``: the edit broke the outline and was not applied.
 
+**Paired tubes.** Where the scene is mirror-symmetric when the tubes are cut
+(the optics' constraints hold, and a source's tubes are mirror images as
+sampled, `flux_tubes.pair_tubes`), the pairs are kept with the cut: Map B
+partner against partner is then read after every edit, so an asymmetric
+edit shows as the pairs' differences.
+
 **Undo** is the builder's: the scene goes back, and the tubes and bundles are
 traced again on it. ``sculpt_repartition`` cuts the tubes again on the scene
 as it is, after a tube has split.
@@ -102,6 +108,8 @@ class SculptSession:
         self.receiver = receiver
         self.want_tubes, self.want_bundles = tubes, bundles
         self.cut: Optional[ft.TubeSet] = None           # the tubes as cut: their seeds are replayed
+        self.pairs: Optional[ft.TubePairs] = None       # the cut's mirror pairs, where the scene was symmetric
+        self.unpaired: Dict[str, str] = {}              # why a source (or "all") has none
         self.tubes: Optional[ft.TubeSet] = None         # the tubes on the scene as it is
         self.aimed: Optional[eb.BundleSet] = None       # the bundles as aimed
         self.bundles: Optional[eb.BundleSet] = None     # the bundles on the scene as it is
@@ -117,10 +125,15 @@ class SculptSession:
 
     def cut_tubes(self, scene: Any) -> None:
         if self.receiver is None or not self.want_tubes:
-            self.cut = self.tubes = None
+            self.cut = self.tubes = self.pairs = None
             return
         self.cut = ft.partition(scene, self.receiver, ft.TubeSettings(tubes=self.want_tubes))
         self.tubes = self.cut
+        try:                                             # paired as cut, kept with the cut
+            self.pairs = ft.pair_tubes(scene, self.cut)
+            self.unpaired = dict(self.pairs.unpaired)
+        except ft.FluxTubeError as exc:
+            self.pairs, self.unpaired = None, {"all": str(exc)}
 
     def aim_bundles(self, scene: Any) -> None:
         self.aimed = self.bundles = None
@@ -176,18 +189,34 @@ class SculptSession:
             nx, ny = fo.outward_normal(glass, span, h.index)
             chord = min(math.dist(pts[h.index - 1], pts[h.index]), math.dist(pts[h.index], pts[h.index + 1]))
             out.append({"handle_id": h.handle_id, "edge": h.edge, "label": h.label, "index": h.index,
-                        "x": x, "y": y, "normal": [nx, ny], "chord": chord, "limit": self.limit(h.edge)})
+                        "x": x, "y": y, "normal": [nx, ny], "chord": chord, "limit": self.limit(h.edge),
+                        "partner": h.partner})
         return out
 
     # --- preview and apply ----------------------------------------------------------------
 
-    def estimate(self, scene: Any, handle: fo.Handle, delta: float) -> Dict[str, Any]:
-        """The first-order estimate of a move: per bundle ray and per tube arrival, nothing traced."""
+    def estimate(self, scene: Any, handle: fo.Handle, delta: float,
+                 partner: Optional[fo.Handle] = None) -> Dict[str, Any]:
+        """The first-order estimate of a move: per bundle ray and per tube arrival, nothing traced.
+        With `partner`, a symmetric move: the partner moved too (`first_order.partner_delta`), and
+        each change the sum of the two (a partner that is the handle itself moves once)."""
+        if partner is not None and (partner.edge, partner.index) == (handle.edge, handle.index):
+            partner = None
+        ratio = fo.drag_ratio(scene, handle, delta)
+        if partner is not None:
+            ratio = max(ratio, fo.drag_ratio(scene, partner, fo.partner_delta(handle, delta)))
         out: Dict[str, Any] = {"handle_id": handle.handle_id, "kind": handle.kind, "delta": delta,
-                               "ratio": fo.drag_ratio(scene, handle, delta), "limit": self.limit(handle.edge)}
+                               "partner": None if partner is None else partner.handle_id,
+                               "ratio": ratio, "limit": self.limit(handle.edge)}
         out["trusted"] = out["ratio"] <= out["limit"]
         if self.bundles is not None:
             out["bundle_changes"] = eb.predict(scene, self.bundles, handle, delta)
+            if partner is not None:
+                two = eb.predict(scene, self.bundles, partner, fo.partner_delta(handle, delta))
+                for bid, ch in two.items():
+                    mine = out["bundle_changes"].setdefault(bid, {})
+                    for seed, d in ch.items():
+                        mine[seed] = mine.get(seed, 0.0) + d
             summary = {}
             for b in self.bundles.bundles:
                 ch = out["bundle_changes"][b.bundle_id]
@@ -200,7 +229,8 @@ class SculptSession:
                                         if moved else None}
             out["bundles"] = summary
         if self.tubes is not None:
-            changes = fo.predict(scene, self.tubes, handle, delta)
+            changes = (fo.predict(scene, self.tubes, handle, delta) if partner is None
+                       else fo.predict_pair(scene, self.tubes, handle, partner, delta))
             out["tubes"] = {tid: {"mean_dopl": (sum(c.dopl for c in cs) / len(cs)) if cs else 0.0,
                                   "arrivals_moved": sum(1 for c in cs if c.dopl != 0.0)}
                             for tid, cs in changes.items()}

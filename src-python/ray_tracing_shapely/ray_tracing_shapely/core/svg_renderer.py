@@ -338,7 +338,7 @@ class SVGRenderer:
         }
 
     def draw_ray_segment(self, ray, color='red', opacity=1.0, stroke_width=1.5,
-                         extend_to_edge=False, draw_gap_rays=False, show_arrow=False,
+                         extend_to_edge=False, draw_gap_rays=True, show_arrow=False,
                          arrow_size=None, arrow_position=0.67, dasharray=None):
         """
         Draw a ray segment with optional direction arrow.
@@ -349,7 +349,9 @@ class SVGRenderer:
             opacity (float): Opacity 0.0-1.0 (default: 1.0)
             stroke_width (float): Line width in pixels (default: 1.5)
             extend_to_edge (bool): If True, extend ray to viewport edge (default: False)
-            draw_gap_rays (bool): If True, draw gap rays (default: False)
+            draw_gap_rays (bool): Draw a ray flagged ``gap`` (default: True). Upstream the
+                flag serves image detection only (the first ray of a continuous run) and
+                every ray is drawn; a RaySetSource flags all of its rays. False hides them.
             show_arrow (bool): If True, draw direction arrow on the ray (default: False)
             arrow_size (float or None): Size of arrow head. If None, auto-calculated
                 based on stroke_width (default: None)
@@ -451,7 +453,6 @@ class SVGRenderer:
             opacity (float): Opacity 0.0-1.0 (default: 1.0)
             stroke_width (float): Line width in pixels (default: 1.5)
             extend_to_edge (bool): If True, extend ray to viewport edge (default: False)
-            draw_gap_rays (bool): If True, draw gap rays (default: False)
 
         """
         
@@ -674,7 +675,7 @@ class SVGRenderer:
             element['data-uuid'] = obj_uuid
 
     def draw_ray_with_scene_settings(self, ray, scene, base_color=(255, 0, 0),
-                                     stroke_width=1.5, extend_to_edge=False):
+                                     stroke_width=1.5, extend_to_edge=False, draw_gap_rays=True):
         """
         Draw a ray segment using scene settings for color mode and arrows.
 
@@ -687,6 +688,7 @@ class SVGRenderer:
             base_color (tuple): Base RGB color (default: red)
             stroke_width (float): Line width in pixels (default: 1.5)
             extend_to_edge (bool): If True, extend ray to viewport edge
+            draw_gap_rays (bool): Draw rays flagged ``gap`` (default: True, as upstream)
 
         Example:
             scene = Scene()
@@ -715,7 +717,7 @@ class SVGRenderer:
             opacity=opacity,
             stroke_width=stroke_width,
             extend_to_edge=extend_to_edge,
-            draw_gap_rays=False,
+            draw_gap_rays=draw_gap_rays,
             show_arrow=scene.show_ray_arrows
         )
 
@@ -2128,14 +2130,14 @@ if __name__ == "__main__":
     ray3 = MockRay({'x': 10, 'y': 140}, {'x': 90, 'y': 140}, brightness_s=0.3, brightness_p=0.2)
     renderer.draw_ray_segment(ray3, color='red', opacity=0.5, stroke_width=1)
 
-    # Gap ray (should not be drawn)
+    # Gap ray: drawn, as upstream draws it (draw_gap_rays=False hides it)
     ray4 = MockRay({'x': 10, 'y': 160}, {'x': 90, 'y': 160}, gap=True)
     renderer.draw_ray_segment(ray4, color='red', opacity=1.0, stroke_width=2)
 
     ray5 = MockRay({'x': 0, 'y': 100}, {'x': 90, 'y': 110})
     renderer.draw_ray_segment(ray5, color='blue', opacity=1.0, stroke_width=2)
 
-    print("  Drew 4 rays: normal, wavelength-specific, faint, gap (gap not drawn)")
+    print("  Drew 5 rays: normal, wavelength-specific, faint, gap, blue")
 
     # Test 7: Invalid ray handling (NaN, Inf)
     print("\nTest 7: Invalid ray handling")

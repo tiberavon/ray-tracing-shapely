@@ -87,6 +87,11 @@ def _every_recipe(scene):
             [{"edge": "N", "index": 26, "kind": "position", "delta": 0.002}]),
         "TIRCollimator": R("TIRCollimator")(scene),
         "FresnelLens": R("FresnelLens")(scene, focal_distance=20.0, semi_diameter=10.0, zones=4, thickness=2.0),
+        "CPC": R("CPC")(scene, receiver_width=1.0, half_angle_deg=15.0, position=(100.0, 0.0)),
+        "Trumpet": R("Trumpet")(scene, source_width=2.0, receiver_width=0.6, height=3.0, position=(110.0, 0.0)),
+        "CEC": R("CEC")(scene, receiver_width=1.0, source_width=6.0, source_distance=8.0, position=(120.0, 0.0)),
+        "FlowLinePair": R("FlowLinePair")(scene, [[[129.0, 0.0], [131.0, 0.0]]], [[129.7, 0.01], [130.3, 0.01]],
+                                          max_length=2.0),
     }
 
 
@@ -328,7 +333,7 @@ def test_a_file_that_cannot_be_read_is_refused():
         sf.scene_from_dict({**data, "schema": "other"})
     with pytest.raises(SceneFileError, match="version '2.0'"):
         sf.scene_from_dict({**data, "version": "2.0"})
-    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: CircularArcMirror"):
+    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: CEC, CPC, CircularArcMirror"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "recipe": "Lens", "args": {}}]})
     with pytest.raises(SceneFileError, match="no primitive type 'Lamp'"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "object": {"type": "Lamp"}}]})

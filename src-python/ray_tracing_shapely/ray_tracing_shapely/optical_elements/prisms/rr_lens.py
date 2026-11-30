@@ -53,6 +53,7 @@ from .sms_chain import (
 
 if TYPE_CHECKING:
     from ...core.scene import Scene
+    from ..symmetry import SymmetrySet
 
 
 def _nrm(v: Point) -> Point:
@@ -352,6 +353,40 @@ class RRLens(BasePrism):
         # to axis, mirror to X-surface outer-right, close.
         vertices = n_right + n_left + x_left + x_right
         return vertices
+
+    def symmetry(self) -> "SymmetrySet":
+        """The mirror symmetry the construction makes, written down (`optical_elements.symmetry`):
+        the vertical line ``axis`` through ``axis_x``. On a spline edge Hermite point i and point
+        m - 1 - i are mirror images (with an odd count the middle one is on the axis, its normal
+        along it); the edges are each their own mirror image, the rim vertices pairs, the outline
+        symmetric as a whole. A polyline lens pairs its vertices. Every constraint holds to
+        round-off on the lens as built (`C-SYM-01`).
+
+        Raises:
+            SymmetryError: The lens has no name: constraints name the pieces they tie.
+        """
+        from ..symmetry import (  # noqa: PLC0415
+            MirrorLine, NormalAlong, ObjectRef, OnLine, PointRef, Symmetric, SymmetricEdges, SymmetryError,
+            SymmetrySet, VertexRef, vertex_pairs,
+        )
+        if not self.name:
+            raise SymmetryError("name the lens first: its symmetry's constraints name the pieces they tie")
+        name, line = self.name, MirrorLine("axis", (self.axis_x, 0.0), (0.0, 1.0))
+        out = SymmetrySet().add_line(line)
+        if self.edges == "spline":
+            for k, label in ((0, "N"), (2, "X")):
+                m = len(self.path[k]["curve"]["points"])
+                for i in range(m // 2):
+                    out.add(Symmetric(PointRef(name, label, i), PointRef(name, label, m - 1 - i), "axis"))
+                if m % 2:
+                    out.add(OnLine(PointRef(name, label, m // 2), "axis"))
+                    out.add(NormalAlong(PointRef(name, label, m // 2), "axis"))
+                out.add(SymmetricEdges((name, label), (name, label), "axis"))
+        for i, j in vertex_pairs(self, line):
+            out.add(Symmetric(VertexRef(name, i), VertexRef(name, j), "axis") if i != j
+                    else OnLine(VertexRef(name, i), "axis"))
+        out.add(Symmetric(ObjectRef(name), ObjectRef(name), "axis"))
+        return out
 
     def parameter_overlays(self) -> dict:
         """What each argument did, drawn on the lens (`optical_elements.overlays`): the edge

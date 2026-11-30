@@ -59,6 +59,12 @@ target, not the ray's own: the completion is a segment of the path. The slide
 of the exit point along the exit surface enters only through the ray's own
 aberration (its outgoing direction against the direction to the target).
 
+**Map A's asymmetry** (`bundle_asymmetry`): a bundle against its mirror image
+(E1→R2 against E2→R1 about the lens's axis), ray by ray, each ray paired with
+the one aimed at its mirrored point. The design assigns the two bundles one S;
+a symmetric lens reads round-off, and an asymmetric edit reads where the two
+halves differ.
+
 Bundles, unlike tubes, are described by the design, not cut from a trace:
 `rr_bundles` writes the RR lens's two from its recipe (E1 aimed at R2, E2 at
 R1, entering by the N surface and leaving by the X surface). Another recipe's
@@ -541,5 +547,92 @@ def predict(scene: Any, bundle_set: BundleSet, handle: Any, delta: float) -> Dic
     return out
 
 
-__all__ = ["BundleRay", "BundleSet", "BundleSettings", "BundleSpec", "EdgeBundle", "EdgeBundleError",
-           "FluxTubeError", "edge_bundles", "predict", "rr_bundles", "trace_bundles"]
+# --- mirror asymmetry -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BundleAsymmetry:
+    """A bundle against its mirror image, ray by ray: ``b``'s source and target are ``a``'s mirrored.
+
+    Attributes:
+        a: The first bundle's id (``"E1->R2"``).
+        b: Its mirror partner's (``"E2->R1"``).
+        line: The mirror line's name.
+        differences: Per counted ray of ``a`` (by seed), its S minus its mirror ray's in ``b``.
+        miss_sums: Per ray, its miss plus its mirror ray's (a mirror flips the sign of a miss,
+            so 0 for a symmetric pair).
+        unmatched: Counted rays of either bundle with no counted mirror ray (off route on one
+            side, or aimed where no ray of the other was).
+    """
+
+    a: str
+    b: str
+    line: str
+    differences: Dict[int, float]
+    miss_sums: Dict[int, float]
+    unmatched: int
+
+    @property
+    def mean_difference(self) -> Optional[float]:
+        """The two bundles' S differing on average: S(E1→R2) − S(E2→R1), the equality the design assigns."""
+        v = list(self.differences.values())
+        return sum(v) / len(v) if v else None
+
+    @property
+    def max_difference(self) -> Optional[float]:
+        v = [abs(x) for x in self.differences.values()]
+        return max(v) if v else None
+
+    @property
+    def rms_difference(self) -> Optional[float]:
+        v = list(self.differences.values())
+        return math.sqrt(sum(x * x for x in v) / len(v)) if v else None
+
+    @property
+    def max_miss_sum(self) -> Optional[float]:
+        v = [abs(x) for x in self.miss_sums.values()]
+        return max(v) if v else None
+
+    def summary(self) -> Dict[str, Any]:
+        return {"a": self.a, "b": self.b, "line": self.line, "rays_paired": len(self.differences),
+                "unmatched": self.unmatched, "mean_difference": self.mean_difference,
+                "max_difference": self.max_difference, "rms_difference": self.rms_difference,
+                "max_miss_sum": self.max_miss_sum}
+
+
+def bundle_asymmetry(bundle_set: BundleSet, line: Any, tol: float = 1e-9) -> List[BundleAsymmetry]:
+    """Each bundle against its mirror image about ``line`` (a `symmetry.MirrorLine`), ray by ray.
+
+    Two bundles are partners when one's source and target, mirrored, are the other's within
+    ``tol``. A ray of the first is paired with the ray of the second whose seed direction is its
+    own mirrored, within ``tol``: on a symmetric lens the aims are mirror images. For a symmetric
+    lens every difference is round-off; an asymmetric edit shows where the two halves differ,
+    and by how much (Map A's asymmetry).
+    """
+    out: List[BundleAsymmetry] = []
+    bundles = list(bundle_set.bundles)
+    for i, a in enumerate(bundles):
+        for b in bundles[i + 1:]:
+            if math.dist(line.mirror(a.spec.source), b.spec.source) > tol or \
+                    math.dist(line.mirror(a.spec.target), b.spec.target) > tol:
+                continue
+            b_rays = {r.seed: r for r in b.counted}
+            diffs: Dict[int, float] = {}
+            misses: Dict[int, float] = {}
+            matched_b: set = set()
+            for r in a.counted:
+                d = line.mirror_vector(a.seeds[r.seed].d)
+                best = min(b_rays.values(), key=lambda q: math.dist(b.seeds[q.seed].d, d), default=None)
+                if best is None or math.dist(b.seeds[best.seed].d, d) > tol:
+                    continue
+                diffs[r.seed] = r.opl - best.opl
+                if r.miss is not None and best.miss is not None:
+                    misses[r.seed] = r.miss + best.miss
+                matched_b.add(best.seed)
+            unmatched = (len(a.counted) - len(diffs)) + (len(b_rays) - len(matched_b))
+            out.append(BundleAsymmetry(a.bundle_id, b.bundle_id, line.name, diffs, misses, unmatched))
+    return out
+
+
+__all__ = ["BundleAsymmetry", "BundleRay", "BundleSet", "BundleSettings", "BundleSpec", "EdgeBundle", "EdgeBundleError",
+           "FluxTubeError", "bundle_asymmetry", "edge_bundles", "predict", "rr_bundles", "trace_bundles"]

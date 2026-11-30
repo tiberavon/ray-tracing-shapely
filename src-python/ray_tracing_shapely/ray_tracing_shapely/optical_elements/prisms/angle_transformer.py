@@ -109,6 +109,13 @@ def build_angle_transformer(
             'E', 'F': exit aperture corners (right, left).
             'P', 'Q': flat-mirror/parabola junction points (right, left).
             'A', 'B': entrance-side parabola endpoints (right, left).
+            'symmetry': the mirror symmetry the construction makes (`C-SYM-01`):
+                the left half is the right one's image about ``axis``, the
+                y-axis, mirror for mirror (flat to flat, arc segment k to
+                segment k). The transformer is a set of plain mirrors, not
+                one element, so nothing holds the declaration: declare it as
+                the user's (`symmetry.set_user_symmetry`) to keep it with the
+                scene.
 
     Raises:
         ValueError: If theta1_deg/theta2_deg are out of range, or the
@@ -187,7 +194,13 @@ def build_angle_transformer(
     for i in range(n_arc_segments):
         _make_mirror(arc_pts_left[i], arc_pts_left[i + 1], f'{name_prefix}_arc_left_seg{i}')
 
-    return {'mirrors': mirrors, 'E': E, 'F': F, 'P': P, 'Q': Q, 'A': A, 'B': B}
+    from ..symmetry import MirrorLine, ObjectRef, Symmetric, SymmetrySet  # noqa: PLC0415
+    symmetry = SymmetrySet().add_line(MirrorLine('axis', (0.0, 0.0), (0.0, 1.0)))
+    pairs = [('flat_right', 'flat_left')] + [(f'arc_right_seg{i}', f'arc_left_seg{i}') for i in range(n_arc_segments)]
+    for right, left in pairs:
+        symmetry.add(Symmetric(ObjectRef(f'{name_prefix}_{right}'), ObjectRef(f'{name_prefix}_{left}'), 'axis'))
+
+    return {'mirrors': mirrors, 'E': E, 'F': F, 'P': P, 'Q': Q, 'A': A, 'B': B, 'symmetry': symmetry}
 
 
 __all__ = ['build_angle_transformer']

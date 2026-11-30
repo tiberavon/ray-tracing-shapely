@@ -253,19 +253,53 @@ def _onto_axis(p, point, direction, tol: float) -> Tuple[float, float]:
     return (point[0] + along * direction[0], point[1] + along * direction[1])
 
 
-def _check_mirror_symmetric(spans: List[GlassSpan], point, direction, tol: float) -> None:
-    """Raise unless every span's mirror image lies on the outline."""
+#: Where along each span its mirror image is looked for (the export's symmetry check).
+MIRROR_FRACTIONS = (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0)
+
+
+def mirror_gap(spans: Sequence[GlassSpan], others: Sequence[GlassSpan], point, direction,
+               fractions: Sequence[float] = MIRROR_FRACTIONS) -> Tuple[float, Optional[int], float]:
+    """How far the mirror image of `spans` (about the line through ``point`` along unit
+    ``direction``) lies from `others`: ``(gap, span index, fraction)`` of the worst sample, its
+    image the farthest from every span of `others`. ``(0.0, None, 0.0)`` for no spans.
+    """
+    worst: Tuple[float, Optional[int], float] = (0.0, None, 0.0)
     for span in spans:
-        for f in (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1.0):
+        for f in fractions:
             image = _mirror(span.point_at(f), point, direction)
-            gap = min(other.locate(image)[0] for other in spans)
-            if gap > tol:
-                raise ValueError(
-                    f"outline is not mirror-symmetric about the revolve axis: the mirror "
-                    f"image of a point on span {span.index} lies {gap:.3g} from the "
-                    "outline. A section that is not symmetric cannot be the slice of a "
-                    "round element."
-                )
+            gap = min(other.locate(image)[0] for other in others)
+            if gap > worst[0] or worst[1] is None:
+                worst = (gap, span.index, f)
+    return worst
+
+
+def _check_mirror_symmetric(spans: List[GlassSpan], point, direction, tol: float) -> None:
+    """Raise unless every span's mirror image lies on the outline (`C-PROFILE-01`)."""
+    gap, index, _ = mirror_gap(spans, spans, point, direction)
+    if gap > tol:
+        raise ValueError(
+            f"outline is not mirror-symmetric about the revolve axis: the mirror "
+            f"image of a point on span {index} lies {gap:.3g} from the "
+            "outline. A section that is not symmetric cannot be the slice of a "
+            "round element."
+        )
+
+
+def _check_declared_symmetry(prism: "BasePrism", tol: float) -> None:
+    """Raise unless every constraint the element declares holds (`C-SYM-03`): the refusal names the
+    worst and how far it is from holding. An element that declares none is left to the outline's check."""
+    from ..symmetry import report_of  # noqa: PLC0415
+    report = report_of(prism, tol=tol)
+    if report is None or report.all_hold:
+        return
+    w = report.worst
+    how = (f"its reference does not resolve: {w.detail}" if w.status == "unresolved"
+           else f"off by {w.distance:.3g}" + (f" and {w.angle_deg:.3g} degrees" if w.angle_deg > report.angle_tol_deg else ""))
+    raise ValueError(
+        f"outline is not mirror-symmetric about the revolve axis: {report.broken + report.unresolved} of the "
+        f"{len(report.entries)} symmetry constraints {type(prism).__name__} declares do not hold; the worst, "
+        f"{w.id}, is {how}. A section that is not symmetric cannot be the slice of a round element."
+    )
 
 
 def _half_section(spans: List[GlassSpan], point, direction, tol: float) -> List[GlassSpan]:
@@ -329,10 +363,24 @@ def _half_section(spans: List[GlassSpan], point, direction, tol: float) -> List[
     return chain
 
 
+def _declared_symmetry(objs: Sequence[Any], what: str) -> Dict[str, Any]:
+    """The symmetry declaration the objects' declared generator gives (`generators.declare`), for an
+    export not given one; refused, naming what the element offers, when none is declared."""
+    from ..generators import generator_of, offers  # noqa: PLC0415
+    gens = [generator_of(o) for o in objs]
+    if not gens or None in gens:
+        kinds = ", ".join(o["kind"] for o in offers(objs[0])) if objs else "none"
+        raise ValueError(f"{what} declares no generator, and no symmetry was given: declare one "
+                         f"(generators.declare; it offers {kinds}) or pass symmetry=")
+    if len({repr(g) for g in gens}) > 1:
+        raise ValueError(f"{what}: its parts declare different generators; pass symmetry=")
+    return gens[0].to_profile()
+
+
 def export_profile(
     prism: "BasePrism",
     *,
-    symmetry: Dict[str, Any],
+    symmetry: Optional[Dict[str, Any]] = None,
     physical_params: Dict[str, Any],
     numerical_params: Dict[str, Any],
     curve_samples: Optional[int] = None,
@@ -349,8 +397,10 @@ def export_profile(
             role has no Role and is exported with ``role: null``, loud
             rather than guessed). Its outline is walked by span
             (``BasePrism.spans``): a straight edge or a whole arc.
-        symmetry: The C-PROFILE-01 symmetry declaration. Must have
-            ``"kind"`` in ``{"extrude", "revolve", "free"}``. For
+        symmetry: The C-PROFILE-01 symmetry declaration, or None for the
+            generator declared on the element (`generators.declare`; refused,
+            naming what it offers, when none is). Given, it overrides the
+            declared one. Must have ``"kind"`` in ``{"extrude", "revolve", "free"}``. For
             ``"extrude"``, the kind alone is under-specified, so also
             required: ``"plane_axes"`` (which two
             world axes realise the 2D (x, y) plane, e.g. ``["x", "z"]``),
@@ -402,6 +452,8 @@ def export_profile(
         raise ValueError(
             f"{type(prism).__name__} has no path -- construct it before exporting."
         )
+    if symmetry is None:
+        symmetry = _declared_symmetry([prism], f"{type(prism).__name__} {getattr(prism, 'name', None)!r}")
 
     kind = symmetry.get("kind")
     if kind not in ("extrude", "revolve", "free"):
@@ -434,6 +486,7 @@ def export_profile(
         if revolve_azimuth(symmetry) is not None:
             raise ValueError("an azimuth cut is for sheets only: a cut solid of revolution is not "
                              "closed (C-BRIDGE-12).")
+        _check_declared_symmetry(prism, symmetry_tol)
         _check_mirror_symmetric(full, point, direction, symmetry_tol)
         pieces = _half_section(full, point, direction, symmetry_tol)
         symmetry_out["axis"] = {"point": list(point), "direction": list(direction)}
@@ -559,7 +612,7 @@ def _sheet_samples(member, fractions):
 def export_sheet_profile(
     mirrors: Sequence[Any],
     *,
-    symmetry: Dict[str, Any],
+    symmetry: Optional[Dict[str, Any]] = None,
     physical_params: Dict[str, Any],
     numerical_params: Dict[str, Any],
     curve_samples: Optional[int] = None,
@@ -572,7 +625,8 @@ def export_sheet_profile(
         mirrors: ``Mirror``, ``ConicMirror``, ``CircularArcMirror`` and ``SplineMirror`` objects, each
             with a distinct ``name`` (its span's short label). Their
             ``role`` is exported as is; the mechanism is ``reflect``.
-        symmetry: ``{"kind": "revolve", "axis": {"point": [a, b],
+        symmetry: None for the generator the mirrors' element declares (a revolve), or
+            ``{"kind": "revolve", "axis": {"point": [a, b],
             "direction": [ux, uy]}}``, optionally with ``"azimuth_deg":
             [start, end]`` (see ``revolve_azimuth``): the sheet is then cut to
             that range. If the range removes 180 deg (the far side of the
@@ -593,6 +647,8 @@ def export_sheet_profile(
             the axis on one of its own points).
         TypeError: For an object that is not one of the four mirrors.
     """
+    if symmetry is None:
+        symmetry = _declared_symmetry(list(mirrors), "the sheet")
     kind = symmetry.get("kind")
     if kind != "revolve":
         raise NotImplementedError(f"sheet export is revolve only (C-BRIDGE-12), got kind {kind!r}.")

@@ -64,6 +64,7 @@ from .nonimaging_geometry import Point, isl, rfr, rfxnrm
 from .sms_chain import SMSPoint, grow_sms_chains, seed_arc, sms_chain_step
 
 if TYPE_CHECKING:
+    from ..symmetry import SymmetrySet
     from ...core.scene import Scene
 
 
@@ -320,6 +321,23 @@ class XRConcentrator(BasePrism):
             out.append(m)
         return out
 
+
+    def symmetry(self) -> "SymmetrySet":
+        """The mirror symmetry the construction makes (`optical_elements.symmetry`, `C-SYM-01`): the
+        halves are mirror images about ``axis``, the perpendicular bisector of R1R2. R is one spline
+        in three pieces (the cap R1 through the axis, a zone R2 either side): its Hermite point i and
+        point m − 1 − i are mirror images, the middle one on the axis with its normal along it; the cap
+        is its own image and the two zones (edges 0 and 2, both labelled R2) each other's; the
+        vertices pair; the outline is symmetric as a whole.
+
+        Raises:
+            SymmetryError: The concentrator has no name.
+        """
+        from ..symmetry import bisector, mirrored_glass  # noqa: PLC0415
+        if self.edges != "spline":
+            return mirrored_glass(self, bisector(self.r1, self.r2))
+        return mirrored_glass(self, bisector(self.r1, self.r2), point_pairs=(("R1", "R1"),),
+                              edge_pairs=(("R1", "R1"), (0, 2)))
 
     def parameter_overlays(self) -> dict:
         """What each argument did, drawn on the optic (`optical_elements.overlays`): the

@@ -101,6 +101,20 @@ class SplineMirror(BaseSceneObj):
         self.role = role
         self._hits: Dict[XY, float] = {}     # the curve parameter of each point the last rays met
 
+    @classmethod
+    def from_conic(cls, scene: 'Scene', mirror: Any, count: int = 65, *, name: Optional[str] = None) -> 'SplineMirror':
+        """A conic mirror as a spline through ``count`` of its points, each with its exact normal.
+
+        For a surface the 3D bridge revolves as a spline (`SplineRevolutionGeometry`): a CPC's
+        parabolic arm, whose axis is not the revolve axis, is not a conic of revolution.
+        """
+        if count < 2:
+            raise ValueError(f"count is at least 2, got {count}")
+        s0, s1 = mirror.extent
+        ss = [s0 + (s1 - s0) * k / (count - 1) for k in range(count)]
+        return cls(scene, [mirror.point_at(t) for t in ss], [mirror.normal_at(t) for t in ss],
+                   name=name if name is not None else mirror.name, role=getattr(mirror, "role", Role.WALL))
+
     @property
     def points(self) -> List[XY]:
         return list(self.curve.points)

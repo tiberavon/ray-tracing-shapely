@@ -48,7 +48,7 @@ from ..analysis import scene_file as sf
 VIEW_SHARE = 0.45
 
 #: Recipes the palette does not offer: made by another tool, not from a form.
-NOT_IN_PALETTE = ("SculptedGlass",)
+NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}
@@ -102,6 +102,18 @@ EXAMPLES: Dict[str, Example] = {
               "radius": "Radius of curvature, signed: positive puts the centre along +axis.",
               "semi_diameter": "The arc spans this far either side of the axis.",
               "extent": "Or the (start, end) it spans across the axis, for an off-axis piece."}),
+    "CEC": Example(
+        "A compound elliptical concentrator (Chaves 3.2): two elliptical mirrors that send a source's edge "
+        "rays at a finite distance to the receiver's opposite edges.",
+        {"receiver_width": 1.0, "source_width": 6.0, "source_distance": 8.0, "position": [0.0, 0.0]},
+        (-1.02096, 0.0, 1.02096, 3.29129),
+        points=("position",), lengths=("receiver_width", "source_width", "source_distance")),
+    "CPC": Example(
+        "A compound parabolic concentrator: two parabolic mirrors that take every ray within the acceptance "
+        "angle onto the receiver, and none outside it.",
+        {"receiver_width": 1.0, "half_angle_deg": 15.0, "position": [0.0, 0.0]},
+        (-1.93185, 0.0, 1.93185, 9.07579),
+        points=("position",), lengths=("receiver_width",)),
     "ConicMirror": Example(
         "A conic mirror (a parabola here: conic -1), given by its vertex, axis and vertex radius.",
         {"vertex": [0.0, 0.0], "axis": [1.0, 0.0], "radius": 10.0, "conic": -1.0, "semi_diameter": 10.0},
@@ -183,6 +195,12 @@ EXAMPLES: Dict[str, Example] = {
         points=("position",),
         lengths=("lens_distance", "cavity_radius", "cavity_depth", "center_thickness", "mount_radius",
                  "mount_length", "outer_radius")),
+    "Trumpet": Example(
+        "A trumpet concentrator: two hyperbolic mirrors on the flow lines of a flat Lambertian source, onto a "
+        "receiver between its edges.",
+        {"source_width": 2.0, "receiver_width": 0.6, "height": 3.0, "position": [0.0, 0.0]},
+        (-0.990005, 0.0, 0.990005, 3.0),
+        points=("position",), lengths=("source_width", "receiver_width", "height")),
     "XRConcentrator": Example(
         "An SMS XR concentrator (Chaves Example 9.2): a mirror and a refracting surface onto a receiver "
         "facing down.",

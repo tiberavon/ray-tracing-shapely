@@ -116,8 +116,8 @@ def test_apply_records_the_edit_retraces_and_learns_the_limit():
     _ok(e, {"type": "sculpt_start", "glass": "lens"})
     before = e.state()["sculpt"]["bundles"]
     s = _ok(e, {"type": "sculpt_apply", "handle_id": "lens/X/20", "kind": "position", "delta": 5e-4})
-    assert list(e._obj("lens")._construction_args["edits"]) == [
-        {"edge": "X", "index": 20, "kind": "position", "delta": 5e-4}]
+    assert list(e._obj("lens")._construction_args["edits"]) == [     # the lens is symmetric: so is the move
+        {"edge": "X", "index": 20, "kind": "position", "delta": 5e-4, "symmetric": True}]
     assert s["sculpt"]["bundles"][0]["spread"] != before[0]["spread"]
     limit = s["sculpt"]["limits"]["2"]
     assert limit["measured"] and limit["per_ratio"] > 0 and 0 < limit["limit"] <= 0.2

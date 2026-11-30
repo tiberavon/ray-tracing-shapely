@@ -76,6 +76,13 @@ and its detectors untouched.
 K, the minimum count, the threshold and the cap are numerical parameters,
 given apart from the scene (`TubeSettings`, `KC3`).
 
+**Paired tubes** (`pair_tubes`): where the optics are symmetric about a
+mirror line (every optics constraint about it holds, `symmetry.scene_report`)
+and a source's tubes are mirror images as sampled (each one's seeds,
+mirrored, on its partner's), T*k* is paired with T(*K*−1−*k*), and the central
+tube with itself for odd *K*. `tube_pair_differences` reads Map B partner
+against partner, from the tubes as cut or from a replay of them.
+
 `replay` traces a tube set again: a copy of the scene, its sources replaced
 by one `RaySetSource` per tube made from the seeds. On the scene the tubes were
 cut from it gives back the same routes and S (`C-SCULPT-01`); on an edited
@@ -634,5 +641,172 @@ def replay(scene: Any, tube_set: TubeSet, tubes: Optional[Sequence[str]] = None,
     return out
 
 
-__all__ = ["Arrival", "SurfaceHit", "FluxTube", "FluxTubeError", "Replay", "ReplayedTube", "RaySeed", "Route", "TubeSet",
-           "TubeSettings", "partition", "replay", "route_text", "tube_scene"]
+# --- paired tubes -----------------------------------------------------------------------
+
+#: How close a tube's mirrored seeds must fall on its partner's (scene units, and unit directions).
+PAIR_TOL = 1e-9
+
+
+@dataclass(frozen=True)
+class TubePair:
+    """Two tubes of one source that are mirror images: ``a`` is T*k*, ``b`` is T(*K*−1−*k*); for an
+    odd *K* the central tube is its own partner (``a == b``).
+
+    Attributes:
+        source: The source's name.
+        a: The tube's id.
+        b: Its partner's id.
+        seed_gap: The farthest any seed of one, mirrored, lies from the nearest of the other's
+            (start point and direction together, scene units): 0 for light symmetric as sampled.
+            A ray along the line is its own mirror and belongs to one central tube; it is skipped.
+    """
+
+    source: str
+    a: str
+    b: str
+    seed_gap: float
+
+
+@dataclass(frozen=True)
+class TubePairs:
+    """The pairs of a tube set about one mirror line, and what could not be paired, with why.
+
+    Attributes:
+        line: The mirror line (a `symmetry.MirrorLine`).
+        pairs: Every pair, source by source, from the outermost in.
+        unpaired: Per source whose light is not symmetric, the reason.
+        light: The declared constraints on the light (sources, receivers) about the line, as
+            report rows: what the user said of the light, beside what its seeds show.
+    """
+
+    line: Any
+    pairs: Tuple[TubePair, ...]
+    unpaired: Dict[str, str]
+    light: Tuple[Any, ...] = ()
+
+    def partner(self, tube_id: str) -> Optional[str]:
+        for p in self.pairs:
+            if p.a == tube_id:
+                return p.b
+            if p.b == tube_id:
+                return p.a
+        return None
+
+
+def _scene_line(scene: Any, line: Optional[str]) -> Tuple[Any, Any]:
+    """The mirror line to pair about (by name, or the scene's only one), and the scene's report."""
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    measured = sym.scene_report(scene)
+    if not measured.sets:
+        raise FluxTubeError("the scene declares no symmetry (no designed element declares its own, and the user "
+                            "has declared none), so its tubes have no partners")
+    lines: Dict[str, Any] = {}
+    for _, st in measured.sets:
+        for ln in st.lines.values():
+            if line is None or ln.name == line:
+                lines.setdefault((round(ln.point[0] * ln.direction[1] - ln.point[1] * ln.direction[0], 9),
+                                  round(abs(ln.direction[0]), 9), round(abs(ln.direction[1]), 9)), ln)
+    if not lines:
+        names = sorted({n for _, st in measured.sets for n in st.lines})
+        raise FluxTubeError(f"no mirror line {line!r}; lines: {', '.join(names)}")
+    if len(lines) > 1:
+        raise FluxTubeError(f"the scene declares {len(lines)} different mirror lines; name the one to pair "
+                            f"about: {', '.join(sorted({ln.name for ln in lines.values()}))}")
+    return next(iter(lines.values())), measured
+
+
+def _same_line(a: Any, b: Any) -> bool:
+    cross = abs(a.direction[0] * b.direction[1] - a.direction[1] * b.direction[0])
+    return cross <= 1e-9 and a.distance(b.point) <= 1e-9
+
+
+def _seed_gap(a: FluxTube, b: FluxTube, line: Any, tol: float) -> float:
+    """The farthest a seed of either tube, mirrored, lies from the other's nearest. A seed that is
+    its own mirror image (a ray along the line) is skipped: it can belong to one central tube only."""
+    def gap(x: RaySeed, y: RaySeed) -> float:
+        return math.hypot(x.p[0] - y.p[0], x.p[1] - y.p[1]) + math.hypot(x.d[0] - y.d[0], x.d[1] - y.d[1])
+
+    worst = 0.0
+    for one, other in ((a, b), (b, a)):
+        for s in one.seeds:
+            m = RaySeed(line.mirror(s.p), line.mirror_vector(s.d), s.brightness)
+            if gap(m, s) <= tol:
+                continue
+            worst = max(worst, min(gap(m, t) for t in other.seeds))
+    return worst
+
+
+def pair_tubes(scene: Any, tube_set: TubeSet, line: Optional[str] = None, tol: float = PAIR_TOL) -> TubePairs:
+    """Pair each source's tubes T*k* ↔ T(*K*−1−*k*) about the scene's mirror line.
+
+    A pair is made only where both are true:
+
+    - **The optics are symmetric:** every constraint on the optics about that line holds in
+      the scene's report (`symmetry.scene_report`).
+    - **The light is symmetric as sampled:** each tube's seeds, mirrored, fall on its partner's
+      within ``tol``.
+
+    A declared constraint on the light is not enough, and none is needed: the seeds show it. A
+    source whose light is not symmetric (off the axis, or sampled unevenly) is listed in
+    ``unpaired``, with its worst gap.
+
+    Args:
+        scene: The scene the tubes were cut from (its report decides).
+        tube_set: The tubes (`partition`).
+        line: The mirror line's name; the scene's only line, if not given.
+        tol: How close a mirrored seed must fall on its partner's.
+
+    Raises:
+        FluxTubeError: The scene declares no symmetry, or several lines and none is named, or an
+            optics constraint about the line does not hold (the worst is named).
+    """
+    mirror, measured = _scene_line(scene, line)
+    about = [(r, o) for r, o in zip(measured.report.entries, measured.owners)
+             if (ln := measured.line(o, r.line)) is not None and _same_line(ln, mirror)]
+    broken = [r for r, _ in about if r.scope == "optics" and r.status != "holds"]
+    if broken:
+        w = broken[0]
+        raise FluxTubeError(f"the optics are not symmetric about {mirror.name!r}: {len(broken)} constraints do "
+                            f"not hold; the worst, {w.id}, is off by {w.distance:.3g} ({w.angle_deg:.3g}°)")
+    pairs: List[TubePair] = []
+    unpaired: Dict[str, str] = {}
+    by_source: Dict[str, List[FluxTube]] = {}
+    for t in tube_set.tubes:
+        by_source.setdefault(t.source_label, []).append(t)
+    for source, tubes in by_source.items():
+        tubes = sorted(tubes, key=lambda t: int(t.tube_id.rsplit("/T", 1)[1]))
+        k = len(tubes)
+        mine = [TubePair(source, tubes[i].tube_id, tubes[k - 1 - i].tube_id,
+                         _seed_gap(tubes[i], tubes[k - 1 - i], mirror, tol)) for i in range((k + 1) // 2)]
+        worst = max(mine, key=lambda p: p.seed_gap)
+        if worst.seed_gap > tol:
+            unpaired[source] = (f"its light is not symmetric about {mirror.name!r}: {worst.a}'s seeds, mirrored, "
+                                f"lie up to {worst.seed_gap:.3g} from {worst.b}'s")
+        else:
+            pairs.extend(mine)
+    light = tuple(r for r, _ in about if r.scope == "light")
+    return TubePairs(line=mirror, pairs=tuple(pairs), unpaired=unpaired, light=light)
+
+
+def tube_pair_differences(pairs: TubePairs, tubes: Any) -> List[Dict[str, Any]]:
+    """Map B partner against partner: per pair, the delivered fraction of ``a`` minus ``b``'s.
+
+    ``tubes`` is the `TubeSet` that was paired, or a `Replay` of it (on an edited scene, or with
+    its seeds moved): the pairs are the tubes as cut, the fractions the ones given. A central
+    tube's difference is 0 by definition.
+    """
+    def fraction(tube_id: str) -> float:
+        if isinstance(tubes, Replay):
+            return tubes.tubes[tube_id].delivered_fraction
+        return tubes.tube(tube_id).delivered_fraction
+    out = []
+    for p in pairs.pairs:
+        fa, fb = fraction(p.a), fraction(p.b)
+        out.append({"source": p.source, "a": p.a, "b": p.b, "delivered_a": fa, "delivered_b": fb,
+                    "difference": 0.0 if p.a == p.b else fa - fb})
+    return out
+
+
+__all__ = ["Arrival", "SurfaceHit", "FluxTube", "FluxTubeError", "PAIR_TOL", "Replay", "ReplayedTube", "RaySeed",
+           "Route", "TubePair", "TubePairs", "TubeSet", "TubeSettings", "pair_tubes", "partition", "replay",
+           "route_text", "tube_pair_differences", "tube_scene"]

@@ -61,7 +61,7 @@ from __future__ import annotations
 import copy
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .flux_tubes import Arrival, SurfaceHit, TubeSet
 
@@ -90,6 +90,8 @@ class Handle:
         kind: ``"position"`` (along the outward normal, scene units) or ``"normal"`` (the tangent
             turned counter-clockwise, degrees).
         label: The edge's functional label, if the glass has one (``"N"``); else its index.
+        partner: The handle id of its mirror partner where the glass declares its symmetry
+            (`optical_elements.symmetry`; itself for a point on the mirror line), else None.
     """
 
     glass: str
@@ -97,6 +99,7 @@ class Handle:
     index: int
     kind: str
     label: str = ""
+    partner: Optional[str] = None
 
     @property
     def handle_id(self) -> str:
@@ -158,15 +161,56 @@ def handles(scene: Any, glass: str, kinds: Sequence[str] = KINDS) -> List[Handle
     """Every handle of a glass's spline edges: its interior points, each in the given kinds."""
     from ..core.glass_spans import glass_spans  # noqa: PLC0415
     obj = _glass(scene, glass)
+    pairs = _pairs(obj)
     out = []
     for span in glass_spans(obj.path):
         if span.kind != "spline":
             continue
         n = len(obj.path[span.path_indices[0]]["curve"]["points"])
+        label = _label(obj, span.index)
         for i in range(1, n - 1):
+            mate = pairs.get((label or str(span.index), i))
+            partner = f"{glass}/{mate[0]}/{mate[1]}" if mate else None
             for kind in kinds:
-                out.append(Handle(glass, span.index, i, kind, _label(obj, span.index)))
+                out.append(Handle(glass, span.index, i, kind, label, partner))
     return out
+
+
+def _pairs(obj: Any) -> Dict[Tuple[str, int], Tuple[str, int]]:
+    """(edge label, point index) -> its mirror partner's, from the glass's declared symmetry (none: {})."""
+    from ..optical_elements.symmetry import NormalAlong, OnLine, PointRef, Symmetric, declared  # noqa: PLC0415
+    sym = declared(obj)
+    out: Dict[Tuple[str, int], Tuple[str, int]] = {}
+    for c in (sym.constraints if sym is not None else ()):
+        if isinstance(c, Symmetric) and isinstance(c.a, PointRef) and isinstance(c.b, PointRef):
+            a, b = (str(c.a.edge), c.a.index), (str(c.b.edge), c.b.index)
+            out[a], out[b] = b, a
+        elif isinstance(c, (OnLine, NormalAlong)) and isinstance(c.a, PointRef):
+            out[(str(c.a.edge), c.a.index)] = (str(c.a.edge), c.a.index)
+    return out
+
+
+def partner_of(scene: Any, handle: Handle) -> Optional[Handle]:
+    """The handle's mirror partner, of the same kind, where its glass declares its symmetry; the
+    handle itself for a point on the mirror line; None where the glass declares none."""
+    from ..optical_elements.symmetry import edge_index  # noqa: PLC0415
+    obj = _glass(scene, handle.glass)
+    mate = _pairs(obj).get((handle.label or str(handle.edge), handle.index))
+    if mate is None:
+        return None
+    edge = edge_index(obj, mate[0])
+    if edge is None:
+        return None
+    if (edge, mate[1]) == (handle.edge, handle.index):
+        return handle
+    return Handle(handle.glass, edge, mate[1], handle.kind, _label(obj, edge),
+                  f"{handle.glass}/{handle.label or handle.edge}/{handle.index}")
+
+
+def partner_delta(handle: Handle, delta: float) -> float:
+    """The partner's move for a symmetric edit: the same push along its outward normal, the opposite
+    turn of its tangent (a mirror image runs the outline the other way)."""
+    return -delta if handle.kind == "normal" else delta
 
 
 def _check(handle: Handle, desc: Dict[str, Any]) -> None:
@@ -328,6 +372,19 @@ def predict(scene: Any, tube_set: TubeSet, handle: Handle, delta: float) -> Dict
     return {t.tube_id: [predict_arrival(field, handle, a, delta) for a in t.arrivals] for t in tube_set.tubes}
 
 
+def predict_pair(scene: Any, tube_set: TubeSet, handle: Handle, partner: Handle,
+                 delta: float) -> Dict[str, List[ArrivalChange]]:
+    """`predict` for a symmetric move: the handle by ``delta`` and its partner by `partner_delta`. At
+    first order the two moves' effects add (S is linear in each move), so each arrival's change is
+    the sum of its two changes, its hits on both. A partner that is the handle itself moves once."""
+    one = predict(scene, tube_set, handle, delta)
+    if partner == handle or (partner.edge, partner.index) == (handle.edge, handle.index):
+        return one
+    two = predict(scene, tube_set, partner, partner_delta(handle, delta))
+    return {tid: [ArrivalChange(a.seed, a.dopl + b.dopl, a.hits + b.hits) for a, b in zip(one[tid], two[tid])]
+            for tid in one}
+
+
 def opl_at_old_end(new: Arrival, old: Arrival) -> float:
     """A re-traced arrival's S brought back to the old arrival's end point, to first order.
 
@@ -339,5 +396,5 @@ def opl_at_old_end(new: Arrival, old: Arrival) -> float:
 
 
 __all__ = ["ArrivalChange", "FirstOrderError", "Handle", "HitChange", "KINDS", "PREVIEW_LIMIT", "drag_ratio",
-           "edited_descriptor", "edited_path", "handles", "opl_at_old_end", "outward_normal", "predict",
-           "predict_arrival", "turn_factor"]
+           "edited_descriptor", "edited_path", "handles", "opl_at_old_end", "outward_normal", "partner_delta",
+           "partner_of", "predict", "predict_arrival", "predict_pair", "turn_factor"]

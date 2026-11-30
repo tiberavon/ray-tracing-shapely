@@ -230,3 +230,33 @@ def test_an_arrival_that_misses_the_edge_is_unchanged(lens):
     changes = [c for cs in pred.values() for c in cs]
     assert any(not c.hits and c.dopl == 0.0 for c in changes)
     assert any(c.hits for c in changes)
+
+
+def _compare_pair(scene, tubes, handle, partner, delta):
+    """Per direct arrival meeting either point: (predicted, re-traced) change of S for both moved."""
+    pred = fo.predict_pair(scene, tubes, handle, partner, delta)
+    first = scene_with(fo.edited_path(scene, handle, delta))
+    new = ft.replay(scene_with(fo.edited_path(first, partner, fo.partner_delta(handle, delta))), tubes)
+    out = []
+    for t in tubes.tubes:
+        moved = {(a.seed, a.route): a for a in new.tubes[t.tube_id].arrivals}
+        for a, c in zip(t.arrivals, pred[t.tube_id]):
+            b = moved.get((a.seed, a.route))
+            if c.hits and _direct(a) and b is not None:
+                out.append((c.dopl, fo.opl_at_old_end(b, a) - a.opl))
+    assert len(out) > 30, "the two points should move many of the lens's direct rays"
+    return out
+
+
+@pytest.mark.parametrize("kind, delta", [("position", 2e-5), ("normal", 0.02)])
+def test_a_symmetric_pair_moved_is_the_sum_of_its_moves_to_first_order(lens, kind, delta):
+    """A point and its mirror partner (20 and 31 of the 52 on the top surface) moved together: the
+    partner by the same push, or the opposite turn; the residual against a re-trace is second order."""
+    scene, tubes = lens
+    handle, partner = fo.Handle("lens", 0, 20, kind), fo.Handle("lens", 0, 31, kind)
+    once = _compare_pair(scene, tubes, handle, partner, delta)
+    twice = _compare_pair(scene, tubes, handle, partner, 2 * delta)
+    res1 = max(abs(p - a) for p, a in once)
+    res2 = max(abs(p - a) for p, a in twice)
+    assert 3.6 < res2 / res1 < 4.4, f"the residual should be second order: x{res2 / res1:.2f} for delta doubled"
+    assert res1 < 0.05 * max(abs(a) for _, a in once)

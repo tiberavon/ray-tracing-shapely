@@ -43,8 +43,16 @@ What a person sculpting a design looks at, drawn as one more layer of an
 Every element carries what it stands for (`KB6`): ``data-tube-id``,
 ``data-bundle-id`` with ``data-seed``, ``data-glass`` with ``data-edge`` and
 ``data-span``, ``data-handle-id``; and the value its colour shows
-(``data-delivered-fraction``, ``data-deviation``, ``data-level``), so a caller
+(``data-delivered-fraction``, ``data-deviation``, ``data-level``, a tube's Map C
+badge ``data-map-c``), so a caller
 that cannot see the colours reads the numbers.
+
+- **Symmetry** (`symmetry.scene_report`): each mirror line dashed, a link
+  between each pair of points a ``Symmetric`` constraint ties, a ring at a
+  point ``OnLine``, each coloured by its residual on a fixed scale: green at
+  0, amber at the tolerance, red at ten times it (``data-constraint-id``,
+  ``data-distance``, ``data-angle-deg``, ``data-status``, ``data-owner``).
+  Constraints on whole objects or edges are not drawn; the panel lists them.
 
 A preview (`edge_bundles.predict`'s changes, per bundle and seed) can be given
 to draw the bundles as the edit would leave them, at first order, on the same
@@ -119,9 +127,11 @@ def _ray_line(seed: Any, arrival: Any) -> List[XY]:
     return [tuple(seed.p)] + [tuple(h.point) for h in arrival.hits] + [tuple(arrival.point)]
 
 
-def _draw_tubes(renderer: Any, group: Any, tube_set: Any, px: float) -> None:
+def _draw_tubes(renderer: Any, group: Any, tube_set: Any, px: float, map_c: Any = None) -> None:
     """One group per tube; in it, per route its rays take, a band between the route's first and
-    last rays (a lone ray: a line). A band across two routes would cover where no light went."""
+    last rays (a lone ray: a line). A band across two routes would cover where no light went.
+    With Map C, a badge per tube at its light's mean arrival, on Map B's scale: full with none of
+    its light outside the ideal window, palest with a tenth or more."""
     from .flux_tubes import route_text  # noqa: PLC0415
     dwg = renderer.dwg
     for t in tube_set.tubes:
@@ -152,6 +162,22 @@ def _draw_tubes(renderer: Any, group: Any, tube_set: Any, px: float) -> None:
             el["data-route-share"] = f"{shares.get(route, 0.0):.6g}"
             el["data-rays"] = str(len(seeds))
             g.add(el)
+        share = None
+        if map_c is not None:
+            try:
+                share = map_c.tube(t.tube_id).outside_share
+            except KeyError:
+                share = None
+        if share is not None and best:
+            w = sum(a.power for a in best.values()) or 1.0
+            cx = sum(a.point[0] * a.power for a in best.values()) / w
+            cy = sum(a.point[1] * a.power for a in best.values()) / w
+            badge = dwg.circle(center=_pt((cx, cy)), r=4.0 * px, fill=sequential_color(1.0 - min(1.0, 10.0 * share)),
+                               stroke="#1a202c", stroke_width=0.6 * px)
+            badge["class"] = "sculpt-map-c"
+            badge["data-tube-id"] = t.tube_id
+            badge["data-map-c"] = f"{share:.6g}"
+            g.add(badge)
 
 
 # --- bundles ------------------------------------------------------------------------------
@@ -284,6 +310,81 @@ def _draw_handles(renderer: Any, group: Any, scene: Any, glass: str, px: float, 
         g.add(dwg.circle(center=_pt(p), r=2.5 * px, fill="white", stroke="#2d3748", stroke_width=0.8 * px))
 
 
+# --- symmetry -------------------------------------------------------------------------------
+
+#: The residual scale, fixed: holding (0), at the tolerance, ten times past it.
+_RESIDUAL = ((56, 161, 105), (214, 158, 46), (197, 48, 48))
+
+
+def residual_color(severity: float) -> str:
+    """A constraint's colour from its residual over its tolerance: green at 0, amber at 1 (the
+    tolerance), red at 10 and past; grey if unresolved (infinite)."""
+    if not math.isfinite(severity):
+        return NO_VALUE
+    if severity <= 1.0:
+        return _ramp(_RESIDUAL[:2], max(severity, 0.0))
+    return _ramp(_RESIDUAL[1:], (severity - 1.0) / 9.0)
+
+
+def _severity(r: Any, tol: float, angle_tol: float) -> float:
+    if not (math.isfinite(r.distance) and math.isfinite(r.angle_deg)):
+        return math.inf
+    return max(r.distance / tol if tol > 0 else r.distance, r.angle_deg / angle_tol if angle_tol > 0 else r.angle_deg)
+
+
+def _draw_symmetry(renderer: Any, group: Any, scene: Any, measured: Any, px: float) -> None:
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    dwg = renderer.dwg
+    rep = measured.report
+    constraint = {(o, c.id): c for o, st in measured.sets for c in st.constraints}
+    drawn, not_drawn = 0, 0
+    reach: Dict[Tuple[str, str], List[XY]] = {}
+    for r, owner in zip(rep.entries, measured.owners):
+        c = constraint.get((owner, r.id))
+        refs = c.refs() if c is not None and not isinstance(c, sym.SymmetricEdges) else ()
+        pts = [sym.ref_point(scene, ref) for ref in refs]
+        if not refs or any(p is None for p in pts):
+            not_drawn += 1
+            continue
+        reach.setdefault((owner, r.line), []).extend(pts)
+        colour = residual_color(_severity(r, rep.tol, rep.angle_tol_deg))
+        if len(pts) == 2:
+            el = dwg.line(start=_pt(pts[0]), end=_pt(pts[1]), stroke=colour, stroke_width=1.2 * px)
+            el["class"] = "sculpt-symmetry-pair"
+        else:
+            el = dwg.circle(center=_pt(pts[0]), r=3.5 * px, fill="none", stroke=colour, stroke_width=1.2 * px)
+            el["class"] = "sculpt-symmetry-point"
+        el["data-constraint-id"] = r.id
+        el["data-owner"] = owner
+        el["data-status"] = r.status
+        el["data-distance"] = f"{r.distance:.6g}" if math.isfinite(r.distance) else "inf"
+        el["data-angle-deg"] = f"{r.angle_deg:.6g}" if math.isfinite(r.angle_deg) else "inf"
+        el.set_desc(title=f"{r.id}: {r.status}, {r.distance:.3g} off, {r.angle_deg:.3g}°")
+        group.add(el)
+        drawn += 1
+    for owner, st in measured.sets:
+        for line in st.lines.values():
+            pts = reach.get((owner, line.name))
+            if not pts:
+                continue
+            d = line.direction
+            along = [(p[0] - line.point[0]) * d[0] + (p[1] - line.point[1]) * d[1] for p in pts]
+            lo, hi = min(along), max(along)
+            pad = 0.15 * (hi - lo) + 20 * px
+            a = (line.point[0] + (lo - pad) * d[0], line.point[1] + (lo - pad) * d[1])
+            b = (line.point[0] + (hi + pad) * d[0], line.point[1] + (hi + pad) * d[1])
+            el = dwg.line(start=_pt(a), end=_pt(b), stroke="#4a5568", stroke_width=1.0 * px,
+                          stroke_dasharray=f"{6 * px:.6g} {4 * px:.6g}")
+            el["class"] = "sculpt-mirror-line"
+            el["data-line"] = line.name
+            el["data-owner"] = owner
+            el.set_desc(title=f"mirror line {line.name} ({owner})")
+            group.add(el)
+    group["data-drawn"] = str(drawn)
+    group["data-not-drawn"] = str(not_drawn)
+    group["data-tol"] = f"{rep.tol:.6g}"
+
+
 # --- the layer ----------------------------------------------------------------------------
 
 
@@ -291,7 +392,8 @@ def draw_sculpt_layer(renderer: Any, scene: Any, *, tubes: Any = None, bundles: 
                       handles_of: Optional[str] = None, opl_scale: Optional[float] = None,
                       preview: Optional[Dict[str, Dict[int, float]]] = None, isolines: int = 5,
                       tick_length: Optional[float] = None, pixel: Optional[float] = None,
-                      preview_outline: Optional[Sequence[XY]] = None, trusted: bool = True) -> Any:
+                      preview_outline: Optional[Sequence[XY]] = None, trusted: bool = True,
+                      map_c: Any = None, symmetry: Any = None) -> Any:
     """Draw the sculpt layer onto ``renderer`` (an `SVGRenderer`), above its other layers.
 
     Args:
@@ -309,6 +411,11 @@ def draw_sculpt_layer(renderer: Any, scene: Any, *, tubes: Any = None, bundles: 
         preview_outline: The outline an edit being previewed would give, drawn dashed.
         trusted: Whether the preview is within its first-order limit. If not, the previewed
             bundles and outline are marked ``sculpt-untrusted`` (a view fades them).
+        map_c: A `dilution.MapC` of the tubes: each tube gets a badge at its light's mean
+            arrival, coloured by its share outside the ideal window.
+        symmetry: A `symmetry.SceneSymmetry` (`symmetry.scene_report`): each mirror line dashed,
+            a link per pair of points (Hermite points, vertices) and a ring per point on a line,
+            coloured by its residual on a fixed scale (`residual_color`), each with its id.
 
     Returns:
         The layer's group.
@@ -316,7 +423,7 @@ def draw_sculpt_layer(renderer: Any, scene: Any, *, tubes: Any = None, bundles: 
     px = pixel if pixel is not None else _pixel(renderer)
     layer = _layer(renderer)
     if tubes is not None:
-        _draw_tubes(renderer, layer.add(renderer.dwg.g(id="sculpt-tubes")), tubes, px)
+        _draw_tubes(renderer, layer.add(renderer.dwg.g(id="sculpt-tubes")), tubes, px, map_c)
     if bundles is not None:
         scale = opl_scale if opl_scale is not None else opl_scale_for(bundles)
         group = layer.add(renderer.dwg.g(id="sculpt-bundles"))
@@ -332,10 +439,12 @@ def draw_sculpt_layer(renderer: Any, scene: Any, *, tubes: Any = None, bundles: 
         line["class"] = "sculpt-preview-outline" + ("" if trusted else " sculpt-untrusted")
         line["data-trusted"] = "true" if trusted else "false"
         layer.add(line)
+    if symmetry is not None and symmetry.sets:
+        _draw_symmetry(renderer, layer.add(renderer.dwg.g(id="sculpt-symmetry")), scene, symmetry, px)
     if handles_of is not None:
         _draw_handles(renderer, layer.add(renderer.dwg.g(id="sculpt-handles")), scene, handles_of, px,
                       tick_length)
     return layer
 
 
-__all__ = ["NO_VALUE", "diverging_color", "draw_sculpt_layer", "opl_scale_for", "sequential_color"]
+__all__ = ["NO_VALUE", "diverging_color", "draw_sculpt_layer", "opl_scale_for", "residual_color", "sequential_color"]

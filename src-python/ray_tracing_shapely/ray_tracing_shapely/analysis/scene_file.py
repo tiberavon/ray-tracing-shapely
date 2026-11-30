@@ -78,7 +78,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 #: What a scene file says it is, and the version it is written in. A reader
 #: refuses another schema, and a version whose major number is not its own.
 SCHEMA = "ray_tracing_shapely.scene"
-VERSION = "1.1"
+VERSION = "1.2"
 # 1.1: a Glass has straight and arc edges only, as upstream's (one with curved
 # edges is a CurvedGlass); ground_glass is GroundGlass. Objects keep the
 # JavaScript simulator's key names (emisAngle, irradMap,
@@ -86,6 +86,14 @@ VERSION = "1.1"
 # to true, as upstream's; `max_ray_depth` is a setting. A 1.0 file still reads:
 # its old key names load, with a DeprecationWarning. A 1.0 Detector that left
 # two_sided out was one-sided and now reads two-sided.
+# 1.2: an optional top-level ``symmetry``: the mirror lines and constraints the
+# user declared (`symmetry.user_symmetry`), as `SymmetrySet.as_dict` writes
+# them. A designed element's own symmetry is not saved: it comes back with its
+# recipe. A 1.0 or 1.1 file has none, and reads as having none. An element's
+# entry may hold ``generator``: how its section becomes a solid, as the user
+# declared it (`generators.Extrude`, `Revolve`, `Free`, their ``as_dict``). A
+# ``p3_slice`` marks the scene as the slice of an extruded optic at that p3
+# (`p3_slices`): each glass's index read through the apparent ratio.
 
 #: The scene settings the file keeps: `Scene` attribute names.
 SETTINGS: Tuple[str, ...] = (
@@ -120,9 +128,12 @@ _PRIMITIVES: Dict[str, str] = {
 #: constructor, ``Class(scene, **args)``.
 _RECIPES: Dict[str, str] = {
     "CircularArcMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:CircularArcMirror",
+    "CEC": "ray_tracing_shapely.optical_elements.flowline.cec:CEC",
+    "CPC": "ray_tracing_shapely.optical_elements.flowline.cpc:CPC",
     "ConicMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:ConicMirror",
     "DTIRCPrism": "ray_tracing_shapely.optical_elements.prisms.dtirc:DTIRCPrism",
     "EquilateralPrism": "ray_tracing_shapely.optical_elements.prisms.equilateral:EquilateralPrism",
+    "FlowLinePair": "ray_tracing_shapely.analysis.flowline_pair:FlowLinePair",
     "FresnelLens": "ray_tracing_shapely.optical_elements.lenses.fresnel:FresnelLens",
     "RRLens": "ray_tracing_shapely.optical_elements.prisms.rr_lens:RRLens",
     "RXConcentrator": "ray_tracing_shapely.optical_elements.prisms.rx_concentrator:RXConcentrator",
@@ -134,6 +145,7 @@ _RECIPES: Dict[str, str] = {
     "SingletLens": "ray_tracing_shapely.optical_elements.lenses.singlet:SingletLens",
     "SplineMirror": "ray_tracing_shapely.optical_elements.mirrors.spline:SplineMirror",
     "TIRCollimator": "ray_tracing_shapely.optical_elements.lenses.tir_collimator:TIRCollimator",
+    "Trumpet": "ray_tracing_shapely.optical_elements.flowline.trumpet:Trumpet",
     "XRConcentrator": "ray_tracing_shapely.optical_elements.prisms.xr_concentrator:XRConcentrator",
 }
 
@@ -341,6 +353,12 @@ def _apply_meta(obj: Any, entry: Dict[str, Any]) -> None:
         obj.role = _resolve(_ENUMS["Role"])(entry["role"])
     if entry.get("edge_labels") is not None:
         obj.edge_labels = {int(k): (v[0], v[1]) for k, v in entry["edge_labels"].items()}
+    if entry.get("generator") is not None:
+        from ..optical_elements.generators import GeneratorError, declare  # noqa: PLC0415
+        try:
+            declare(obj, entry["generator"])
+        except GeneratorError as exc:
+            raise SceneFileError(f"{entry.get('name')!r}: its generator cannot be read: {exc}") from None
 
 
 def _build_entry(scene: Any, entry: Dict[str, Any]) -> Any:
@@ -416,6 +434,9 @@ def _describe(obj: Any, label: str) -> Dict[str, Any]:
         entry["role"] = _role(obj)
     if _edge_labels(obj) is not None:
         entry["edge_labels"] = _edge_labels(obj)
+    gen = getattr(obj, "generator", None)
+    if gen is not None and callable(getattr(gen, "as_dict", None)):
+        entry["generator"] = gen.as_dict()
     return entry
 
 
@@ -455,6 +476,8 @@ def scene_to_dict(scene: Any) -> Dict[str, Any]:
         for a part of the element at entry ``i``. An element that is in the
         scene only through its parts is an entry too, with ``"in_scene": false``.
         ``role`` and ``edge_labels`` are written where they were set.
+        ``symmetry`` holds the user's declared constraints, where there are any;
+        an element's ``generator``, where one was declared.
 
     Raises:
         SceneFileError: Two objects share a name, or an object cannot be
@@ -512,6 +535,12 @@ def scene_to_dict(scene: Any) -> Dict[str, Any]:
         "settings": {k: _scene_setting(scene, k) for k in SETTINGS},
         "objects": entries,
     }
+    from ..optical_elements.symmetry import user_symmetry  # noqa: PLC0415
+    user = user_symmetry(scene)
+    if user is not None:
+        data["symmetry"] = user.as_dict()
+    if getattr(scene, "p3_slice", None) is not None:
+        data["p3_slice"] = float(scene.p3_slice)
 
     # The check: every object rebuilt from what the file holds, and compared.
     rebuilt = _build_objects(Scene(), json.loads(_canonical(entries)))
@@ -615,6 +644,18 @@ def scene_from_dict(data: Dict[str, Any]) -> Any:
             for part in _extra_objects(obj):
                 part.name = _part_name(obj, part, taken)
                 scene.add_object(part)
+    if data.get("symmetry") is not None:
+        from ..optical_elements.symmetry import SymmetryError, SymmetrySet, set_user_symmetry  # noqa: PLC0415
+        try:
+            set_user_symmetry(scene, SymmetrySet.from_dict(data["symmetry"]))
+        except (SymmetryError, KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise SceneFileError(f"the file's symmetry cannot be read: {type(exc).__name__}: {exc}") from None
+    if data.get("p3_slice") is not None:
+        from .p3_slices import SliceError, apply  # noqa: PLC0415
+        try:
+            apply(scene, data["p3_slice"])
+        except (SliceError, TypeError, ValueError) as exc:
+            raise SceneFileError(f"the file's p3_slice cannot be applied: {exc}") from None
     return scene
 
 

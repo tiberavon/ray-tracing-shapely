@@ -76,7 +76,25 @@ Messages (JSON; positions in scene coordinates, y up):
   ``{"type": "sculpt_apply", ...}`` (the same move, recorded as an edit, the
   light traced again, events reported); ``{"type": "sculpt_undo"}``;
   ``{"type": "sculpt_repartition"}``; ``{"type": "sculpt_settings", "map",
-  "opl_scale", "fine"}``; ``{"type": "sculpt_stop"}``.
+  "opl_scale", "fine"}``; ``{"type": "sculpt_stop"}``. On a glass whose base
+  declares its symmetry, a move is symmetric unless ``"symmetric": false``
+  (a declared break): the handle and its mirror partner move together, the
+  preview is the sum of the two, and the edit is written with
+  ``"symmetric"`` (true or false) so the file says which it was.
+- ``{"type": "generator_declare", "name", "generator"}``: how an element's
+  section becomes a solid (`optical_elements.generators`: ``{"kind":
+  "extrude", "length", ...}``, ``{"kind": "revolve", "axis"}``, ``{"kind":
+  "free"}``, or null to clear), saved with the scene, undoable. The selection
+  carries the element's ``generator`` and the ``generator_offers`` its design
+  allows.
+- Symmetry (`optical_elements.symmetry`): ``{"type": "symmetry_declare",
+  "line"?: {"name", "point", "direction"}, "constraints": [...], "replace"?}``
+  adds constraints the user declares (as `symmetry.constraint_dict` writes
+  them) to the scene's own set, saved with it and undoable; each must
+  resolve, and a line they name must be given or already declared (the user's,
+  or an element's, which is then copied). ``{"type": "symmetry_clear"}``
+  drops them. ``state()["symmetry"]`` is every constraint's residual, worst
+  first, with its owner (an element's name, or ``"user"``).
 
 A designed element is moved by its placement only: a drag anywhere on it
 moves its ``position`` (or the arguments its class names as
@@ -114,6 +132,8 @@ PALETTE_PRIMITIVES = [
 
 #: Undo depth.
 HISTORY = 100
+#: The most constraint rows ``state()["symmetry"]`` carries, worst first (the counts are of all).
+SYMMETRY_ROWS = 50
 
 
 class _Attr(dict):
@@ -223,6 +243,7 @@ class SceneEditor:
     def _load(self, data: Dict[str, Any]) -> None:
         scale, grid, snap = self.scene.scale, self.scene.grid_size, self.scene.snap_to_grid
         self.scene = sf.scene_from_dict(data)
+        self._symmetry_cache = None
         self.scene.scale = scale
         if "grid_size" not in data.get("settings", {}):
             self.scene.grid_size, self.scene.snap_to_grid = grid, snap
@@ -230,6 +251,7 @@ class SceneEditor:
 
     def _commit(self, before: Dict[str, Any]) -> None:
         """Record a change for undo (`before` is the scene file before it)."""
+        self._symmetry_cache = None
         self._undo.append(before)
         del self._undo[:-HISTORY]
         self._redo.clear()
@@ -297,10 +319,11 @@ class SceneEditor:
             handle = s.handle(self.scene, p["handle_id"], p["kind"])
             outline = outline_coords(fo.edited_path(self.scene, handle, p["delta"]))
             changes = p.get("bundle_changes")
+        self._symmetry_state()                            # measured once per scene, kept
         draw_sculpt_layer(renderer, self.scene, tubes=s.tubes if s.map in ("B", "both") else None,
                           bundles=s.bundles if s.map in ("A", "both") else None, handles_of=s.glass,
                           opl_scale=s.opl_scale, preview=changes, pixel=px, preview_outline=outline,
-                          trusted=p is None or p["trusted"])
+                          trusted=p is None or p["trusted"], symmetry=self._symmetry_cache[2])
 
     def _points(self, obj: Any) -> List[MousePoint]:
         return [MousePoint(x, y) for x, y in extent_points(obj)]
@@ -368,6 +391,11 @@ class SceneEditor:
                                  if e["key"] != ""]
         if _is_source(obj):
             out["emits"] = emitted_rays(obj)
+        elif recipe or getattr(obj, "is_optical", False):
+            from ..optical_elements import generators as gn  # noqa: PLC0415
+            g = gn.generator_of(obj)
+            out["generator"] = None if g is None else g.as_dict()
+            out["generator_offers"] = gn.offers(obj)
         return out
 
     def _palette(self) -> Dict[str, Any]:
@@ -429,6 +457,7 @@ class SceneEditor:
             "error": self.error,
             "notice": self.notice,
             "sculpt": None if self.sculpt is None else self.sculpt.state(self.scene),
+            "symmetry": self._symmetry_state(),
         }
 
     # --- messages -------------------------------------------------------------
@@ -804,26 +833,36 @@ class SceneEditor:
         self._trace()                                    # no rays drawn while sculpting
 
     def _sculpt_move(self, m: Dict[str, Any]):
+        """The session, the handle, the move, and the partner moved with it (None: the handle alone,
+        because the glass declares no pair for it or the move is a declared break)."""
+        from ..analysis import first_order as fo  # noqa: PLC0415
         s = self._session()
         if "handle_id" not in m or "delta" not in m:
             raise EditorError("a sculpt move needs handle_id and delta")
         delta = float(m["delta"])
         if not math.isfinite(delta):
             raise EditorError(f"delta must be finite, got {delta}")
-        return s, s.handle(self.scene, m["handle_id"], m.get("kind", "position")), delta
+        symmetric = m.get("symmetric", True)
+        if not isinstance(symmetric, bool):
+            raise EditorError(f"symmetric is true or false, got {symmetric!r}")
+        handle = s.handle(self.scene, m["handle_id"], m.get("kind", "position"))
+        partner = fo.partner_of(self.scene, handle) if symmetric and handle.partner else None
+        return s, handle, delta, partner
 
     def _on_sculpt_preview(self, m: Dict[str, Any]) -> None:
         if m.get("clear"):
             self._session().preview = None
             return
-        s, handle, delta = self._sculpt_move(m)
-        s.preview = s.estimate(self.scene, handle, delta)
+        s, handle, delta, partner = self._sculpt_move(m)
+        s.preview = s.estimate(self.scene, handle, delta, partner)
 
     def _on_sculpt_apply(self, m: Dict[str, Any]) -> None:
-        s, handle, delta = self._sculpt_move(m)
-        estimate = s.estimate(self.scene, handle, delta)
+        s, handle, delta, partner = self._sculpt_move(m)
+        estimate = s.estimate(self.scene, handle, delta, partner)
         old_tubes, old_bundles = s.tubes, s.bundles
         edit = {"edge": handle.label or handle.edge, "index": handle.index, "kind": handle.kind, "delta": delta}
+        if handle.partner:                                # written either way: the file says which it was
+            edit["symmetric"] = partner is not None
 
         def change(data):
             entry = next(e for e in data["objects"] if e.get("name") == s.glass)
@@ -865,6 +904,92 @@ class SceneEditor:
     def _on_sculpt_stop(self, m: Dict[str, Any]) -> None:
         self.sculpt = None
         self._trace()
+
+    # symmetry -----------------------------------------------------------------------
+
+    def _on_symmetry_declare(self, m: Dict[str, Any]) -> None:
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        given = m.get("constraints")
+        if not isinstance(given, list) or not given:
+            raise EditorError("symmetry_declare needs constraints: a list of {'kind', ...} "
+                              "(as list_symmetry_constraints writes them)")
+        current = None if m.get("replace") else sym.user_symmetry(self.scene)
+        out = sym.SymmetrySet()
+        if current is not None:
+            out.extend(current)
+        if m.get("line") is not None:
+            ln = m["line"]
+            if not isinstance(ln, dict) or not {"name", "point", "direction"} <= set(ln):
+                raise EditorError("line is {'name', 'point': [x, y], 'direction': [dx, dy]}")
+            out.add_line(sym.MirrorLine(str(ln["name"]), tuple(map(float, ln["point"])),
+                                        tuple(map(float, ln["direction"]))))
+        known = {c.id for c in out.constraints}
+        elements = sym.scene_symmetry(self.scene)
+        for d in given:
+            c = sym.constraint_from_dict(d)
+            name = c.about if isinstance(c, (sym.Symmetric, sym.SymmetricEdges)) else c.line
+            if name not in out.lines:
+                line = next((s.lines[name] for _, s in elements if name in s.lines), None)
+                if line is None:
+                    raise EditorError(f"constraint {c.id}: no mirror line {name!r}; give it as line, or use one "
+                                      f"declared: {', '.join(sorted({n for _, s in elements for n in s.lines})) or 'none'}")
+                out.add_line(line)
+            r = sym.residual(self.scene, out, c)
+            if r.status == "unresolved":
+                raise EditorError(f"constraint {c.id} does not resolve: {r.detail}")
+            if c.id not in known:
+                out.add(c)
+                known.add(c.id)
+        before = self._dump()
+        sym.set_user_symmetry(self.scene, out)
+        self._commit(before)
+
+    def _on_generator_declare(self, m: Dict[str, Any]) -> None:
+        from ..optical_elements import generators as gn  # noqa: PLC0415
+        name = m.get("name") or self.selected
+        if not name:
+            raise EditorError("generator_declare needs the element's name")
+        owner = self._owner(self._obj(name))
+        given = m.get("generator")
+        g = None if given is None else gn.generator_from_dict(given)
+
+        def change(data):
+            entry = next((e for e in data["objects"] if e.get("name") == owner.name and "part_of" not in e), None)
+            if entry is None:
+                raise EditorError(f"{owner.name!r} has no entry of its own to hold a generator")
+            if g is None:
+                entry.pop("generator", None)
+            else:
+                entry["generator"] = g.as_dict()
+        self._rebuild(change)
+
+    def _on_symmetry_clear(self, m: Dict[str, Any]) -> None:
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        if sym.user_symmetry(self.scene) is None:
+            raise EditorError("the scene has no declared constraints to clear")
+        before = self._dump()
+        sym.set_user_symmetry(self.scene, None)
+        self._commit(before)
+
+    def _symmetry_state(self) -> Optional[Dict[str, Any]]:
+        """Every constraint's residual, worst first, with its owner; None if the scene has none. Kept
+        until the scene changes (a load, or a change committed): a drag's previews do not re-measure."""
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        cached = getattr(self, "_symmetry_cache", None)
+        if cached is not None and cached[0] is self.scene:
+            return cached[1]
+        measured = sym.scene_report(self.scene)
+        if not measured.sets:
+            self._symmetry_cache = (self.scene, None, measured)
+            return None
+        rep = measured.report.as_dict(top=SYMMETRY_ROWS)
+        for row, owner in zip(rep["entries"], measured.owners):
+            row["owner"] = owner
+        rep["shown"] = len(rep["entries"])
+        rep["lines"] = [{"owner": o, "name": ln.name, "point": list(ln.point), "direction": list(ln.direction)}
+                        for o, st in measured.sets for ln in st.lines.values()]
+        self._symmetry_cache = (self.scene, rep, measured)
+        return rep
 
 
 def _web_notice(what: str, report: Dict[str, Any]) -> str:
