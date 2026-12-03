@@ -367,7 +367,7 @@ class RRLens(BasePrism):
         """
         from ..symmetry import (  # noqa: PLC0415
             MirrorLine, NormalAlong, ObjectRef, OnLine, PointRef, Symmetric, SymmetricEdges, SymmetryError,
-            SymmetrySet, VertexRef, vertex_pairs,
+            SymmetrySet, VertexRef, placed_line, vertex_pairs,
         )
         if not self.name:
             raise SymmetryError("name the lens first: its symmetry's constraints name the pieces they tie")
@@ -382,7 +382,7 @@ class RRLens(BasePrism):
                     out.add(OnLine(PointRef(name, label, m // 2), "axis"))
                     out.add(NormalAlong(PointRef(name, label, m // 2), "axis"))
                 out.add(SymmetricEdges((name, label), (name, label), "axis"))
-        for i, j in vertex_pairs(self, line):
+        for i, j in vertex_pairs(self, placed_line(self, line)):   # its vertices are where it is now
             out.add(Symmetric(VertexRef(name, i), VertexRef(name, j), "axis") if i != j
                     else OnLine(VertexRef(name, i), "axis"))
         out.add(Symmetric(ObjectRef(name), ObjectRef(name), "axis"))

@@ -177,7 +177,7 @@ def test_the_scene_file_keeps_max_ray_depth_and_no_limit_is_null(tmp_path):
         scene = Scene()
         scene.max_ray_depth = depth
         data = sf.scene_to_dict(scene)
-        assert data["version"] == sf.VERSION == "1.2"
+        assert data["version"] == sf.VERSION == "1.3"
         assert data["settings"]["max_ray_depth"] == saved
         assert sf.scene_from_dict(data).max_ray_depth == depth
 

@@ -49,6 +49,7 @@ from .prisms import (
     RRLens,
     RXConcentrator,
     XRConcentrator,
+    XXConcentrator,
     RXIOpticDirect,
     # Factory functions
     equilateral_prism,
@@ -146,6 +147,7 @@ __all__ = [
     'RRLens',
     'RXConcentrator',
     'XRConcentrator',
+    'XXConcentrator',
     'RXIOpticDirect',
     # Utility modules
     'prism_utils',

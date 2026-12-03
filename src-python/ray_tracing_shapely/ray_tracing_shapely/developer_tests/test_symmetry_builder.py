@@ -150,7 +150,7 @@ def test_user_constraints_are_saved_with_the_scene_and_read_back(tmp_path):
     user = sym.scene_report(e.scene, owner=sym.USER).report.entries
     assert len(user) == 2 and all(r.status == "holds" and r.scope == "light" for r in user)
     data = sf.scene_to_dict(e.scene)
-    assert data["version"] == "1.2" and [c["kind"] for c in data["symmetry"]["constraints"]] == ["symmetric"] * 2
+    assert data["version"] == "1.3" and [c["kind"] for c in data["symmetry"]["constraints"]] == ["symmetric"] * 2
     assert data["symmetry"]["lines"] == [{"name": "axis", "point": [0.0, 0.0], "direction": [0.0, 1.0]}]
     path = sf.save_scene(e.scene, tmp_path / "lens.scene.json")
     again = sf.load_scene(path)

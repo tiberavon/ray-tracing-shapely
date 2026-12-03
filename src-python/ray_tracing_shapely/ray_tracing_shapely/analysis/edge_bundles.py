@@ -287,7 +287,8 @@ def rr_bundles(lens: Any, glass: Optional[str] = None) -> List[BundleSpec]:
                               f"not written down")
     labels = {v[0]: k for k, v in lens._functional_labels.items() if v[0] in ("N", "X")}
     name = glass or lens.name
-    pt = lambda p: (float(p[0]), float(p[1]))  # noqa: E731
+    from ..optical_elements.placement import to_scene  # noqa: PLC0415
+    pt = lambda p: to_scene(lens, p)  # noqa: E731 -- the edge points where the lens now is
     return [BundleSpec("E1->R2", name, pt(lens.e1), pt(lens.r2), labels["N"], labels["X"]),
             BundleSpec("E2->R1", name, pt(lens.e2), pt(lens.r1), labels["N"], labels["X"])]
 
@@ -547,6 +548,29 @@ def predict(scene: Any, bundle_set: BundleSet, handle: Any, delta: float) -> Dic
     return out
 
 
+def predict_rigid(scene: Any, bundle_set: BundleSet, glass: str, translate: XY = (0.0, 0.0), turn_deg: float = 0.0,
+                  center: Optional[XY] = None, t: float = 1.0) -> Dict[str, Dict[int, float]]:
+    """Map A under a rigid move of a whole glass, at first order, nothing traced: per bundle, per counted ray,
+    the change of its S to its (fixed) target when the glass moves by ``t`` times the motion (a decenter
+    ``translate``, a tilt ``turn_deg`` about ``center``). The bundles keep their sources and targets where
+    they were: the source's edges and the receiver's do not move with the lens.
+
+    Both the entrance and the exit move (`first_order.RigidField`); `_ray_change` carries the inside ray's
+    shift and turn to the exit, as for a sculpt handle.
+    """
+    from .first_order import RigidField  # noqa: PLC0415
+    field = RigidField(scene, glass, translate, turn_deg, center)
+    out: Dict[str, Dict[int, float]] = {}
+    for b in bundle_set.bundles:
+        spec = b.spec
+        if spec.glass != glass:
+            out[spec.bundle_id] = {r.seed: 0.0 for r in b.counted}
+            continue
+        exit_curve = _spline(_glass(scene, spec.glass), spec.exit)
+        out[spec.bundle_id] = {r.seed: t * _ray_change(field, exit_curve, spec, r, True, True) for r in b.counted}
+    return out
+
+
 # --- mirror asymmetry -------------------------------------------------------------------------
 
 
@@ -635,4 +659,5 @@ def bundle_asymmetry(bundle_set: BundleSet, line: Any, tol: float = 1e-9) -> Lis
 
 
 __all__ = ["BundleAsymmetry", "BundleRay", "BundleSet", "BundleSettings", "BundleSpec", "EdgeBundle", "EdgeBundleError",
-           "FluxTubeError", "bundle_asymmetry", "edge_bundles", "predict", "rr_bundles", "trace_bundles"]
+           "FluxTubeError", "bundle_asymmetry", "edge_bundles", "predict", "predict_rigid", "rr_bundles",
+           "trace_bundles"]

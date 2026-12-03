@@ -152,7 +152,7 @@ def _err(out, *words):
         assert w in out["message"], out["message"]
 
 
-def test_register_adds_the_six_tools_once_in_agreement(monkeypatch):
+def test_register_adds_the_field_tools_once_in_agreement(monkeypatch):
     from ray_tracing_shapely.analysis import tool_registry
     monkeypatch.setattr(tool_registry, "_REGISTRY", list(tool_registry._REGISTRY))
     monkeypatch.setattr(tool_registry, "_EXTERNAL_TOOLS", [])
@@ -160,7 +160,8 @@ def test_register_adds_the_six_tools_once_in_agreement(monkeypatch):
     assert tools.register() is True and tools.register() is False
     names = {fn.__name__ for fn, _, _ in tools.TOOLS}
     assert names == {"etendue_between", "vector_flux_at", "trace_field_line", "design_flowline_mirrors",
-                     "mirror_disturbance", "etendue_dilution"}
+                     "mirror_disturbance", "etendue_dilution", "etendue_margin", "axis_flux",
+                     "irradiance_sensitivity", "tolerance_sweep"}
     assert names <= {t["name"] for t in tool_registry.get_agentic_tools()}
     assert names <= {fn.__name__ for fn in tool_registry.get_exposed_tools()}
     assert tool_registry.check_tool_lists() == []

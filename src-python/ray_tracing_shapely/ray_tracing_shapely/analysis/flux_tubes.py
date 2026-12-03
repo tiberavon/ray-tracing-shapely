@@ -683,6 +683,8 @@ class TubePairs:
     pairs: Tuple[TubePair, ...]
     unpaired: Dict[str, str]
     light: Tuple[Any, ...] = ()
+    axis: Optional[str] = None
+    misaligned: Tuple[Any, ...] = ()
 
     def partner(self, tube_id: str) -> Optional[str]:
         for p in self.pairs:
@@ -694,8 +696,14 @@ class TubePairs:
 
 
 def _scene_line(scene: Any, line: Optional[str]) -> Tuple[Any, Any]:
-    """The mirror line to pair about (by name, or the scene's only one), and the scene's report."""
+    """The mirror line to pair about, and the scene's report: a scene axis by name, or the scene axis
+    elements are bound to (`symmetry.pairing_axis`, `C-SYM-11`); else a line by name, or the scene's
+    only one."""
     from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    axes = sym.scene_axes(scene)
+    if line in axes or (line is None and sym.pairing_axis(scene) is not None):
+        axis = axes[line] if line in axes else sym.pairing_axis(scene)
+        return axis.line, None
     measured = sym.scene_report(scene)
     if not measured.sets:
         raise FluxTubeError("the scene declares no symmetry (no designed element declares its own, and the user "
@@ -750,6 +758,11 @@ def pair_tubes(scene: Any, tube_set: TubeSet, line: Optional[str] = None, tol: f
     source whose light is not symmetric (off the axis, or sampled unevenly) is listed in
     ``unpaired``, with its worst gap.
 
+    **About a scene axis** (`C-SYM-11`): where elements are bound to a scene axis, or ``line``
+    names one, the pairs are taken about it, never about an element's own line. The optics are
+    then not required to be symmetric about it: an element off the axis is what the pairs'
+    differences measure, and the bound elements that are off it are listed in ``misaligned``.
+
     Args:
         scene: The scene the tubes were cut from (its report decides).
         tube_set: The tubes (`partition`).
@@ -761,6 +774,11 @@ def pair_tubes(scene: Any, tube_set: TubeSet, line: Optional[str] = None, tol: f
             optics constraint about the line does not hold (the worst is named).
     """
     mirror, measured = _scene_line(scene, line)
+    if measured is None:                 # about a scene axis: the optics' offsets are what the pairs read
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        misaligned = tuple(m for m in sym.misalignment(scene, mirror.name) if m.status != "holds")
+        pairs, unpaired = _pair_seeds(tube_set, mirror, tol)
+        return TubePairs(line=mirror, pairs=tuple(pairs), unpaired=unpaired, axis=mirror.name, misaligned=misaligned)
     about = [(r, o) for r, o in zip(measured.report.entries, measured.owners)
              if (ln := measured.line(o, r.line)) is not None and _same_line(ln, mirror)]
     broken = [r for r, _ in about if r.scope == "optics" and r.status != "holds"]
@@ -768,6 +786,13 @@ def pair_tubes(scene: Any, tube_set: TubeSet, line: Optional[str] = None, tol: f
         w = broken[0]
         raise FluxTubeError(f"the optics are not symmetric about {mirror.name!r}: {len(broken)} constraints do "
                             f"not hold; the worst, {w.id}, is off by {w.distance:.3g} ({w.angle_deg:.3g}°)")
+    pairs, unpaired = _pair_seeds(tube_set, mirror, tol)
+    light = tuple(r for r, _ in about if r.scope == "light")
+    return TubePairs(line=mirror, pairs=tuple(pairs), unpaired=unpaired, light=light)
+
+
+def _pair_seeds(tube_set: TubeSet, mirror: Any, tol: float) -> Tuple[List[TubePair], Dict[str, str]]:
+    """Each source's tubes T*k* ↔ T(*K*−1−*k*), where its seeds are mirror images about `mirror`."""
     pairs: List[TubePair] = []
     unpaired: Dict[str, str] = {}
     by_source: Dict[str, List[FluxTube]] = {}
@@ -784,8 +809,7 @@ def pair_tubes(scene: Any, tube_set: TubeSet, line: Optional[str] = None, tol: f
                                 f"lie up to {worst.seed_gap:.3g} from {worst.b}'s")
         else:
             pairs.extend(mine)
-    light = tuple(r for r, _ in about if r.scope == "light")
-    return TubePairs(line=mirror, pairs=tuple(pairs), unpaired=unpaired, light=light)
+    return pairs, unpaired
 
 
 def tube_pair_differences(pairs: TubePairs, tubes: Any) -> List[Dict[str, Any]]:

@@ -45,7 +45,7 @@ Conventions (matching nonimaging_geometry.py's own):
 from __future__ import annotations
 
 import math
-from typing import Callable, List, NamedTuple, Optional, Tuple
+from typing import Any, Callable, List, NamedTuple, Optional, Tuple
 
 from .nonimaging_geometry import Point, ccoptpt, coptsl, rfnrm, rfr, rfxnrm
 
@@ -218,7 +218,10 @@ def sms_chain_step(
             new point (ccoptpt's/coptsl's `n1`).
         target: The point (or a point on the wavefront, if `target_n` is
             given) the new point's own ray must satisfy the optical path
-            length `S` to.
+            length `S` to. Or a `Target` (`PointTarget`, `PlaneTarget`,
+            `EikonalTarget`, `SampledWavefront`): any wavefront, which
+            carries its own index; `target_n` and `n_target` are then not
+            read.
         target_n: None if `target` is a point focus (ccoptpt); the
             wavefront's unit normal (pointing in its direction of
             propagation) if `target` is a point on a plane wavefront
@@ -262,7 +265,11 @@ def sms_chain_step(
     else:
         new_dir = reflect(i, oriented_normal)
 
-    if target_n is None:
+    if isinstance(target, Target):                        # any wavefront (the target protocol, section 9.5)
+        new_point = target.solve(known_point, new_dir, n_after, S)
+        out_dir = target.direction(new_point)
+        n_target = target.n
+    elif target_n is None:
         new_point = ccoptpt(known_point, n_after, new_dir, target, n_target, S)
         out_dir = _nrm((target[0] - new_point[0], target[1] - new_point[1]))
     else:
@@ -682,12 +689,28 @@ def eikonal_reflect_step(
         ValueError: If no point of the ray up to ``t_max`` has the optical path S.
     """
     d = reflect(incident, _orient_toward_travel(known_normal, incident))
+    t0 = _solve_along(known_point, d, n, lambda P: target(P)[0], S, t_max, n_scan, offset=path_to_known)
+    if t0 is None:
+        raise ValueError("eikonal_reflect_step: no point of the reflected ray has the optical path S")
+    P = (known_point[0] + d[0] * t0, known_point[1] + d[1] * t0)
+    _, ray, s = target(P)
+    out = _neg(ray)
+    return SMSPoint(P, _nrm((out[0] - d[0], out[1] - d[1]))), s
 
+
+def _solve_along(F: Point, d: Point, n: float, path: Callable[[Point], float], S: float, t_max: float,
+                 n_scan: int = 64, offset: float = 0.0) -> Optional[float]:
+    """The first t in (0, t_max] at which ``offset + n t + path(F + t d) = S``, or None.
+
+    ``path`` may raise ValueError where its wavefront does not reach. The mismatch is scanned over
+    a grid finer near F, each stretch the path covers opened at its exact edge, and the first sign
+    change refined by bisection.
+    """
     def at(t: float) -> Point:
-        return (known_point[0] + d[0] * t, known_point[1] + d[1] * t)
+        return (F[0] + d[0] * t, F[1] + d[1] * t)
 
     def mismatch(t: float) -> float:
-        return path_to_known + n * t + target(at(t))[0] - S
+        return offset + n * t + path(at(t)) - S
 
     def value(t: float) -> Optional[float]:
         """The mismatch at t, or None where the target does not reach."""
@@ -717,13 +740,255 @@ def eikonal_reflect_step(
             prev = (t, v)
             continue
         if (prev[1] < 0.0) != (v < 0.0):
-            t0 = _bisect(mismatch, prev[0], t)
-            P = at(t0)
-            _, ray, s = target(P)
-            out = _neg(ray)
-            return SMSPoint(P, _nrm((out[0] - d[0], out[1] - d[1]))), s
+            return _bisect(mismatch, prev[0], t)
         prev = (t, v)
-    raise ValueError("eikonal_reflect_step: no point of the reflected ray has the optical path S")
+    return None
+
+
+# ---------------------------------------------------------------------------
+# Targets: any wavefront an SMS step can aim at (Chaves Ch. 9 section 9.5)
+# ---------------------------------------------------------------------------
+
+#: The generic solver's scan: points per range (finer near F), and how many times a range with no solution
+#: is searched again below its first point. A step a short way from F (the first steps from a thin edge,
+#: where the surfaces meet) falls below the first point of a scan over the whole reach.
+_SCAN = 64
+_FINER = 4
+
+
+class Target:
+    """What an SMS step aims at: a wavefront, given by the optical path from a point P onward to it
+    (``path``), the direction its ray leaves P in (``direction``), and the index of the medium it is
+    reached through (``n``). ``solve`` finds the point P along a ray from F (unit direction v, index
+    n1) at which ``n1 [F, P] + path(P) = S``.
+
+    Four kinds: a point (`PointTarget`, the converging Cartesian oval of ``ccoptpt``), a flat
+    wavefront (`PlaneTarget`, ``coptsl``), the eikonal of a source after a refracting curve
+    (`EikonalTarget`), and a wavefront given as a curve (`SampledWavefront`). The first two solve in
+    closed form, as the step always did, so a design built with them is the same to the last bit.
+    """
+
+    n: float = 1.0
+
+    def path(self, P: Point) -> float:
+        raise NotImplementedError
+
+    def direction(self, P: Point) -> Point:
+        raise NotImplementedError
+
+    def reach(self, F: Point) -> float:
+        """How far along a ray from F to look for the solution (the generic solver's range)."""
+        return 1e3
+
+    def solve(self, F: Point, v: Point, n1: float, S: float) -> Point:
+        reach = self.reach(F)
+        for _ in range(_FINER):
+            t = _solve_along(F, v, n1, self.path, S, reach)
+            if t is not None:
+                return (F[0] + v[0] * t, F[1] + v[1] * t)
+            reach /= _SCAN ** 2           # nothing found: look again below the scan's first point
+        raise ValueError(f"{type(self).__name__}: no point of the ray has the optical path S")
+
+
+class PointTarget(Target):
+    """A point G in a medium of index n: path(P) = n |P G|, the ray toward G (``ccoptpt``)."""
+
+    def __init__(self, G: Point, n: float = 1.0) -> None:
+        self.G, self.n = (float(G[0]), float(G[1])), float(n)
+
+    def path(self, P: Point) -> float:
+        return self.n * math.hypot(P[0] - self.G[0], P[1] - self.G[1])
+
+    def direction(self, P: Point) -> Point:
+        return _nrm((self.G[0] - P[0], self.G[1] - P[1]))
+
+    def solve(self, F: Point, v: Point, n1: float, S: float) -> Point:
+        return ccoptpt(F, n1, v, self.G, self.n, S)
+
+
+class PlaneTarget(Target):
+    """A flat wavefront through Q, unit normal w along its propagation, in a medium of index n:
+    path(P) = n (Q - P).w (``coptsl``). ``w`` is taken as given, as ``coptsl`` takes it: a unit
+    vector (normalising it again would change its last bit, and the design with it)."""
+
+    def __init__(self, Q: Point, w: Point, n: float = 1.0) -> None:
+        if abs(math.hypot(w[0], w[1]) - 1.0) > 1e-12:
+            raise ValueError(f"PlaneTarget: w must be a unit vector, got {w!r}")
+        self.Q, self.w, self.n = (float(Q[0]), float(Q[1])), (float(w[0]), float(w[1])), float(n)
+
+    def path(self, P: Point) -> float:
+        return self.n * _dot((self.Q[0] - P[0], self.Q[1] - P[1]), self.w)
+
+    def direction(self, P: Point) -> Point:
+        return self.w
+
+    def solve(self, F: Point, v: Point, n1: float, S: float) -> Point:
+        return coptsl(F, v, self.Q, self.w, n1, self.n, S)
+
+
+class EikonalTarget(Target):
+    """The eikonal of a source after a refracting curve (a `RefractedEikonal`), as a target: path(P)
+    is the optical path from the source to P, and the ray leaves P back toward the source, the
+    eikonal's own direction at P reversed (Chaves section 9.7, "through the cavity to R1")."""
+
+    def __init__(self, eikonal: Callable[[Point], Tuple[float, Point, float]], n: float, reach: float = 1e3) -> None:
+        self.eikonal, self.n, self._reach = eikonal, float(n), float(reach)
+
+    def path(self, P: Point) -> float:
+        return self.eikonal(P)[0]
+
+    def direction(self, P: Point) -> Point:
+        return _neg(self.eikonal(P)[1])
+
+    def reach(self, F: Point) -> float:
+        return self._reach
+
+
+class SampledWavefront(Target):
+    """A wavefront given as a curve (Chaves Fig. 9.2, section 9.5): points W_k in order, the unit
+    normals N_k along its propagation, and the optical path L_k from each point on (constant for a
+    wavefront proper; it may vary along a curve whose rays are its normals). In a medium of index n,
+    the path from a point P is the path along the normal ray through P,
+
+        path(P) = n (W - P).N + L(W),
+
+    W the curve point whose normal passes through P (its foot), N the normal there. The curve is a
+    cubic Hermite spline through the points, perpendicular to the normals; L is interpolated linearly
+    between them.
+
+    **The normal's sign** (Fig. 9.51). A curved wavefront has two normals at each point; only one is
+    its propagation. Given normals are taken as they come and must agree in sign along the curve (each
+    within 90 degrees of the next); a normal that turns back is refused, naming its index. Without
+    normals, ``toward`` (a direction, or a point the light travels toward) chooses the sign at the
+    first point, and continuity the rest.
+
+    Where several normals pass through P (past a caustic of the wavefront), the foot nearest the last
+    one found is taken: an SMS step asks along one ray, point after nearby point.
+    """
+
+    def __init__(self, points: List[Point], normals: Optional[List[Point]] = None, path: Any = 0.0,
+                 n: float = 1.0, toward: Optional[Tuple[str, Point]] = None, per_span: int = 16) -> None:
+        pts = [(float(p[0]), float(p[1])) for p in points]
+        if len(pts) < 2:
+            raise ValueError("SampledWavefront: at least two points")
+        if normals is None:
+            if toward is None:
+                raise ValueError("SampledWavefront: give the normals, or toward=('direction', v) or "
+                                 "('point', P) to choose their sign")
+            normals = self._normals_from(pts, toward)
+        ns = [_nrm(nk) for nk in normals]
+        if len(ns) != len(pts):
+            raise ValueError(f"SampledWavefront: {len(pts)} points but {len(ns)} normals")
+        for k in range(1, len(ns)):
+            if _dot(ns[k - 1], ns[k]) <= 0.0:
+                raise ValueError(f"SampledWavefront: the normal at point {k} turns back from the one before "
+                                 f"(a wavefront's normals keep one sign along it)")
+        ls = [float(path)] * len(pts) if not isinstance(path, (list, tuple)) else [float(x) for x in path]
+        if len(ls) != len(pts):
+            raise ValueError(f"SampledWavefront: {len(pts)} points but {len(ls)} optical paths")
+        self.points, self.normals, self.paths, self.n = pts, ns, ls, float(n)
+        self.curve = curve_through(pts, ns)
+        self.per_span = per_span
+        self._last: Optional[float] = None
+
+    @staticmethod
+    def _normals_from(pts: List[Point], toward: Tuple[str, Point]) -> List[Point]:
+        kind, where = toward
+        out: List[Point] = []
+        for k in range(len(pts)):
+            a, b = pts[max(k - 1, 0)], pts[min(k + 1, len(pts) - 1)]
+            t = _nrm((b[0] - a[0], b[1] - a[1]))
+            nk = (-t[1], t[0])
+            if not out:
+                ref = where if kind == "direction" else (where[0] - pts[0][0], where[1] - pts[0][1])
+                if kind not in ("direction", "point"):
+                    raise ValueError(f"toward is ('direction', v) or ('point', P), got {kind!r}")
+                if _dot(nk, ref) < 0.0:
+                    nk = _neg(nk)
+            elif _dot(nk, out[-1]) < 0.0:
+                nk = _neg(nk)
+            out.append(nk)
+        return out
+
+    def _normal(self, u: float) -> Point:
+        d = self.curve.deriv(u)
+        nk = _nrm((-d[1], d[0]))
+        k = min(int(round(u)), len(self.normals) - 1)
+        return nk if _dot(nk, self.normals[k]) > 0.0 else _neg(nk)
+
+    def _L(self, u: float) -> float:
+        k = min(int(math.floor(u)), len(self.paths) - 2)
+        f = u - k
+        return self.paths[k] * (1.0 - f) + self.paths[k + 1] * f
+
+    def foot(self, P: Point) -> float:
+        """The curve parameter u of the point whose normal passes through P.
+
+        Raises:
+            ValueError: No normal of the curve passes through P.
+        """
+        def miss(u: float) -> float:
+            W, N = self.curve.point(u), self._normal(u)
+            return N[0] * (P[1] - W[1]) - N[1] * (P[0] - W[0])
+
+        hi = float(len(self.points) - 1)
+        grid = [k / self.per_span for k in range(int(hi * self.per_span) + 1)]
+        roots, prev = [], None
+        for u in grid:
+            v = miss(u)
+            if v == 0.0:
+                roots.append(u)
+            elif prev is not None and (prev[1] > 0.0) != (v > 0.0):
+                roots.append(_bisect(miss, prev[0], u))
+            prev = (u, v)
+        if not roots:                     # on the ray of an end point (an edge's corner), to round-off
+            tol = 1e-12 * (1.0 + math.hypot(*P))
+            roots = [u for u in (0.0, hi) if abs(miss(u)) <= tol]
+        if not roots:
+            raise ValueError("SampledWavefront: no normal of the wavefront passes through the point")
+        if self._last is not None:
+            u = min(roots, key=lambda r: abs(r - self._last))
+        else:
+            u = min(roots, key=lambda r: math.dist(self.curve.point(r), P))
+        self._last = u
+        return u
+
+    def path(self, P: Point) -> float:
+        u = self.foot(P)
+        W, N = self.curve.point(u), self._normal(u)
+        return self.n * _dot((W[0] - P[0], W[1] - P[1]), N) + self._L(u)
+
+    def direction(self, P: Point) -> Point:
+        return self._normal(self.foot(P))
+
+    def reach(self, F: Point) -> float:
+        far = max(math.dist(F, w) for w in self.points)
+        return 2.0 * far + 1.0
+
+
+def cartesian_oval(source: Target, n1: float, target: Target, S: float,
+                   rays: List[Tuple[Point, Point]]) -> List[SMSPoint]:
+    """The generalised Cartesian oval (Chaves Fig. 9.2, section 9.5): the refracting curve that
+    sends the rays of one wavefront into another with the optical path S. For each ray ``(F, v)`` of
+    the source wavefront (F a point of it, v its propagation there, in a medium of index n1), the
+    point P along it at which ``source.path``-to-F is matched, ``n1 [F, P] + target.path(P) = S -
+    L_F``, and the normal that refracts v into the target's ray at P.
+
+    The source's own optical path at F, ``L_F``, is the path the source wavefront carries there
+    (`SampledWavefront`: its L; a point or a flat wavefront: 0, the constant put in S).
+
+    Returns:
+        The oval's points with their normals, one per ray.
+    """
+    out = []
+    for F, v in rays:
+        offset = 0.0
+        if isinstance(source, SampledWavefront):
+            offset = source._L(source.foot(F))
+        P = target.solve(F, _nrm(v), n1, S - offset)
+        out_dir = target.direction(P)
+        out.append(SMSPoint(P, _resolve_new_normal(_nrm(v), out_dir, n1, target.n, "refract")))
+    return out
 
 
 class SurfaceLabel(NamedTuple):

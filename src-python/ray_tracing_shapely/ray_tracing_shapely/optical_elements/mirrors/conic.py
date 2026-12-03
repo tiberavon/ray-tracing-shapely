@@ -288,6 +288,17 @@ class ConicMirror(BaseSceneObj):
         self.vertex = (self.vertex[0] + diff_x, self.vertex[1] + diff_y)
         return True
 
+    def rotate(self, angle: float, center: Any = None) -> bool:
+        """Turn the mirror by ``angle`` (radians, counter-clockwise) about ``center`` (default: the
+        middle of its extent): its vertex and its axis; the curve is the same in its own frame."""
+        c = self.get_default_center() if center is None else center
+        cx, cy = (c["x"], c["y"]) if isinstance(c, dict) else (c.x, c.y)
+        ca, sa = math.cos(angle), math.sin(angle)
+        vx, vy = self.vertex[0] - cx, self.vertex[1] - cy
+        self.vertex = (cx + ca * vx - sa * vy, cy + sa * vx + ca * vy)
+        self.axis = (ca * self.axis[0] - sa * self.axis[1], sa * self.axis[0] + ca * self.axis[1])
+        return True
+
     def get_default_center(self):
         s0, s1 = self.extent
         x, y = self.point_at(0.5 * (s0 + s1))

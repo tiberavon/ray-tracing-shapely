@@ -48,6 +48,20 @@ pi n^2 A sin^2(theta) through the same aperture as a solid, A its area
 fits in 2D may not fit in 3D (`etendue_ceiling`). A Lambertian source is
 the beam of half-angle 90 degrees through its own face.
 
+**Its sensitivity to a motion** (`etendue_sensitivity`). U is a sum of
+distances, so its derivatives with respect to a rigid motion of the source or
+of the target are closed-form. A string of length L = |r| changes as
+L' = u.r' and L'' = (|r'|^2 - (u.r')^2) / L + u.r'' (u = r / L), and a motion
+moves an end as X(t) = c + R(w t)(X - c) + t d. For a layout symmetric about a
+line, U is even in a decenter across it, so dU = 0 there: the collected light
+is stationary at the centred position, and the loss starts at second order.
+
+**The margin** (`etendue_margin`). Tolerance is bought with etendue: an
+acceptance larger than the source. margin = U_accepted / U_source - 1, in 2D
+and in 3D. With none, a design sits on the step of its transmission and loses
+light linearly with any misalignment; with some, a small one costs nothing at
+first order.
+
 Lengths are in scene units; a 2D etendue is a length (times n), a 3D one an
 area times a solid angle.
 ===============================================================================
@@ -337,5 +351,136 @@ def etendue_ceiling(source: EtendueBudget, beam: EtendueBudget) -> Dict[str, Any
     return out
 
 
-__all__ = ["EtendueBudget", "EtendueError", "EtendueResult", "etendue_ceiling", "etendue_of_beam",
-           "etendue_optical", "etendue_strings"]
+@dataclass(frozen=True)
+class Motion:
+    """A rigid motion of the source or of the target, per unit of its parameter t: moved by
+    ``translate`` and turned by ``turn_deg`` (counter-clockwise) about ``center`` (default: the
+    segment's middle). A decenter of the source along x is ``Motion("source", translate=(1, 0))``
+    (t in scene units); a tilt, ``Motion("source", turn_deg=1)`` (t in degrees)."""
+    of: str
+    translate: XY = (0.0, 0.0)
+    turn_deg: float = 0.0
+    center: Optional[XY] = None
+
+    def __post_init__(self) -> None:
+        if self.of not in ("source", "target"):
+            raise EtendueError(f"a motion is of 'source' or 'target', got {self.of!r}")
+        t = _point(self.translate, "translate")
+        object.__setattr__(self, "translate", t)
+        if not math.isfinite(float(self.turn_deg)):
+            raise EtendueError(f"turn_deg must be finite, got {self.turn_deg!r}")
+        if self.center is not None:
+            object.__setattr__(self, "center", _point(self.center, "center"))
+
+    def at(self, p: XY, c: XY, t: float) -> XY:
+        """Where the end p is after the motion by t (about the centre c)."""
+        a = math.radians(self.turn_deg) * t
+        ca, sa = math.cos(a), math.sin(a)
+        vx, vy = p[0] - c[0], p[1] - c[1]
+        return (c[0] + ca * vx - sa * vy + t * self.translate[0], c[1] + sa * vx + ca * vy + t * self.translate[1])
+
+    def rates(self, p: XY, c: XY) -> Tuple[XY, XY]:
+        """The end's velocity and acceleration at t = 0."""
+        w = math.radians(self.turn_deg)
+        vx, vy = p[0] - c[0], p[1] - c[1]
+        return (self.translate[0] - w * vy, self.translate[1] + w * vx), (-w * w * vx, -w * w * vy)
+
+
+@dataclass(frozen=True)
+class EtendueSensitivity:
+    """U and its first and second derivatives with respect to a motion's parameter t: U(t) =
+    U + dU t + d2U t^2 / 2 + O(t^3). ``order`` is the first order of t at which U changes
+    (1, or 2 where dU is zero to round-off)."""
+    U: float
+    dU: float
+    d2U: float
+    order: int
+    motion: Dict[str, Any]
+
+    def at(self, t: float) -> float:
+        """The second-order estimate of U after the motion by t."""
+        return self.U + self.dU * t + 0.5 * self.d2U * t * t
+
+    def as_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+
+def etendue_sensitivity(source: Segment, target: Segment, motion: Motion, n: float = 1.0) -> EtendueSensitivity:
+    """How the etendue from a Lambertian source to a target changes when one of them moves rigidly:
+    the first and second derivatives of the strings (Chaves eq. 4.48), in closed form.
+
+    Args:
+        source: The emitter FG (it emits to the left of F->G).
+        target: P1P2.
+        motion: Which moves, and how, per unit of its parameter (`Motion`).
+        n: The index of the medium between them.
+
+    Returns:
+        U at t = 0, dU/dt, d2U/dt2, and the order at which U first changes. For a layout symmetric
+        about a line, a decenter across it has dU = 0 (order 2): the collected light is stationary
+        at the centred position.
+
+    Raises:
+        EtendueError: As `etendue_strings`, for the layout at t = 0.
+    """
+    base = etendue_strings(source, target, n)
+    F, G = _segment(source, "source")
+    P1, P2 = _segment(target, "target")
+    ends = {"F": F, "G": G, "P1": P1, "P2": P2}
+    moving = ("F", "G") if motion.of == "source" else ("P1", "P2")
+    a, b = ends[moving[0]], ends[moving[1]]
+    c = motion.center if motion.center is not None else ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2)
+    rates = {k: (motion.rates(p, c) if k in moving else ((0.0, 0.0), (0.0, 0.0))) for k, p in ends.items()}
+    du = d2u = 0.0
+    for sign, pairs in ((1.0, base.crossed), (-1.0, base.uncrossed)):
+        for name, length in pairs:
+            x, y = name.split("-")
+            r = (ends[x][0] - ends[y][0], ends[x][1] - ends[y][1])
+            u = (r[0] / length, r[1] / length)
+            (vx, ax), (vy, ay) = rates[x], rates[y]
+            r1 = (vx[0] - vy[0], vx[1] - vy[1])
+            r2 = (ax[0] - ay[0], ax[1] - ay[1])
+            ur1 = u[0] * r1[0] + u[1] * r1[1]
+            du += sign * ur1
+            d2u += sign * ((r1[0] ** 2 + r1[1] ** 2 - ur1 * ur1) / length + u[0] * r2[0] + u[1] * r2[1])
+    scale = max(base.U, 1e-300)
+    order = 1 if abs(n * du) > 1e-12 * scale else 2
+    return EtendueSensitivity(U=base.U, dU=n * du, d2U=n * d2u, order=order,
+                              motion={"of": motion.of, "translate": list(motion.translate),
+                                      "turn_deg": motion.turn_deg, "center": list(c)})
+
+
+def tolerance_class(margin: float) -> str:
+    """The order in a small misalignment at which an optic with this etendue margin starts to lose light:
+    ``"first order"`` with no margin (matched: it sits on the step of its transmission), ``"second order"``
+    with some (a misalignment that keeps the source inside the acceptance costs nothing at first order)."""
+    return "first order" if margin <= 1e-12 else "second order"
+
+
+def etendue_margin(source: EtendueBudget, accepted: EtendueBudget) -> Dict[str, Any]:
+    """How much more etendue an optic accepts than its source holds: margin = U_accepted / U_source - 1,
+    in 2D and in 3D, and what it means for tolerance.
+
+    A design with no margin (zero or less) is matched to its source: it sits on the step of its
+    transmission, and any misalignment pushes light outside what it accepts, a loss linear in the
+    misalignment (``"first order"``). With a margin, a misalignment small enough to keep the source
+    inside the acceptance costs nothing at first order (``"second order"`` or better).
+
+    Args:
+        source: The source's budget (`etendue_of_beam`: its face at 90 degrees, or the beam it sends).
+        accepted: What the optic accepts (`etendue_of_beam` of its aperture and acceptance angle).
+    """
+    out: Dict[str, Any] = {}
+    for dim in ("2d", "3d"):
+        m = getattr(accepted, f"u_{dim}") / getattr(source, f"u_{dim}") - 1.0
+        out[f"margin_{dim}"] = m
+        out[f"tolerance_{dim}"] = tolerance_class(m)
+    out["ceiling"] = etendue_ceiling(source, accepted)
+    out["note"] = ("margin 0 or less: matched to the source, so any misalignment loses light linearly; above 0, "
+                   "a small misalignment that keeps the source inside the acceptance costs nothing at first order")
+    return out
+
+
+__all__ = ["EtendueBudget", "EtendueError", "EtendueResult", "EtendueSensitivity", "Motion", "etendue_ceiling",
+           "etendue_margin", "etendue_of_beam", "etendue_optical", "etendue_sensitivity", "etendue_strings",
+           "tolerance_class"]

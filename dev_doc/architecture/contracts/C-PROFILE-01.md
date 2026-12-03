@@ -99,6 +99,12 @@ two different normals, and neither is averaged with the other.
 curved span's points lie on the curve it declares, because both come from
 the same formula. A fitted-curve field is always empty from this side.
 
+**Optional keys.** A profile exported as part of an assembly
+(`export_assembly`) also carries `axis_ref`, the name of the scene axis it is
+revolved about, and, for an element attached to it, `attachment` (`along`,
+`decenter`, `tilt_deg`). They are optional: a reader that knows neither still
+reads the profile, and a profile without them is read as before.
+
 **Units and frames.** The profile's declared length unit.
 
 **If the assumption is violated.** Loud where the receiving side checks a

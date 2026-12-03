@@ -60,6 +60,7 @@ from .rxi import RXIOptic
 from .rr_lens import RRLens
 from .rx_concentrator import RXConcentrator
 from .xr_concentrator import XRConcentrator
+from .xx_concentrator import XXConcentrator
 from .rxi_direct import RXIOpticDirect
 
 # Import utility modules
@@ -267,6 +268,7 @@ __all__ = [
     'RRLens',
     'RXConcentrator',
     'XRConcentrator',
+    'XXConcentrator',
     'RXIOpticDirect',
     # Factory functions
     'equilateral_prism',

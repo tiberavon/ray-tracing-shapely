@@ -42,6 +42,7 @@ exception: how far from holding it is. A tolerance only labels it
 | `OnLine(a, line)` | the distance from a to the line (an object: its farthest point) |
 | `NormalAlong(a, line)` | the angle between a Hermite point's normal and the line |
 | `SymmetricEdges(e1, e2, about)` | the largest distance from a sample of e1's mirror image to e2 (the export's check, `profile_export.mirror_gap`) |
+| `Coaxial(a, axis)` | an element's own mirror line against a scene axis: the decenter (distance from the axis, at the element's centre) and the tilt (angle between the two lines) |
 
 A glass is measured exactly, through its spans; other objects through their
 points or samples (Shapely's Hausdorff distance). A reference that does not
@@ -67,6 +68,16 @@ constraints proposed, none applied.
 set, rebuilt from its recipe and never saved, and the user's
 (`user_symmetry`): constraints a person or an agent declared, or accepted from
 `infer_symmetry`, kept on the scene and saved with it in the scene file.
+
+**Scene axes** (`SymmetryAxis`, `add_axis`, `scene_axes`): FreeCAD's datum
+line. An axis is placed once in the scene, saved with it in the scene file,
+drawn and dragged in the builder, and never traced. Its ``generator`` says what
+it means in 3D: revolve about it, extrude with it as the mirror plane's trace,
+or mirror only. Elements are bound to it by `Coaxial`, and `misalignment`
+lists each bound element's decenter and tilt, worst first. A constraint's line
+is looked up in its own set first, then among the scene's axes, so the user's
+constraints may tie sources and receivers to a scene axis with `OnLine` and
+`Symmetric`.
 
 Units: distances in scene units, angles in degrees.
 ===============================================================================
@@ -212,7 +223,117 @@ class SymmetricEdges:
         return (ObjectRef(self.e1[0]), ObjectRef(self.e2[0]))
 
 
-Constraint = Union[Symmetric, OnLine, NormalAlong, SymmetricEdges]
+@dataclass(frozen=True)
+class Coaxial:
+    """An element's own mirror line (its ``symmetry()``) lies on the scene axis ``axis``."""
+    a: ObjectRef
+    axis: str
+    kind = "coaxial"
+
+    @property
+    def id(self) -> str:
+        return f"coaxial:{self.a}@{self.axis}"
+
+    @property
+    def line(self) -> str:
+        return self.axis
+
+    def refs(self) -> Tuple[Ref, ...]:
+        return (self.a,)
+
+
+Constraint = Union[Symmetric, OnLine, NormalAlong, SymmetricEdges, Coaxial]
+
+#: What a scene axis means in 3D, and the glyph it is drawn with.
+GENERATORS = {"revolve": "\u27f3", "extrude": "\u21e5", "mirror": "\u21cb"}
+
+
+@dataclass(frozen=True)
+class SymmetryAxis:
+    """A named axis of the scene, placed once, that elements are built about and measured against:
+    a point on it, its unit direction, and its ``generator`` (``"revolve"``, ``"extrude"`` or
+    ``"mirror"``). It is not traced."""
+    name: str
+    point: XY
+    direction: XY
+    generator: str = "revolve"
+
+    def __post_init__(self) -> None:
+        if not self.name:
+            raise SymmetryError("a symmetry axis needs a name")
+        if self.generator not in GENERATORS:
+            raise SymmetryError(f"axis {self.name!r}: generator {self.generator!r}; one of {', '.join(GENERATORS)}")
+        line = MirrorLine(self.name, self.point, self.direction)
+        object.__setattr__(self, "point", line.point)
+        object.__setattr__(self, "direction", line.direction)
+
+    @property
+    def line(self) -> MirrorLine:
+        return MirrorLine(self.name, self.point, self.direction)
+
+    def moved(self, dx: float, dy: float) -> "SymmetryAxis":
+        return SymmetryAxis(self.name, (self.point[0] + dx, self.point[1] + dy), self.direction, self.generator)
+
+    def turned(self, angle_deg: float, center: Optional[XY] = None) -> "SymmetryAxis":
+        """The axis turned counter-clockwise by ``angle_deg`` about ``center`` (default: its point)."""
+        c = self.point if center is None else center
+        a = math.radians(angle_deg)
+        ca, sa = math.cos(a), math.sin(a)
+        vx, vy = self.point[0] - c[0], self.point[1] - c[1]
+        d = self.direction
+        return SymmetryAxis(self.name, (c[0] + ca * vx - sa * vy, c[1] + sa * vx + ca * vy),
+                            (ca * d[0] - sa * d[1], sa * d[0] + ca * d[1]), self.generator)
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"name": self.name, "point": list(self.point), "direction": list(self.direction),
+                "generator": self.generator}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "SymmetryAxis":
+        if not isinstance(d, dict) or not {"name", "point", "direction"} <= set(d):
+            raise SymmetryError(f"an axis is {{'name', 'point', 'direction', 'generator'?}}, got {d!r}")
+        return cls(str(d["name"]), tuple(map(float, d["point"])), tuple(map(float, d["direction"])),
+                   str(d.get("generator", "revolve")))
+
+
+def scene_axes(scene: Any) -> Dict[str, SymmetryAxis]:
+    """The scene's symmetry axes by name (saved with it in the scene file); empty if none."""
+    axes = getattr(scene, "symmetry_axes", None)
+    return axes if isinstance(axes, dict) else {}
+
+
+def set_axis(scene: Any, axis: SymmetryAxis) -> SymmetryAxis:
+    """Add `axis` to the scene, or replace the one of its name. The elements attached to it follow it
+    (`attach`): each placed again on it with its own offsets (`C-SYM-10`)."""
+    axes = dict(scene_axes(scene))
+    axes[axis.name] = axis
+    scene.symmetry_axes = axes
+    for obj in attached(scene, axis.name):
+        _place_on(scene, obj, axis, obj._attachment)
+    return axis
+
+
+def add_axis(scene: Any, name: str = "axis", point: XY = (0.0, 0.0), direction: XY = (0.0, 1.0),
+             generator: str = "revolve") -> SymmetryAxis:
+    """A new symmetry axis placed in the scene (FreeCAD's datum line).
+
+    Raises:
+        SymmetryError: The scene already has an axis of that name, or the arguments make none.
+    """
+    if name in scene_axes(scene):
+        raise SymmetryError(f"the scene already has an axis {name!r}")
+    return set_axis(scene, SymmetryAxis(name, point, direction, generator))
+
+
+def remove_axis(scene: Any, name: str) -> None:
+    """Remove the scene's axis `name`; constraints bound to it then read unresolved."""
+    axes = dict(scene_axes(scene))
+    if name not in axes:
+        raise SymmetryError(f"no axis {name!r}; axes: {', '.join(axes) or 'none'}")
+    del axes[name]
+    scene.symmetry_axes = axes
+    for obj in attached(scene, name):                    # they stay where they are
+        obj._attachment = None
 
 
 @dataclass
@@ -276,6 +397,8 @@ def _constraint_dict(c: Constraint) -> Dict[str, Any]:
         return {"kind": c.kind, "a": _ref_dict(c.a), "b": _ref_dict(c.b), "about": c.about}
     if isinstance(c, (OnLine, NormalAlong)):
         return {"kind": c.kind, "a": _ref_dict(c.a), "line": c.line}
+    if isinstance(c, Coaxial):
+        return {"kind": c.kind, "a": _ref_dict(c.a), "axis": c.axis}
     return {"kind": c.kind, "e1": list(c.e1), "e2": list(c.e2), "about": c.about}
 
 
@@ -292,7 +415,13 @@ def _constraint_from(d: Dict[str, Any]) -> Constraint:
         return NormalAlong(a, d["line"])
     if kind == "symmetric_edges":
         return SymmetricEdges(tuple(d["e1"]), tuple(d["e2"]), d["about"])
-    raise SymmetryError(f"no constraint kind {kind!r}; kinds: symmetric, on_line, normal_along, symmetric_edges")
+    if kind == "coaxial":
+        a = _ref_from(d["a"])
+        if not isinstance(a, ObjectRef):
+            raise SymmetryError("coaxial ties a whole element (an 'object' reference)")
+        return Coaxial(a, str(d["axis"]))
+    raise SymmetryError(f"no constraint kind {kind!r}; kinds: symmetric, on_line, normal_along, symmetric_edges, "
+                        f"coaxial")
 
 
 # --- resolving references ------------------------------------------------------------------------
@@ -425,6 +554,80 @@ def _glass_gap(a: Any, b: Any, line: MirrorLine) -> float:
     return max(one, two)
 
 
+# --- an element against a scene axis ----------------------------------------------------------------
+
+def own_line(obj: Any) -> MirrorLine:
+    """An element's own mirror line, from its declaration: its only line, or the one named ``axis``.
+
+    Raises:
+        SymmetryError: It declares no symmetry, or several lines none of which is ``axis``.
+    """
+    decl = declared(obj)
+    if decl is None or not decl.lines:
+        raise SymmetryError(f"{getattr(obj, 'name', obj)!r} declares no mirror line of its own")
+    if len(decl.lines) == 1:
+        return next(iter(decl.lines.values()))
+    if "axis" in decl.lines:
+        return decl.lines["axis"]
+    raise SymmetryError(f"{obj.name!r} declares lines {', '.join(decl.lines)}: none is 'axis'")
+
+
+def _centre(scene: Any, name: str) -> XY:
+    """Where an object's decenter is read: a glass's area centroid; the mean of an object's points or
+    samples. Both move rigidly with the object, so the decenter of an element turned on its axis is
+    read at the same place of it (a bounding box's centre is not)."""
+    kind, g = _geometry(scene, ObjectRef(name))
+    if kind == "glass":
+        from shapely.geometry import Polygon  # noqa: PLC0415
+        from ..core.glass_spans import outline_coords  # noqa: PLC0415
+        c = Polygon(outline_coords(g.path)).centroid
+        return (float(c.x), float(c.y))
+    if kind == "point":
+        return g
+    return (sum(p[0] for p in g) / len(g), sum(p[1] for p in g) / len(g))
+
+
+def offsets(line: MirrorLine, axis: MirrorLine, at: XY) -> Tuple[float, float]:
+    """How far `line` is off `axis`, read at the point of `line` nearest `at`: the signed decenter
+    (positive on the right of the axis's direction) and the signed tilt in degrees, counter-clockwise
+    from the axis to the line, in (−90, 90] (a line has no sense)."""
+    d = line.direction
+    t = (at[0] - line.point[0]) * d[0] + (at[1] - line.point[1]) * d[1]
+    foot = (line.point[0] + t * d[0], line.point[1] + t * d[1])
+    a = axis.direction
+    decenter = (foot[0] - axis.point[0]) * a[1] - (foot[1] - axis.point[1]) * a[0]
+    tilt = math.degrees(math.atan2(a[0] * d[1] - a[1] * d[0], a[0] * d[0] + a[1] * d[1]))
+    if tilt > 90.0:
+        tilt -= 180.0
+    elif tilt <= -90.0:
+        tilt += 180.0
+    return decenter, tilt
+
+
+def _coaxial(scene: Any, c: "Coaxial") -> Tuple[float, float]:
+    axis = scene_axes(scene).get(c.axis)
+    if axis is None:
+        raise _Unresolved(f"no scene axis {c.axis!r}; axes: {', '.join(scene_axes(scene)) or 'none'}")
+    obj = _object(scene, c.a.name)
+    try:
+        line = own_line(obj)
+    except SymmetryError as exc:
+        raise _Unresolved(str(exc)) from None
+    return offsets(line, axis.line, _centre(scene, c.a.name))
+
+
+def coaxial_offsets(scene: Any, element: str, axis: str = "axis") -> Tuple[float, float]:
+    """An element's signed decenter (scene units) and tilt (degrees) against a scene axis (`offsets`).
+
+    Raises:
+        SymmetryError: No such axis or element, or the element declares no line of its own.
+    """
+    try:
+        return _coaxial(scene, Coaxial(ObjectRef(element), axis))
+    except _Unresolved as exc:
+        raise SymmetryError(str(exc)) from None
+
+
 # --- residuals -------------------------------------------------------------------------------------
 
 @dataclass(frozen=True)
@@ -461,9 +664,18 @@ def residual(scene: Any, symmetry: SymmetrySet, c: Constraint, tol: float = DIST
     scope = "light" if any(_is_light(scene, r) for r in c.refs()) else "optics"
     distance, angle, detail = 0.0, 0.0, ""
     try:
+        if isinstance(c, Coaxial):
+            decenter, tilt = _coaxial(scene, c)
+            distance, angle = abs(decenter), abs(tilt)
+            detail = f"decenter {decenter:+.6g}, tilt {tilt:+.6g}°"
+            status = "holds" if distance <= tol and angle <= angle_tol_deg else "broken"
+            return Residual(c.id, c.kind, refs, line_name, distance, angle, status, scope, detail)
         line = symmetry.lines.get(line_name)
+        if line is None and line_name in scene_axes(scene):
+            line = scene_axes(scene)[line_name].line
         if line is None:
-            raise _Unresolved(f"no mirror line {line_name!r}; lines: {', '.join(symmetry.lines) or 'none'}")
+            raise _Unresolved(f"no mirror line {line_name!r}; lines: "
+                              f"{', '.join(list(symmetry.lines) + list(scene_axes(scene))) or 'none'}")
         if isinstance(c, Symmetric):
             if isinstance(c.a, PointRef) and isinstance(c.b, PointRef):
                 (pa, ta), (pb, tb) = _hermite(scene, c.a), _hermite(scene, c.b)
@@ -564,7 +776,9 @@ def symmetry_report(scene: Any, symmetry: SymmetrySet, tol: float = DISTANCE_TOL
 
 def declared(obj: Any) -> Optional[SymmetrySet]:
     """The symmetry an element declares (its ``symmetry()``), or None: no such method, no name, or a
-    declaration it refuses."""
+    declaration it refuses. An element declares its lines in the frame it was built in; moved, turned
+    or scaled since (`placement`), its lines are placed as it was. Its constraints name pieces, which
+    moved with it."""
     make = getattr(obj, "symmetry", None)
     if not callable(make) or not getattr(obj, "name", None):
         return None
@@ -572,7 +786,11 @@ def declared(obj: Any) -> Optional[SymmetrySet]:
         out = make()
     except SymmetryError:
         return None
-    return out if isinstance(out, SymmetrySet) else None
+    if not isinstance(out, SymmetrySet):
+        return None
+    # declared in the frame it was built in; placed where it is (KW-SYM-02)
+    out.lines = {n: placed_line(obj, ln) for n, ln in out.lines.items()}
+    return out
 
 
 def report_of(obj: Any, symmetry: Optional[SymmetrySet] = None, tol: float = DISTANCE_TOL,
@@ -758,11 +976,20 @@ def mirrored_glass(glass: Any, line: MirrorLine, point_pairs: Sequence[Tuple[Uni
                 out.add(Symmetric(PointRef(name, a, i), PointRef(name, b, m - 1 - i), line.name))
     for a, b in edge_pairs:
         out.add(SymmetricEdges((name, a), (name, b), line.name))
-    for i, j in vertex_pairs(glass, line):
+    # the line is in the frame the glass was built in, its vertices where it is now: pair them about
+    # the line placed as the glass was (`declared` places the line it returns)
+    for i, j in vertex_pairs(glass, placed_line(glass, line)):
         out.add(Symmetric(VertexRef(name, i), VertexRef(name, j), line.name) if i != j
                 else OnLine(VertexRef(name, i), line.name))
     out.add(Symmetric(ObjectRef(name), ObjectRef(name), line.name))
     return out
+
+
+def placed_line(obj: Any, line: MirrorLine) -> MirrorLine:
+    """A line of `obj`'s construction (in the frame it was built in), placed where `obj` now is."""
+    from .placement import placement_of  # noqa: PLC0415
+    p = placement_of(obj)
+    return line if p.is_identity else MirrorLine(line.name, p.apply(line.point), p.apply_vector(line.direction))
 
 
 def vertex_pairs(glass: Any, line: MirrorLine) -> List[Tuple[int, int]]:
@@ -842,13 +1069,17 @@ class SceneSymmetry:
 
 
 def scene_report(scene: Any, tol: float = DISTANCE_TOL, angle_tol_deg: float = ANGLE_TOL_DEG,
-                 owner: Optional[str] = None) -> SceneSymmetry:
+                 owner: Optional[str] = None, about: Optional[str] = None) -> SceneSymmetry:
     """`symmetry_report` over every set of `scene_symmetry` (or the one of `owner`), merged worst first;
-    never raises (`C-SYM-05`)."""
+    never raises (`C-SYM-05`). With ``about``, only the constraints measured against the scene axis of
+    that name: those bound to it (`Coaxial`), and the user's that name it as their line."""
     sets = tuple((o, s) for o, s in scene_symmetry(scene) if owner is None or o == owner)
     rows: List[Tuple[float, int, str, Residual]] = []
     for o, s in sets:
         for r in symmetry_report(scene, s, tol, angle_tol_deg).entries:
+            if about is not None and not (r.line == about and (r.kind == "coaxial" or
+                                                              (o == USER and about not in s.lines))):
+                continue
             key = max(r.distance / tol if tol > 0 else r.distance,
                       r.angle_deg / angle_tol_deg if angle_tol_deg > 0 else r.angle_deg)
             rows.append((key, len(rows), o, r))
@@ -859,6 +1090,243 @@ def scene_report(scene: Any, tol: float = DISTANCE_TOL, angle_tol_deg: float = A
                             unresolved=sum(r.status == "unresolved" for r in entries),
                             tol=tol, angle_tol_deg=angle_tol_deg)
     return SceneSymmetry(sets=sets, report=report, owners=tuple(o for _, _, o, _ in rows))
+
+
+# --- attach mode: an element's placement derived from a scene axis ----------------------------------
+
+@dataclass(frozen=True)
+class Attachment:
+    """How an element sits on a scene axis: its centre ``along`` the axis from the axis's point, off
+    it by ``decenter`` (positive on the right of the axis's direction), its own line turned by
+    ``tilt_deg`` from the axis (counter-clockwise). A deliberate misalignment is two numbers, not a
+    new geometry."""
+    axis: str
+    along: float = 0.0
+    decenter: float = 0.0
+    tilt_deg: float = 0.0
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"axis": self.axis, "along": self.along, "decenter": self.decenter, "tilt_deg": self.tilt_deg}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "Attachment":
+        if not isinstance(d, dict) or "axis" not in d or not set(d) <= {"axis", "along", "decenter", "tilt_deg"}:
+            raise SymmetryError(f"an attachment is {{'axis', 'along', 'decenter', 'tilt_deg'}}, got {d!r}")
+        out = cls(str(d["axis"]), float(d.get("along", 0.0)), float(d.get("decenter", 0.0)),
+                  float(d.get("tilt_deg", 0.0)))
+        if not all(math.isfinite(v) for v in (out.along, out.decenter, out.tilt_deg)) or abs(out.tilt_deg) >= 90:
+            raise SymmetryError(f"an attachment's offsets are finite and its tilt within ±90°, got {d!r}")
+        return out
+
+
+def attachment_of(obj: Any) -> Optional[Attachment]:
+    """How `obj` is attached to a scene axis, or None."""
+    a = getattr(obj, "_attachment", None)
+    return a if isinstance(a, Attachment) else None
+
+
+def attached(scene: Any, axis: Optional[str] = None) -> List[Any]:
+    """The elements of the scene attached to a scene axis (or to `axis`), each once."""
+    out, seen = [], set()
+    for obj in getattr(scene, "objs", []):
+        owner = obj
+        while getattr(owner, "_built_inside", None) is not None:
+            owner = owner._built_inside
+        a = attachment_of(owner)
+        if a is not None and id(owner) not in seen and (axis is None or a.axis == axis):
+            seen.add(id(owner))
+            out.append(owner)
+    return out
+
+
+def _frame(scene: Any, obj: Any, axis: MirrorLine) -> Tuple[XY, XY]:
+    """An element's own frame on its line: the foot of its centre, and its line's direction taken in
+    the axis's sense."""
+    line = own_line(obj)
+    c = _centre(scene, obj.name)
+    d = line.direction
+    t = (c[0] - line.point[0]) * d[0] + (c[1] - line.point[1]) * d[1]
+    foot = (line.point[0] + t * d[0], line.point[1] + t * d[1])
+    if d[0] * axis.direction[0] + d[1] * axis.direction[1] < 0:
+        d = (-d[0], -d[1])
+    return foot, d
+
+
+def _place_on(scene: Any, obj: Any, axis: SymmetryAxis, a: Attachment) -> None:
+    """Move and turn `obj` rigidly so it sits on `axis` with the offsets of `a`."""
+    import types  # noqa: PLC0415
+    from .placement import Placement, place  # noqa: PLC0415
+    view = scene if getattr(scene, "objs", None) is not None and any(o is obj for o in scene.objs) \
+        else types.SimpleNamespace(objs=[obj])
+    try:
+        foot, d = _frame(view, obj, axis.line)
+    except (SymmetryError, _Unresolved) as exc:
+        raise SymmetryError(f"{getattr(obj, 'name', obj)!r} cannot be attached: {exc}") from None
+    u = axis.direction
+    n = (u[1], -u[0])
+    tilt = math.radians(a.tilt_deg)
+    target = (math.cos(tilt) * u[0] - math.sin(tilt) * u[1], math.sin(tilt) * u[0] + math.cos(tilt) * u[1])
+    origin = (axis.point[0] + a.along * u[0] + a.decenter * n[0], axis.point[1] + a.along * u[1] + a.decenter * n[1])
+    turn = math.degrees(math.atan2(d[0] * target[1] - d[1] * target[0], d[0] * target[0] + d[1] * target[1]))
+    if abs(turn) <= 1e-12 and math.hypot(origin[0] - foot[0], origin[1] - foot[1]) <= 1e-12:
+        return                                            # already there: round-off is not a move
+    place(obj, Placement.turned(turn, foot).then(Placement.moved(origin[0] - foot[0], origin[1] - foot[1])))
+
+
+def attach(scene: Any, element: str, axis: str = "axis", along: Optional[float] = None,
+           decenter: float = 0.0, tilt_deg: float = 0.0) -> Attachment:
+    """Attach an element to a scene axis: its placement derived from the axis (FreeCAD's attachment).
+    It is moved and turned rigidly so its own line lies on the axis, turned by ``tilt_deg``, its
+    centre ``along`` the axis from the axis's point (default: where it is now) and off it by
+    ``decenter``. Moving or turning the axis then moves it (`set_axis`, `C-SYM-10`). The element is
+    also bound (`bind`), so the misalignment table lists it.
+
+    Raises:
+        SymmetryError: No such axis or element, the element declares no line, or it cannot be turned.
+    """
+    ax = scene_axes(scene).get(axis)
+    if ax is None:
+        raise SymmetryError(f"no scene axis {axis!r}; axes: {', '.join(scene_axes(scene)) or 'none'}")
+    try:
+        obj = _object(scene, element)
+    except _Unresolved as exc:
+        raise SymmetryError(str(exc)) from None
+    if along is None:
+        try:
+            foot, _ = _frame(scene, obj, ax.line)
+        except _Unresolved as exc:
+            raise SymmetryError(str(exc)) from None
+        along = (foot[0] - ax.point[0]) * ax.direction[0] + (foot[1] - ax.point[1]) * ax.direction[1]
+    a = Attachment(axis, float(along), float(decenter), float(tilt_deg))
+    Attachment.from_dict(a.as_dict())                     # checked
+    try:
+        _place_on(scene, obj, ax, a)
+    except ValueError as exc:
+        raise SymmetryError(str(exc)) from None
+    obj._attachment = a
+    bind(scene, obj.name, axis)
+    return a
+
+
+def set_attachment(scene: Any, element: str, **offsets: float) -> Attachment:
+    """Change an attached element's offsets (``along``, ``decenter``, ``tilt_deg``): a tolerance sweep
+    changes numbers, not geometry.
+
+    Raises:
+        SymmetryError: The element is not attached, or the offsets are not numbers.
+    """
+    try:
+        obj = _object(scene, element)
+    except _Unresolved as exc:
+        raise SymmetryError(str(exc)) from None
+    a = attachment_of(obj)
+    if a is None:
+        raise SymmetryError(f"{element!r} is not attached to an axis (attach)")
+    unknown = set(offsets) - {"along", "decenter", "tilt_deg"}
+    if unknown:
+        raise SymmetryError(f"offsets are along, decenter and tilt_deg; got {', '.join(sorted(unknown))}")
+    new = Attachment.from_dict({**a.as_dict(), **offsets})
+    _place_on(scene, obj, scene_axes(scene)[a.axis], new)
+    obj._attachment = new
+    return new
+
+
+def detach(scene: Any, element: str) -> None:
+    """Detach an element: it stays where it is, its binding (measure mode) is kept."""
+    try:
+        obj = _object(scene, element)
+    except _Unresolved as exc:
+        raise SymmetryError(str(exc)) from None
+    if attachment_of(obj) is None:
+        raise SymmetryError(f"{element!r} is not attached to an axis")
+    obj._attachment = None
+
+
+@dataclass(frozen=True)
+class Misalignment:
+    """One element bound to a scene axis: its signed decenter and tilt, and whether they are within
+    the tolerances (``status`` as a residual's)."""
+    element: str
+    axis: str
+    decenter: float
+    tilt_deg: float
+    status: str
+    detail: str = ""
+
+
+def misalignment(scene: Any, axis: Optional[str] = None, tol: float = DISTANCE_TOL,
+                 angle_tol_deg: float = ANGLE_TOL_DEG) -> List[Misalignment]:
+    """The misalignment table: every element bound to a scene axis (or to `axis`) by a `Coaxial` of
+    the user's, its decenter and tilt, worst first. The table a tolerance analysis starts from.
+    Never raises: an element that cannot be measured has infinite offsets and status ``unresolved``."""
+    user = user_symmetry(scene)
+    rows: List[Misalignment] = []
+    for c in (user.constraints if user is not None else []):
+        if not isinstance(c, Coaxial) or (axis is not None and c.axis != axis):
+            continue
+        try:
+            dec, tilt = _coaxial(scene, c)
+        except _Unresolved as exc:
+            rows.append(Misalignment(c.a.name, c.axis, math.inf, math.inf, "unresolved", str(exc)))
+            continue
+        status = "holds" if abs(dec) <= tol and abs(tilt) <= angle_tol_deg else "broken"
+        rows.append(Misalignment(c.a.name, c.axis, dec, tilt, status))
+
+    def key(m: Misalignment) -> float:
+        return max(abs(m.decenter) / tol if tol > 0 else abs(m.decenter),
+                   abs(m.tilt_deg) / angle_tol_deg if angle_tol_deg > 0 else abs(m.tilt_deg))
+    return sorted(rows, key=key, reverse=True)
+
+
+def bind(scene: Any, element: str, axis: str = "axis") -> Coaxial:
+    """Bind an element to a scene axis in measure mode: a `Coaxial` added to the user's constraints.
+    The element stays where it is; the constraint measures it.
+
+    Raises:
+        SymmetryError: No such axis, or the element cannot be measured against it.
+    """
+    c = Coaxial(ObjectRef(element), axis)
+    coaxial_offsets(scene, element, axis)                 # resolves, or says why not
+    user = user_symmetry(scene) or SymmetrySet()
+    if c.id not in {k.id for k in user.constraints}:
+        user = SymmetrySet(dict(user.lines), list(user.constraints) + [c])
+    set_user_symmetry(scene, user)
+    return c
+
+
+def bound_axis(scene: Any, element: str) -> Optional[str]:
+    """The scene axis `element` is bound to: the one it is attached to, else the one a `Coaxial` of the
+    user's binds it to (the first), else None."""
+    try:
+        obj = _object(scene, element)
+    except _Unresolved:
+        return None
+    a = attachment_of(obj)
+    if a is not None and a.axis in scene_axes(scene):
+        return a.axis
+    user = user_symmetry(scene)
+    for c in (user.constraints if user is not None else []):
+        if isinstance(c, Coaxial) and c.a.name == obj.name and c.axis in scene_axes(scene):
+            return c.axis
+    return None
+
+
+def pairing_axis(scene: Any, element: Optional[str] = None) -> Optional[SymmetryAxis]:
+    """The scene axis a pairing tool takes mirror pairs about (`C-SYM-11`), or None to fall back on an
+    element's own line: the axis `element` is bound to; without an element, the one axis of the scene
+    that any element is bound to (None if none is, or several are).
+
+    Pairing an element about its own line hides how far it is off the scene axis: a lens decentred by
+    δ is symmetric about its own line, and its pairs there show nothing. About the scene axis they
+    show the decenter.
+    """
+    axes = scene_axes(scene)
+    if element is not None:
+        name = bound_axis(scene, element)
+        return axes.get(name) if name is not None else None
+    bound = {m.axis for m in misalignment(scene)} | {attachment_of(o).axis for o in attached(scene)}
+    bound &= set(axes)
+    return axes[next(iter(bound))] if len(bound) == 1 else None
 
 
 def ref_point(scene: Any, ref: Ref) -> Optional[XY]:
@@ -890,7 +1358,10 @@ def constraint_from_dict(d: Dict[str, Any]) -> Constraint:
         raise SymmetryError(f"constraint {d!r}: {exc}") from None
 
 
-__all__ = ["ANGLE_TOL_DEG", "DISTANCE_TOL", "MirrorLine", "NormalAlong", "ObjectRef", "OnLine", "PointRef",
+__all__ = ["ANGLE_TOL_DEG", "Coaxial", "DISTANCE_TOL", "GENERATORS", "Misalignment", "MirrorLine",
+           "SymmetryAxis", "Attachment", "add_axis", "attach", "attached", "attachment_of", "bind", "detach",
+           "set_attachment", "coaxial_offsets", "misalignment", "offsets", "own_line",
+           "bound_axis", "pairing_axis", "placed_line", "remove_axis", "scene_axes", "set_axis", "NormalAlong", "ObjectRef", "OnLine", "PointRef",
            "Residual", "SceneSymmetry", "Symmetric", "SymmetricEdges", "SymmetryError", "SymmetryReport",
            "SymmetrySet", "USER", "VertexRef", "axis_line", "bisector", "constraint_dict", "constraint_from_dict", "declared", "edge_index",
            "infer_symmetry", "mirrored_glass", "mirrored_pair", "pair_by_position", "ref_point", "vertex_pairs", "report_of", "residual", "scene_report",

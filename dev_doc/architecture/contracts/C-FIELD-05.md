@@ -53,7 +53,7 @@ since: 0.4
   it (a disk); a design approximation for any other revolved field (a CPC:
   its edges at infinity); nothing claimed when no generator is declared; and,
   with a reduction report, the rays the section's trace is exact for. The
-  six field tools return it with every result.
+  field tools return it with every result.
 
 **If the assumption is violated.** A radius or index not positive, a
 negative ρ, a flow line started at or behind the disk, a negative étendue:

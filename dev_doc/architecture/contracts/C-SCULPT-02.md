@@ -2,14 +2,14 @@
 id: C-SCULPT-02
 title: The first-order change of a ray's optical path length and direction, for a small move of a designed surface, agrees with a re-trace to second order
 parties:
-  provides: analysis_flux_tubes (first_order.predict, first_order.turn_factor, edge_bundles.predict)
+  provides: analysis_flux_tubes (first_order.predict, first_order.turn_factor, first_order.RigidField, edge_bundles.predict, edge_bundles.predict_rigid)
   relies:   a live preview of an edit (the builder's sculpt mode, an agent's preview of a move), which shows the estimate instead of tracing
 binds: analysis_flux_tubes (first_order.py, edge_bundles.py)
 port: null
 viewpoint: behavioural
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_the_change_of_s_is_right_to_first_order; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_the_turn_of_the_outgoing_ray_is_right_to_first_order_curvature_included; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_a_flat_mirror_tilted_turns_the_reflection_by_twice_the_tilt; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_a_flat_glass_face_tilted_turns_the_refraction_as_snell_says; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_edge_bundles.py::test_the_first_order_of_s_to_the_target_is_right
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_edge_bundles.py::test_map_a_under_a_rigid_move_of_the_lens_is_right_to_first_order; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_the_change_of_s_is_right_to_first_order; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_the_turn_of_the_outgoing_ray_is_right_to_first_order_curvature_included; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_a_flat_mirror_tilted_turns_the_reflection_by_twice_the_tilt; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_a_flat_glass_face_tilted_turns_the_refraction_as_snell_says; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_edge_bundles.py::test_the_first_order_of_s_to_the_target_is_right
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_first_order.py::test_an_arrival_that_misses_the_edge_is_unchanged
 tracked_by: null
 conflicts_with: null
@@ -27,6 +27,14 @@ its drag ratio (the move over the shorter adjacent chord, or the turn in
 radians) is below `PREVIEW_LIMIT` for the estimate to be read as a number.
 
 **Guarantees.**
+- **A whole glass moved rigidly** (`RigidField`, `edge_bundles.predict_rigid`):
+  the same per-hit estimate, with the displacement d + ω k×(x − c) and every
+  normal turned by ω. It gives Map A under a decenter, a focus shift or a tilt
+  of the lens, its sources and targets fixed, with nothing traced.
+  - On the Example 9.1 lens it agrees with the same seeds re-traced to second
+    order: the residual quadruples when the move doubles.
+  - The first step's residual relative to the largest change: 4e-4 for a
+    decenter, 5e-5 for a focus shift, 5e-4 to 2e-3 for a tilt of 0.01°.
 - **Path length.** For each ray that meets the moved edge, the estimate of S at
   the ray's old end point is the sum, over its hits on that edge, of
   ``(p_in - p_out) . dx``. Here dx is the surface's displacement at the hit,

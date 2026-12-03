@@ -78,7 +78,7 @@ from typing import Any, Dict, List, Optional, Tuple, Union
 #: What a scene file says it is, and the version it is written in. A reader
 #: refuses another schema, and a version whose major number is not its own.
 SCHEMA = "ray_tracing_shapely.scene"
-VERSION = "1.2"
+VERSION = "1.3"
 # 1.1: a Glass has straight and arc edges only, as upstream's (one with curved
 # edges is a CurvedGlass); ground_glass is GroundGlass. Objects keep the
 # JavaScript simulator's key names (emisAngle, irradMap,
@@ -94,6 +94,14 @@ VERSION = "1.2"
 # declared it (`generators.Extrude`, `Revolve`, `Free`, their ``as_dict``). A
 # ``p3_slice`` marks the scene as the slice of an extruded optic at that p3
 # (`p3_slices`): each glass's index read through the apparent ratio.
+# 1.3: an optional top-level ``symmetry_axes``: the scene's symmetry axes
+# (`symmetry.SymmetryAxis`, its ``as_dict``), which are not traced. The user's
+# ``symmetry`` may hold ``coaxial`` constraints binding elements to them. A 1.2
+# or earlier file has none, and reads as having none. A designed element's
+# entry may hold ``placement`` (`placement.Placement`: where it was moved,
+# turned or scaled to since it was built, replayed when the file opens) and
+# ``attachment`` (`symmetry.Attachment`: the axis it is attached to and its
+# offsets).
 
 #: The scene settings the file keeps: `Scene` attribute names.
 SETTINGS: Tuple[str, ...] = (
@@ -147,6 +155,7 @@ _RECIPES: Dict[str, str] = {
     "TIRCollimator": "ray_tracing_shapely.optical_elements.lenses.tir_collimator:TIRCollimator",
     "Trumpet": "ray_tracing_shapely.optical_elements.flowline.trumpet:Trumpet",
     "XRConcentrator": "ray_tracing_shapely.optical_elements.prisms.xr_concentrator:XRConcentrator",
+    "XXConcentrator": "ray_tracing_shapely.optical_elements.prisms.xx_concentrator:XXConcentrator",
 }
 
 #: The enums a recipe argument may hold, by the name the file writes.
@@ -380,6 +389,16 @@ def _build_entry(scene: Any, entry: Dict[str, Any]) -> Any:
         except Exception as exc:                          # noqa: BLE001 -- refused by name, with the reason
             raise SceneFileError(f"{entry.get('name')!r}: {entry['recipe']} could not be built from its "
                                  f"arguments: {type(exc).__name__}: {exc}") from exc
+        if entry.get("placement") is not None or entry.get("attachment") is not None:
+            from ..optical_elements.placement import Placement, place  # noqa: PLC0415
+            from ..optical_elements.symmetry import Attachment, SymmetryError  # noqa: PLC0415
+            try:
+                if entry.get("placement") is not None:
+                    place(obj, Placement.from_dict(entry["placement"]))
+                if entry.get("attachment") is not None:
+                    obj._attachment = Attachment.from_dict(entry["attachment"])
+            except (SymmetryError, ValueError, TypeError) as exc:
+                raise SceneFileError(f"{entry.get('name')!r}: its placement cannot be applied: {exc}") from None
     else:
         raise SceneFileError(f"{entry.get('name')!r}: an entry needs 'object', 'recipe' or 'part_of'")
     _apply_meta(obj, entry)
@@ -437,13 +456,53 @@ def _describe(obj: Any, label: str) -> Dict[str, Any]:
     gen = getattr(obj, "generator", None)
     if gen is not None and callable(getattr(gen, "as_dict", None)):
         entry["generator"] = gen.as_dict()
+    if recipe is not None:
+        from ..optical_elements.placement import placement_of  # noqa: PLC0415
+        from ..optical_elements.symmetry import attachment_of  # noqa: PLC0415
+        if not placement_of(obj).is_identity:
+            entry["placement"] = placement_of(obj).as_dict()
+        if attachment_of(obj) is not None:
+            entry["attachment"] = attachment_of(obj).as_dict()
     return entry
 
 
+#: How close a placed element (or a part of one) must come back: its placement is replayed in one
+#: step, where it was reached by several, so the two agree to round-off, not bit for bit.
+PLACED_TOL = 1e-9
+
+
+def _placed(obj: Any) -> bool:
+    """Whether `obj` or its element was ever moved, turned or scaled: then it is compared to round-off,
+    even where its moves came back to where it was built (a sweep through zero), its numbers not bit
+    for bit the built ones."""
+    while obj is not None:
+        if getattr(obj, "_placement", None) is not None:
+            return True
+        obj = getattr(obj, "_built_inside", None)
+    return False
+
+
+def _close(a: Any, b: Any, tol: float) -> bool:
+    if isinstance(a, bool) or isinstance(b, bool):
+        return a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return abs(a - b) <= tol * (1.0 + abs(a))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return set(a) == set(b) and all(_close(a[k], b[k], tol) for k in a)
+    if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
+        return len(a) == len(b) and all(_close(x, y, tol) for x, y in zip(a, b))
+    return _canonical(a) == _canonical(b)
+
+
 def _check_same(original: Any, rebuilt: Any, label: str) -> None:
-    """Refuse an object that its entry does not rebuild the same."""
+    """Refuse an object that its entry does not rebuild the same (a placed element: to round-off)."""
     a, b = original.serialize(), rebuilt.serialize()
-    if _canonical(a) != _canonical(b):
+    if _placed(original):
+        a, b = json.loads(_canonical(a)), json.loads(_canonical(b))
+        same = _close(a, b, PLACED_TOL)
+    else:
+        same = _canonical(a) == _canonical(b)
+    if not same:
         keys = sorted(k for k in set(a) | set(b) if _canonical(a.get(k)) != _canonical(b.get(k)))
         how = ("it was changed after it was built (moved, rotated or edited), and its recipe "
                "builds it as it was; rebuild it with the new arguments instead"
@@ -535,10 +594,12 @@ def scene_to_dict(scene: Any) -> Dict[str, Any]:
         "settings": {k: _scene_setting(scene, k) for k in SETTINGS},
         "objects": entries,
     }
-    from ..optical_elements.symmetry import user_symmetry  # noqa: PLC0415
+    from ..optical_elements.symmetry import scene_axes, user_symmetry  # noqa: PLC0415
     user = user_symmetry(scene)
     if user is not None:
         data["symmetry"] = user.as_dict()
+    if scene_axes(scene):
+        data["symmetry_axes"] = [a.as_dict() for a in scene_axes(scene).values()]
     if getattr(scene, "p3_slice", None) is not None:
         data["p3_slice"] = float(scene.p3_slice)
 
@@ -644,6 +705,13 @@ def scene_from_dict(data: Dict[str, Any]) -> Any:
             for part in _extra_objects(obj):
                 part.name = _part_name(obj, part, taken)
                 scene.add_object(part)
+    if data.get("symmetry_axes"):
+        from ..optical_elements.symmetry import SymmetryAxis, SymmetryError, set_axis  # noqa: PLC0415
+        try:
+            for d in data["symmetry_axes"]:
+                set_axis(scene, SymmetryAxis.from_dict(d))
+        except (SymmetryError, KeyError, TypeError, ValueError) as exc:
+            raise SceneFileError(f"the file's symmetry axes cannot be read: {type(exc).__name__}: {exc}") from None
     if data.get("symmetry") is not None:
         from ..optical_elements.symmetry import SymmetryError, SymmetrySet, set_user_symmetry  # noqa: PLC0415
         try:

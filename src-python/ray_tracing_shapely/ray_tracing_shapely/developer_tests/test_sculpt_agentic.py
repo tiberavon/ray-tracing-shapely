@@ -94,7 +94,7 @@ def test_register_adds_the_sculpt_tools_once_in_agreement(monkeypatch):
     assert {fn.__name__ for fn, _, _ in tools.TOOLS} <= names
     assert {fn.__name__ for fn, _, _ in tools.TOOLS} <= {fn.__name__ for fn in tool_registry.get_exposed_tools()}
     assert tool_registry.check_tool_lists() == []
-    assert len(tools.TOOLS) == 15
+    assert len(tools.TOOLS) == 19
 
 
 @pytest.mark.skipif(importlib.util.find_spec("mcp") is None, reason="mcp not installed (the agentic extra)")

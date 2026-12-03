@@ -17,8 +17,8 @@ limitations under the License.
 ===============================================================================
 PYTHON-SPECIFIC MODULE: agentic (sculpt)
 ===============================================================================
-Fifteen tools with which an agent sculpts a designed glass, reads or
-declares a scene's symmetry, and declares how its sections become solids, by the same messages the scene builder's page
+Nineteen tools with which an agent sculpts a designed glass, reads or
+declares a scene's symmetry and its axes, and declares how its sections become solids, by the same messages the scene builder's page
 sends (`SceneEditor`'s ``sculpt_*`` and ``symmetry_*``), so a person and an
 agent follow one set of rules:
 
@@ -37,6 +37,10 @@ agent follow one set of rules:
     list_generators(name)                           each optic's declared 3D generator and what its design offers
     declare_generator(name, generator)              revolve, extrude or free, saved with the scene
     reduction_report()                              which rays the 2D trace is exact for, given the generators
+    set_symmetry_axis(name, point, direction, ...)  a scene axis placed, moved or removed (not traced)
+    bind_to_axis(element, axis)                     an element measured against a scene axis (coaxial)
+    attach_to_axis(element, axis, along, ...)       an element placed on a scene axis, with offsets; it follows it
+    misalignment_report(axis)                       each bound element's decenter and tilt, worst first
 
 On a glass whose base declares its symmetry, a move is symmetric by default:
 the handle and its mirror partner move together (``symmetric=False`` is a
@@ -264,6 +268,11 @@ def list_flux_tubes() -> Dict[str, Any]:
         reply = {"tubes": out, "outside_fraction": {k: round(v, 6) for k, v in s.tubes.outside_fraction.items()}}
         if unpaired:
             reply["unpaired"] = unpaired
+        if pairs is not None:
+            reply["paired_about"] = pairs.line.name
+            if pairs.axis is not None:           # about a scene axis: the elements off it are what the pairs read
+                reply["misaligned"] = [{"element": m.element, "decenter": m.decenter, "tilt_deg": m.tilt_deg}
+                                       for m in pairs.misaligned]
         if mc is not None:
             reply["dilution"] = {d.source: {"window_dilution": round(d.window_dilution, 4),
                                             "ideal_half_window": round(d.ideal_half_window, 6)} for d in mc.sources}
@@ -284,17 +293,28 @@ def _tube_pairs(s: Any) -> tuple:
 
 
 def _bundle_asymmetry(s: Any) -> Optional[List[Dict[str, Any]]]:
-    """Map A's asymmetry: each bundle against its mirror image about the glass's declared line."""
+    """Map A's asymmetry: each bundle against its mirror image about the scene axis the glass is bound to,
+    else about its declared line."""
     from ..analysis import edge_bundles as eb  # noqa: PLC0415
     from ..optical_elements import symmetry as sym  # noqa: PLC0415
     if s.bundles is None:
         return None
-    own = sym.declared(next(o for o in _editor().scene.objs if o.name == s.glass))
-    if own is None or len(own.lines) != 1:
-        return None
-    line = next(iter(own.lines.values()))
-    return [{k: (round(v, 12) if isinstance(v, float) else v) for k, v in a.summary().items()}
+    scene = _editor().scene
+    axis = sym.pairing_axis(scene, s.glass)              # about the scene axis it is bound to (C-SYM-11)
+    if axis is not None:
+        line = axis.line
+    else:
+        own = sym.declared(next(o for o in scene.objs if o.name == s.glass))
+        if own is None or len(own.lines) != 1:
+            return None
+        line = next(iter(own.lines.values()))
+    rows = [{k: (round(v, 12) if isinstance(v, float) else v) for k, v in a.summary().items()}
             for a in eb.bundle_asymmetry(s.bundles, line)]
+    if not rows and axis is not None:                    # an empty list would read as "no asymmetry"
+        return [{"about": axis.name, "note": "no bundle is the mirror image of another about the scene axis: the "
+                                              "lens's design edge points moved off it with the lens; its decenter "
+                                              "and tilt are in misalignment_report"}]
+    return rows
 
 
 def _crossings(s: Any, scene: Any, tube: Any) -> List[Dict[str, Any]]:
@@ -762,6 +782,138 @@ def reduction_report() -> Dict[str, Any]:
         return _error(f"{type(exc).__name__}: {exc}")
 
 
+# --- symmetry axes -------------------------------------------------------------------------
+
+def _axes_out(e: Any) -> Dict[str, Any]:
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    return {"axes": [a.as_dict() for a in sym.scene_axes(e.scene).values()]}
+
+
+def set_symmetry_axis(name: str = "axis", point: Optional[List[float]] = None,
+                      direction: Optional[List[float]] = None, generator: str = "revolve",
+                      delete: bool = False) -> Dict[str, Any]:
+    """Place a symmetry axis in the scene, or replace the one of that name (``point`` and ``direction``
+    as [x, y]; ``generator`` revolve, extrude or mirror), or remove it (``delete``). An axis is reference
+    geometry: saved with the scene, drawn, never traced."""
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    try:
+        e = _editor()
+        if not isinstance(name, str) or not name:
+            raise ValueError("name is the axis's name, a non-empty string")
+        if not isinstance(delete, bool):
+            raise ValueError(f"delete is true or false, got {delete!r}")
+        if delete:
+            state = _send({"type": "axis_delete", "name": name})
+        else:
+            if point is None or direction is None:
+                raise ValueError("point and direction are [x, y] (delete=true removes an axis)")
+            try:
+                p = [_number(v, "point") for v in point]
+                d = [_number(v, "direction") for v in direction]
+            except TypeError:
+                raise ValueError("point and direction are [x, y]") from None
+            if len(p) != 2 or len(d) != 2:
+                raise ValueError("point and direction are [x, y]")
+            if generator not in sym.GENERATORS:
+                raise ValueError(f"generator is one of {', '.join(sym.GENERATORS)}, got {generator!r}")
+            state = _send({"type": "axis_set", "name": name, "point": p, "direction": d, "generator": generator})
+        if state["error"]:
+            return _error(state["error"])
+        return _ok({**_axes_out(e), "note": "saved with the scene (its file's 'symmetry_axes'); undoable"})
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"{type(exc).__name__}: {exc}")
+
+
+def bind_to_axis(element: str, axis: str = "axis") -> Dict[str, Any]:
+    """Bind a designed element to a scene axis in measure mode: a coaxial constraint of the user's,
+    saved with the scene. The element stays where it is; its decenter and tilt are measured."""
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    try:
+        e = _editor()
+        if not isinstance(element, str) or not element:
+            raise ValueError("element is a designed element's name (list_generators lists the optics)")
+        if axis not in sym.scene_axes(e.scene):
+            raise LookupError(f"no axis {axis!r}; axes: {', '.join(sym.scene_axes(e.scene)) or 'none'} "
+                              f"(set_symmetry_axis places one)")
+        state = _send({"type": "axis_bind", "element": element, "axis": axis})
+        if state["error"]:
+            return _error(state["error"])
+        owner = e._owner(e._obj(element)).name
+        dec, tilt = sym.coaxial_offsets(e.scene, owner, axis)
+        return _ok({"element": owner, "axis": axis, "decenter": dec, "tilt_deg": tilt,
+                    "note": "decenter in scene units, positive on the right of the axis's direction; tilt in "
+                            "degrees, counter-clockwise from the axis"})
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"{type(exc).__name__}: {exc}")
+
+
+def attach_to_axis(element: str, axis: str = "axis", along: Optional[float] = None, decenter: float = 0.0,
+                   tilt_deg: float = 0.0, detach: bool = False) -> Dict[str, Any]:
+    """Attach a designed element to a scene axis: moved and turned rigidly so its own line lies on the
+    axis, with its centre ``along`` it (default: where it is), off it by ``decenter`` and turned by
+    ``tilt_deg``; moving the axis then moves it. Called again on an attached element, it changes its
+    offsets (a tolerance sweep changes numbers, not geometry). ``detach`` leaves it where it is."""
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    try:
+        e = _editor()
+        if not isinstance(element, str) or not element:
+            raise ValueError("element is a designed element's name (list_generators lists the optics)")
+        if not isinstance(detach, bool):
+            raise ValueError(f"detach is true or false, got {detach!r}")
+        owner = e._owner(e._obj(element))
+        if detach:
+            state = _send({"type": "axis_detach", "element": owner.name})
+        else:
+            if axis not in sym.scene_axes(e.scene):
+                raise LookupError(f"no axis {axis!r}; axes: {', '.join(sym.scene_axes(e.scene)) or 'none'} "
+                                  f"(set_symmetry_axis places one)")
+            d, t = _number(decenter, "decenter"), _number(tilt_deg, "tilt_deg")
+            a = None if along is None else _number(along, "along")
+            current = sym.attachment_of(owner)
+            if current is not None and current.axis == axis:
+                state = _send({"type": "axis_offsets", "element": owner.name, "along": a, "decenter": d,
+                               "tilt_deg": t})
+            else:
+                state = _send({"type": "axis_attach", "element": owner.name, "axis": axis, "along": a,
+                               "decenter": d, "tilt_deg": t})
+        if state["error"]:
+            return _error(state["error"])
+        if detach:
+            return _ok({"element": owner.name, "attached": None, "note": "left where it is; still measured"})
+        dec, tilt = sym.coaxial_offsets(e.scene, owner.name, axis)
+        return _ok({"element": owner.name, "attached": sym.attachment_of(e._owner(e._obj(owner.name))).as_dict(),
+                    "measured": {"decenter": dec, "tilt_deg": tilt},
+                    "note": "saved with the scene; moving the axis (set_symmetry_axis) moves it"})
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"{type(exc).__name__}: {exc}")
+
+
+def misalignment_report(axis: Optional[str] = None, tol: Optional[float] = None,
+                        angle_tol_deg: Optional[float] = None) -> Dict[str, Any]:
+    """The misalignment table: each element bound to a scene axis (or to ``axis``), its signed decenter
+    and tilt, holds or broken against the tolerances, worst first."""
+    from ..optical_elements import symmetry as sym  # noqa: PLC0415
+    try:
+        e = _editor()
+        t = sym.DISTANCE_TOL if tol is None else _number(tol, "tol")
+        a = sym.ANGLE_TOL_DEG if angle_tol_deg is None else _number(angle_tol_deg, "angle_tol_deg")
+        if t <= 0 or a <= 0:
+            raise ValueError("the tolerances must be positive")
+        if axis is not None and axis not in sym.scene_axes(e.scene):
+            raise LookupError(f"no axis {axis!r}; axes: {', '.join(sym.scene_axes(e.scene)) or 'none'}")
+
+        def num(v: float) -> Any:
+            return v if math.isfinite(v) else None
+        rows = [{"element": r.element, "axis": r.axis, "decenter": num(r.decenter), "tilt_deg": num(r.tilt_deg),
+                 "status": r.status, "detail": r.detail} for r in sym.misalignment(e.scene, axis, t, a)]
+        out = {**_axes_out(e), "rows": rows, "tol": t, "angle_tol_deg": a}
+        if not rows:
+            out["note"] = "no element is bound to an axis (bind_to_axis)"
+        return _ok(out)
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"{type(exc).__name__}: {exc}")
+
+
 # --- the registration ----------------------------------------------------------------------
 
 _HANDLE = {"type": "string", "description": "A handle's id, 'glass/edge/index', as list_sculpt_handles gives it."}
@@ -894,11 +1046,48 @@ TOOLS = [
                        "glass), 'meridional rays' (a revolve) or 'none', with why; the shared group, the light's, "
                        "and the scene's claim. Nothing is claimed without a generator.",
      {"type": "object", "properties": {}}),
+    (set_symmetry_axis, "Place a symmetry axis in the attached scene (reference geometry elements are bound to and "
+                        "measured against; never traced), replace the one of that name, or remove it. Saved with "
+                        "the scene and undoable.",
+     {"type": "object", "properties": {
+         "name": {"type": "string", "description": "The axis's name.", "default": "axis"},
+         "point": {**_XY, "description": "A point on the axis, [x, y]."},
+         "direction": {**_XY, "description": "Its direction, [dx, dy]."},
+         "generator": {"type": "string", "enum": ["revolve", "extrude", "mirror"], "default": "revolve",
+                       "description": "What the axis means in 3D."},
+         "delete": {"type": "boolean", "description": "Remove the axis.", "default": False}}}),
+    (bind_to_axis, "Bind a designed element to a scene axis in measure mode (a coaxial constraint, saved with "
+                   "the scene): it stays where it is, and its decenter (scene units) and tilt (degrees) against "
+                   "the axis are measured and returned.",
+     {"type": "object", "properties": {
+         "element": {"type": "string", "description": "The designed element's name."},
+         "axis": {"type": "string", "description": "The scene axis's name.", "default": "axis"}},
+      "required": ["element"]}),
+    (attach_to_axis, "Attach a designed element to a scene axis: it is moved and turned rigidly so its own "
+                     "mirror line lies on the axis, with its centre 'along' the axis (default: where it is), off "
+                     "it by 'decenter' (scene units, positive on the right of the axis) and turned by 'tilt_deg' "
+                     "(counter-clockwise). Moving the axis then moves it. Called on an attached element it "
+                     "changes the offsets; detach leaves it where it is.",
+     {"type": "object", "properties": {
+         "element": {"type": "string", "description": "The designed element's name."},
+         "axis": {"type": "string", "description": "The scene axis's name.", "default": "axis"},
+         "along": {"type": "number", "description": "Its centre's distance along the axis from the axis's point."},
+         "decenter": {"type": "number", "description": "Off the axis, scene units.", "default": 0.0},
+         "tilt_deg": {"type": "number", "description": "Turned from the axis, degrees, within ±90.", "default": 0.0},
+         "detach": {"type": "boolean", "description": "Detach it instead.", "default": False}},
+      "required": ["element"]}),
+    (misalignment_report, "The misalignment table of the attached scene: each element bound to a scene axis, its "
+                          "signed decenter and tilt, holds or broken against the tolerances, worst first. The "
+                          "table a tolerance analysis starts from.",
+     {"type": "object", "properties": {
+         "axis": {"type": "string", "description": "Only the elements bound to this axis."},
+         "tol": {"type": "number", "description": "Decenter within which an element holds (1e-9)."},
+         "angle_tol_deg": {"type": "number", "description": "Tilt within which it holds, degrees (1e-6)."}}}),
 ]
 
 
 def register() -> bool:
-    """Add the fifteen sculpt, symmetry and generator tools to the core's tool lists, once. Call before the MCP server starts.
+    """Add the nineteen sculpt, symmetry, axis and generator tools to the core's tool lists, once. Call before the MCP server starts.
 
     Returns:
         True if they were added now, False if they already were.
@@ -917,7 +1106,8 @@ def register() -> bool:
     return True
 
 
-__all__ = ["MAX_CONSTRAINTS", "MAX_HANDLES", "REPORT_TOP", "TOOLS", "apply_handle_move", "attach",
+__all__ = ["MAX_CONSTRAINTS", "MAX_HANDLES", "REPORT_TOP", "TOOLS", "apply_handle_move", "attach", "bind_to_axis",
+           "attach_to_axis", "misalignment_report", "set_symmetry_axis",
            "declare_generator", "declare_symmetry", "describe_flux_tube", "detach", "infer_symmetry",
            "list_flux_tubes", "list_generators", "list_sculpt_handles", "list_symmetry_constraints",
            "preview_handle_move", "reduction_report", "register", "sculpt_report", "sculpt_start", "symmetry_report",

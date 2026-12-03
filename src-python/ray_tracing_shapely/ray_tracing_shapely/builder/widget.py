@@ -471,6 +471,9 @@ function render({ model, el: root }) {
         drag = { start: p, now: p, pan: true, m0: svgOf().getScreenCTM().inverse(), vb: s.view.viewbox, dx: 0, dy: 0 };
         return;
       }
+      const axisHit = !memo.panMode && !s.tool && !s.constructing && evt.target.closest
+        && evt.target.closest("[data-axis]");
+      if (axisHit) { drag = { start: p, now: p, axis: axisHit.getAttribute("data-axis") }; return; }   // a symmetry axis
       const hit = evt.target.closest && evt.target.closest("[data-uuid]");
       let uuid = hit ? hit.getAttribute("data-uuid") : null, o = uuid && byUuid()[uuid];
       if (!o && !s.tool && !s.constructing) {              // a point source is a dot: picked within the click extent
@@ -502,6 +505,12 @@ function render({ model, el: root }) {
         else send({ type: "view", pan: [-d.dx, -d.dy] });
         return;
       }
+      if (drag.axis) {                                  // a symmetry axis dragged: moved on release
+        const p = toSceneNow(evt), d = drag; drag = null;
+        const dx = p.x - d.start.x, dy = p.y - d.start.y;
+        if (Math.hypot(dx, dy) * s.view.scale >= 3) send({ type: "axis_move", name: d.axis, dx, dy });
+        return;
+      }
       const p = toSceneNow(evt), d = drag; drag = null;
       send({ type: "release", ...p, ...keys(evt) });
       const still = Math.hypot(p.x - d.start.x, p.y - d.start.y) * s.view.scale < 3;
@@ -529,6 +538,14 @@ function render({ model, el: root }) {
     for (const n of overlay.querySelectorAll(".rsb-preview")) n.remove();
     if (!drag) return;
     const dx = drag.now.x - drag.start.x, dy = drag.now.y - drag.start.y;
+    if (drag.axis) {                                    // the axis's group, translated (it is drawn y up)
+      for (const g of svg.querySelectorAll("[data-axis]")) {
+        if (g.getAttribute("data-axis") !== drag.axis) continue;
+        if (g.dataset.t0 === undefined) g.dataset.t0 = g.getAttribute("transform") || "";
+        g.setAttribute("transform", `translate(${dx} ${dy}) ${g.dataset.t0}`);
+      }
+      return;
+    }
     if (st.tool || st.constructing) {
       overlay.append(svgEl("line", { x1: drag.start.x, y1: drag.start.y, x2: drag.now.x, y2: drag.now.y,
                                      class: "rsb-preview rsb-rubber" }));
@@ -640,7 +657,8 @@ function render({ model, el: root }) {
         el("p", {}, "Add an object from the left: a primitive is drawn on the canvas, a designed element has a form."),
         el("p", {}, "Click an object to select it; drag it, or one of its handles, to change it. Shift snaps to directions, " +
                     "ctrl mirrors or copies, alt toggles the snapping."),
-        el("p", {}, "Drag the empty canvas to pan; the wheel zooms about the pointer. The pointer's coordinates are in the canvas's corner."));
+        el("p", {}, "Drag the empty canvas to pan; the wheel zooms about the pointer. The pointer's coordinates are in the canvas's corner."),
+        axesPanel(s, null));
     }
     const overlays = sel.overlays || {};
     const rows = (sel.properties || sel.parameters || []).map((p) => {
@@ -672,7 +690,46 @@ function render({ model, el: root }) {
       anyEye ? el("div", { class: "rsb-hint" }, "The eye by a parameter shows on the element what it does.") : null,
       rows,
       sel.generator_offers ? generatorRow(sel) : null,
-      el("button", { class: "rsb-danger", onclick: () => send({ type: "delete", name: sel.name }) }, "Delete"));
+      el("button", { class: "rsb-danger", onclick: () => send({ type: "delete", name: sel.name }) }, "Delete"),
+      axesPanel(s, sel));
+  }
+
+  // The scene's symmetry axes: placed, bound to, and each bound element's decenter and tilt.
+  function axesPanel(s, sel) {
+    const ax = s.axes, vb = s.view.viewbox;
+    const names = ax ? ax.axes.map((a) => a.name) : [];
+    let fresh = "axis";
+    for (let k = 2; names.includes(fresh); k++) fresh = `axis${k}`;
+    const add = el("button", { title: "a vertical symmetry axis through the view's centre: drag it to place it",
+      onclick: () => send({ type: "axis_set", name: fresh, point: [vb[0] + vb[2] / 2, vb[1] + vb[3] / 2],
+                            direction: [0, 1], generator: "revolve" }) }, "Add axis");
+    const bindable = sel && sel.kind === "recipe" && names.length;
+    const att = sel && ax && (ax.attached || []).find((a) => a.element === sel.name);
+    const offset = (key, label, unit) => el("label", { class: "rsb-param" }, `${label} (${unit})`,
+      el("input", { type: "number", step: "any", class: "rsb-small", value: fmt(att[key], 6),
+                    onchange: (e) => send({ type: "axis_offsets", element: sel.name, [key]: Number(e.target.value) }) }));
+    const attachedRow = att ? el("div", { class: "rsb-axis-attached" },
+      el("div", { class: "rsb-hint" }, `${sel.name} is attached to ${att.axis}: dragging it changes its offsets; moving the axis moves it.`),
+      offset("along", "along the axis", "scene units"), offset("decenter", "decenter", "scene units"),
+      offset("tilt_deg", "tilt", "°"),
+      el("button", { title: "leave it where it is, still measured", onclick: () => send({ type: "axis_detach", element: sel.name }) }, "Detach")) : null;
+    return el("div", { class: "rsb-axes" },
+      el("div", { class: "rsb-title" }, "Symmetry axes"),
+      ax ? ax.axes.map((a) => el("div", { class: "rsb-axis-row", "data-axis-name": a.name },
+        `${a.name} (${a.generator}) through (${fmt(a.point[0], 3)}, ${fmt(a.point[1], 3)})`,
+        el("button", { class: "rsb-small", title: "remove the axis", onclick: () => send({ type: "axis_delete", name: a.name }) }, "×")))
+        : el("div", { class: "rsb-hint" }, "None. An axis is reference geometry: elements are bound to it and measured against it; it is not traced."),
+      ax && ax.misalignment.length ? ax.misalignment.map((r) => el("div", { class: "rsb-symmetry-row", "data-status": r.status,
+          title: r.detail || "" },
+        el("span", { class: "rsb-symmetry-dot", style: `background:${r.status === "holds" ? "#2f855a" : r.status === "broken" ? "#c53030" : "#a0aec0"}` }),
+        `${r.element} on ${r.axis}: ` + (r.decenter === null ? "unresolved" : `decenter ${fmt(r.decenter, 3)}, tilt ${fmt(r.tilt_deg, 3)}°`))) : null,
+      attachedRow,
+      el("div", { class: "rsb-row" }, add,
+        bindable && !att ? names.map((n) => [
+          el("button", { title: `measure ${sel.name} against ${n} where it is (a coaxial constraint)`,
+                         onclick: () => send({ type: "axis_bind", element: sel.name, axis: n }) }, `Bind to ${n}`),
+          el("button", { title: `place ${sel.name} on ${n}: it follows the axis, and its offsets are numbers`,
+                         onclick: () => send({ type: "axis_attach", element: sel.name, axis: n }) }, `Attach to ${n}`)]) : null));
   }
 
   // How the element's section becomes a solid: declared by the user from what its design offers.

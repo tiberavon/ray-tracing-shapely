@@ -9,7 +9,7 @@ port: P-SCENE-FILE
 viewpoint: structural
 status: enforced
 failure_mode: loud
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_and_primitive_round_trips_through_a_file; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_loaded_scene_traces_the_same_rays; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_one_argument_changed_in_the_file_is_the_constructor_with_it; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_parts_come_back_as_their_owners_own_objects_once; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_designed_element_edited_after_it_was_built_is_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_shared_names_and_unknown_classes_are_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_file_that_cannot_be_read_is_refused
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_and_primitive_round_trips_through_a_file; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_loaded_scene_traces_the_same_rays; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_one_argument_changed_in_the_file_is_the_constructor_with_it; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_parts_come_back_as_their_owners_own_objects_once; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_designed_element_edited_after_it_was_built_is_refused_and_one_moved_keeps_its_move; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_shared_names_and_unknown_classes_are_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_file_that_cannot_be_read_is_refused
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_is_registered; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_the_construction_record
 tracked_by: null
 conflicts_with: null
@@ -30,9 +30,10 @@ unchanged, gives back exactly the scene that was saved.
 **Assumptions.**
 - Every object in the scene is a primitive the file knows by its type name,
   or a designed element whose constructor is registered as a recipe.
-- A designed element is as its constructor left it. Moving it, rotating it,
-  or editing one of its fields afterwards makes it a different element from
-  the one its recipe builds.
+- A designed element is as its constructor left it, then moved, turned or
+  scaled as a whole (its placement, which it records). Editing one of its
+  fields afterwards makes it a different element from the one its recipe
+  builds.
 - Names, where given, are unique.
 
 **Guarantees.**
@@ -48,8 +49,12 @@ unchanged, gives back exactly the scene that was saved.
   duplicated. An element is its whole optic (its `objects()`): an entry
   that lists none of its parts opens with them all, named after it, and a
   part the scene did not hold is written as not in it (`KW-BUILDER-02`).
+- **A placed element comes back placed.** A designed element moved, turned
+  or scaled since it was built is written with its `placement`, which opening
+  the file replays, and with its `attachment` to a symmetry axis if it has one.
 - **Checked before it is written.** Every object is rebuilt from what the
-  file will hold and compared with the original. One that would not come
+  file will hold and compared with the original (a placed element and its
+  parts to round-off, 1e-9: its placement is replayed in one step). One that would not come
   back the same is refused, by name, saying how it differs; nothing is
   written.
 - **A file it cannot read is refused,** not guessed at: another schema, a
@@ -63,9 +68,10 @@ and records. Opening a file does not change it.
 angles in degrees where an argument's name ends `_deg`; the file adds none.
 
 **If the assumption is violated.** Loud. The silent alternative was the
-reason for the check: a designed element moved after it was built saves as
-its recipe, which builds it where it was before the move, and the scene
-opened again would look right and trace the element in the wrong place.
+reason for the check: a designed element edited after it was built saves as
+its recipe, which builds it as it was before the edit, and the scene opened
+again would look right and trace another element. (A move was refused for the
+same reason until the placement recorded it.)
 
 **Checked by.**
 - Every registered recipe and the primitives, in one scene, saved, opened,
@@ -76,6 +82,7 @@ opened again would look right and trace the element in the wrong place.
 - One argument changed in the file against the constructor called with it.
 - An XR concentrator with its mirrors and an RXI with its mirror, the parts
   coming back as their owners' own objects, once.
-- The refusals: a moved prism; shared names (nothing written); a class
+- A moved prism saved with its placement and opened where it was moved to.
+- The refusals: an edited prism; shared names (nothing written); a class
   neither registry knows; another schema; a later version; an unknown
   recipe, type or setting; an argument the constructor refuses.

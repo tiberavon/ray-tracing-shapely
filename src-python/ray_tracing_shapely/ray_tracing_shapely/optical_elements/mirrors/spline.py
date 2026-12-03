@@ -191,6 +191,17 @@ class SplineMirror(BaseSceneObj):
         self.curve = SplineCurve(pts, self.curve.tangents, self.curve.p_start, self.curve.p_end)
         return True
 
+    def rotate(self, angle: float, center: Any = None) -> bool:
+        """Turn the mirror by ``angle`` (radians, counter-clockwise) about ``center`` (default: its
+        middle): its Hermite points and tangents."""
+        c = self.get_default_center() if center is None else center
+        cx, cy = (c["x"], c["y"]) if isinstance(c, dict) else (c.x, c.y)
+        ca, sa = math.cos(angle), math.sin(angle)
+        pts = [(cx + ca * (x - cx) - sa * (y - cy), cy + sa * (x - cx) + ca * (y - cy)) for x, y in self.curve.points]
+        tangents = [(ca * tx - sa * ty, sa * tx + ca * ty) for tx, ty in self.curve.tangents]
+        self.curve = SplineCurve(pts, tangents, self.curve.p_start, self.curve.p_end)
+        return True
+
     def get_default_center(self):
         x, y = self.curve.point(0.5 * (self.curve.p_start + self.curve.p_end))
         return geometry.point(x, y)

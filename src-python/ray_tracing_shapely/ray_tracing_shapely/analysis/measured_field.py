@@ -338,6 +338,33 @@ def crossing_profile(scene: Any, a: XY, b: XY, bins: int, seed: int = 1,
     return centres, out / (length / bins)
 
 
+def crossing_power(scene: Any, a: XY, b: XY, seed: int = 1,
+                   max_rays: int = 2_000_000) -> Tuple[float, Dict[str, float], np.ndarray]:
+    """The power crossing the segment ``a``–``b`` across its left normal (less what crosses back), the power
+    each source emitted, and where along the segment the crossings fell (their parameters in [0, 1],
+    one per crossing ray, for a lit stretch), from one trace.
+    """
+    segs, emitted = _trace(scene, seed, max_rays)
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    length = math.hypot(ux, uy)
+    nx_, ny_ = -uy / length, ux / length
+    total = 0.0
+    where = []
+    for (px, py), (qx, qy), power in segs:
+        dx, dy = qx - px, qy - py
+        den = dx * uy - dy * ux
+        if den == 0.0:
+            continue
+        t = ((a[0] - px) * uy - (a[1] - py) * ux) / den
+        s = ((a[0] - px) * dy - (a[1] - py) * dx) / den
+        if 0.0 <= t <= 1.0 and 0.0 <= s <= 1.0:
+            sign = 1.0 if dx * nx_ + dy * ny_ > 0 else -1.0
+            total += sign * power
+            if sign > 0 and power > 0:
+                where.append(s)
+    return total, emitted, np.array(where)
+
+
 @dataclass(frozen=True)
 class Disturbance:
     """A measured field against a design field, inside a region.
@@ -412,5 +439,6 @@ def mirror_disturbance(field: MeasuredField, design: Any, region: Sequence[XY], 
                        rms / design_rms if design_rms > 0 else math.inf, g, np.where(inside, per, np.nan))
 
 
-__all__ = ["Disturbance", "Grid", "MIN_BRIGHTNESS_EXP", "MeasuredField", "MeasuredFieldError", "analytic_on", "crossing_profile",
+__all__ = ["Disturbance", "Grid", "MIN_BRIGHTNESS_EXP", "MeasuredField", "MeasuredFieldError", "analytic_on", "crossing_power",
+           "crossing_profile",
            "divergence", "lstar_of_beam", "measure_vector_flux", "mirror_disturbance", "track_length"]

@@ -207,6 +207,13 @@ EXAMPLES: Dict[str, Example] = {
         {"r1": [-0.5, 0.0], "r2": [0.5, 0.0], "theta_deg": 2.0, "p0": [0.0, -4.0], "n0": [0.0, -1.0], "n": 1.5},
         (-21.4416, -13.8962, 21.4416, 0.165038),           # with its primary
         points=("r1", "r2", "p0"), lengths=("p1_extension", "wavefront_offset")),
+    "XXConcentrator": Example(
+        "An SMS XX concentrator (Chaves 9.4): a primary mirror and a secondary above it, onto a receiver "
+        "facing up between them.",
+        {"r1": [-0.5, 0.0], "r2": [0.5, 0.0], "theta_deg": 5.0, "p0": [0.0, 3.0]},
+        (-2.98075, -0.958381, 2.98075, 3.0),               # with its two mirrors
+        points=("r1", "r2", "p0"),
+        lengths=("p1_extension", "primary_half_width", "wavefront_offset", "secondary_decenter")),
 }
 
 

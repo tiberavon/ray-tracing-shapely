@@ -338,11 +338,13 @@ def build_point(data: Dict[str, Any], changes: Sequence[Dict[str, Any]]) -> Any:
 
 
 def _transform(scene: Any, data: Dict[str, Any], change: Dict[str, Any]) -> None:
+    from ..optical_elements.placement import parts as placement_parts  # noqa: PLC0415
     index, _ = _entries(data)[change["object"]]
     by_name = {getattr(o, "name", None): o for o in scene.objs}
     owner = by_name[change["object"]]
+    carried = {id(o) for o in placement_parts(owner)}          # a designed element moves these itself
     parts = [by_name[e["name"]] for e in data["objects"]
-             if e.get("part_of") == index and e.get("name") in by_name]
+             if e.get("part_of") == index and e.get("name") in by_name and id(by_name[e["name"]]) not in carried]
     v = float(change["value"])
     if v == 0.0:
         return

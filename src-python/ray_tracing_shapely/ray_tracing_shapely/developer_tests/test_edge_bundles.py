@@ -205,3 +205,45 @@ def test_refusals_say_why():
     scene.add_object(grin)
     with pytest.raises(ft.FluxTubeError, match="gradient-index glass"):
         eb.edge_bundles(scene, SPECS)
+
+
+#: Measured on this lens: Map A's first-order error under a rigid move, relative to the largest change, at
+#: the first step: decenter 4e-4 (1e-4), focus 5e-5 (1e-4), tilt about the centre 5e-4 (0.01 deg), about
+#: an off-axis point 2e-3 (0.01 deg). The bound leaves a margin.
+RIGID_BOUND = 5e-3
+
+
+@pytest.mark.parametrize("translate, turn_deg, center, step", [
+    ((1.0, 0.0), 0.0, None, 1e-4),            # a decenter
+    ((0.0, 1.0), 0.0, None, 1e-4),            # a focus shift
+    ((0.0, 0.0), 1.0, None, 0.01),            # a tilt about the lens's centre (degrees)
+    ((0.0, 0.0), 1.0, (0.3, 1.0), 0.01),      # about another point
+])
+def test_map_a_under_a_rigid_move_of_the_lens_is_right_to_first_order(baked_bundles, translate, turn_deg, center,
+                                                                      step):
+    """The whole lens moved, its sources and targets fixed: each ray's change of S to its target,
+    predicted with nothing traced (`predict_rigid`), against the same seeds re-traced; the residual second
+    order."""
+    scene = baked()
+    c = center or (scene.objs[0].get_default_center()["x"], scene.objs[0].get_default_center()["y"])
+    residuals, largest = [], 0.0
+    for d in (step, 2 * step):
+        moved = baked()
+        if turn_deg:
+            moved.objs[0].rotate(math.radians(turn_deg * d), {"x": c[0], "y": c[1]})
+        else:
+            moved.objs[0].move(translate[0] * d, translate[1] * d)
+        new = eb.trace_bundles(moved, baked_bundles)
+        pred = eb.predict_rigid(scene, baked_bundles, "lens", translate, turn_deg, c, t=d)
+        worst = 0.0
+        for b, nb in zip(baked_bundles.bundles, new.bundles):
+            old, now = {r.seed: r.opl for r in b.counted}, {r.seed: r.opl for r in nb.counted}
+            for seed, dp in pred[b.bundle_id].items():
+                if seed in now:
+                    worst = max(worst, abs(now[seed] - old[seed] - dp))
+                    if d == step:
+                        largest = max(largest, abs(now[seed] - old[seed]))
+        residuals.append(worst)
+    assert largest > 1e-6
+    assert 3.6 < residuals[1] / residuals[0] < 4.2                 # second order
+    assert residuals[0] / largest < RIGID_BOUND

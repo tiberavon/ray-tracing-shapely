@@ -95,6 +95,21 @@ Messages (JSON; positions in scene coordinates, y up):
   or an element's, which is then copied). ``{"type": "symmetry_clear"}``
   drops them. ``state()["symmetry"]`` is every constraint's residual, worst
   first, with its owner (an element's name, or ``"user"``).
+- Symmetry axes (`symmetry.SymmetryAxis`): ``{"type": "axis_set", "name",
+  "point", "direction", "generator"?}`` places an axis or replaces the one of
+  that name; ``{"type": "axis_move", "name", "dx", "dy"}`` drags it;
+  ``{"type": "axis_turn", "name", "angle_deg", "center"?}`` turns it;
+  ``{"type": "axis_delete", "name"}``. ``{"type": "axis_bind", "element",
+  "axis"?}`` binds an element to an axis in measure mode (a ``coaxial``
+  constraint of the user's). ``{"type": "axis_attach", "element", "axis"?,
+  "along"?, "decenter"?, "tilt_deg"?}`` attaches it: its placement derived
+  from the axis, so moving the axis moves it; ``{"type": "axis_offsets",
+  "element", "along"?, "decenter"?, "tilt_deg"?}`` changes its offsets, and a
+  drag of an attached element changes them too (along and across the axis);
+  ``{"type": "axis_detach", "element"}``. All saved with the scene and undoable. Each axis
+  is drawn with ``data-axis``, which a view picks to drag it.
+  ``state()["axes"]`` lists them, with the misalignment table (each bound
+  element's signed decenter and tilt, worst first).
 
 A designed element is moved by its placement only: a drag anywhere on it
 moves its ``position`` (or the arguments its class names as
@@ -307,6 +322,8 @@ class SceneEditor:
                             object_label_font_size=f"{11 * px:.6g}px", point_radius=5 * px)
         if self.sculpt is not None:
             self._draw_sculpt(renderer, px)
+        from ..analysis.axis_layer import draw_axis_layer  # noqa: PLC0415
+        draw_axis_layer(renderer, self.scene, pixel=px)
         return renderer.to_string()
 
     def _draw_sculpt(self, renderer: SVGRenderer, px: float) -> None:
@@ -458,6 +475,7 @@ class SceneEditor:
             "notice": self.notice,
             "sculpt": None if self.sculpt is None else self.sculpt.state(self.scene),
             "symmetry": self._symmetry_state(),
+            "axes": self._axes_state(),
         }
 
     # --- messages -------------------------------------------------------------
@@ -590,11 +608,27 @@ class SceneEditor:
         self.selected, self.tool = new_name, None
 
     def _move_recipe(self, owner: Any, dx: float, dy: float) -> None:
+        """A designed element dragged. Attached to an axis, the drag changes its offsets on it (along
+        and across the axis); placed (moved or turned since it was built), the drag is added to its
+        placement; otherwise its arguments are shifted, and it is built again where it now is."""
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        from ..optical_elements.placement import Placement, placement_of  # noqa: PLC0415
         name = owner.name
+        a = sym.attachment_of(owner)
+        if a is not None and a.axis in sym.scene_axes(self.scene):
+            u = sym.scene_axes(self.scene)[a.axis].direction
+            along, across = dx * u[0] + dy * u[1], dx * u[1] - dy * u[0]
+            self._axis_change(lambda s: s.set_attachment(self.scene, name, along=a.along + along,
+                                                         decenter=a.decenter + across))
+            return
+        placed = placement_of(owner)
 
         def change(data):
             entry = next(e for e in data["objects"] if e.get("name") == name)
-            _shift_args(name, entry["recipe"], entry["args"], dx, dy)
+            if not placed.is_identity:
+                entry["placement"] = placed.then(Placement.moved(dx, dy)).as_dict()
+            else:
+                _shift_args(name, entry["recipe"], entry["args"], dx, dy)
 
         self._rebuild(change)
 
@@ -925,10 +959,14 @@ class SceneEditor:
                                         tuple(map(float, ln["direction"]))))
         known = {c.id for c in out.constraints}
         elements = sym.scene_symmetry(self.scene)
+        axes = sym.scene_axes(self.scene)
         for d in given:
             c = sym.constraint_from_dict(d)
             name = c.about if isinstance(c, (sym.Symmetric, sym.SymmetricEdges)) else c.line
-            if name not in out.lines:
+            if isinstance(c, sym.Coaxial) and name not in axes:
+                raise EditorError(f"constraint {c.id}: no scene axis {name!r}; axes: {', '.join(axes) or 'none'} "
+                                  f"(axis_set places one)")
+            if name not in out.lines and name not in axes:
                 line = next((s.lines[name] for _, s in elements if name in s.lines), None)
                 if line is None:
                     raise EditorError(f"constraint {c.id}: no mirror line {name!r}; give it as line, or use one "
@@ -970,6 +1008,97 @@ class SceneEditor:
         before = self._dump()
         sym.set_user_symmetry(self.scene, None)
         self._commit(before)
+
+    # symmetry axes ------------------------------------------------------------------
+
+    def _axis_change(self, change) -> None:
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        before = self._dump()
+        try:
+            change(sym)
+            self._dump()                                  # the scene still saves, and comes back the same
+        except (sym.SymmetryError, ValueError, sf.SceneFileError) as exc:
+            self._load(before)
+            raise EditorError(str(exc)) from None
+        self._commit(before)
+
+    def _axis(self, name: Any) -> Any:
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        axes = sym.scene_axes(self.scene)
+        if name not in axes:
+            raise EditorError(f"no axis {name!r}; axes: {', '.join(axes) or 'none'} (axis_set places one)")
+        return axes[name]
+
+    def _on_axis_set(self, m: Dict[str, Any]) -> None:
+        if not {"name", "point", "direction"} <= set(m):
+            raise EditorError("axis_set needs name, point: [x, y], direction: [dx, dy], and generator? "
+                              "(revolve, extrude or mirror)")
+        self._axis_change(lambda sym: sym.set_axis(self.scene, sym.SymmetryAxis.from_dict(
+            {"name": m["name"], "point": m["point"], "direction": m["direction"],
+             "generator": m.get("generator", "revolve")})))
+
+    def _on_axis_move(self, m: Dict[str, Any]) -> None:
+        axis = self._axis(m.get("name"))
+        dx, dy = float(m.get("dx", 0.0)), float(m.get("dy", 0.0))
+        self._axis_change(lambda sym: sym.set_axis(self.scene, axis.moved(dx, dy)))
+
+    def _on_axis_turn(self, m: Dict[str, Any]) -> None:
+        axis = self._axis(m.get("name"))
+        center = m.get("center")
+        self._axis_change(lambda sym: sym.set_axis(self.scene, axis.turned(
+            float(m["angle_deg"]), None if center is None else (float(center[0]), float(center[1])))))
+
+    def _on_axis_delete(self, m: Dict[str, Any]) -> None:
+        self._axis(m.get("name"))
+        self._axis_change(lambda sym: sym.remove_axis(self.scene, m["name"]))
+
+    def _on_axis_bind(self, m: Dict[str, Any]) -> None:
+        element = m.get("element") or self.selected
+        if not element:
+            raise EditorError("axis_bind needs the element's name")
+        owner = self._owner(self._obj(element))
+        axis = m.get("axis", "axis")
+        self._axis(axis)
+        self._axis_change(lambda sym: sym.bind(self.scene, owner.name, axis))
+
+    def _attach_target(self, m: Dict[str, Any]) -> str:
+        element = m.get("element") or self.selected
+        if not element:
+            raise EditorError(f"{m.get('type')} needs the element's name")
+        return self._owner(self._obj(element)).name
+
+    def _on_axis_attach(self, m: Dict[str, Any]) -> None:
+        name, axis = self._attach_target(m), m.get("axis", "axis")
+        self._axis(axis)
+        along = m.get("along")
+        self._axis_change(lambda sym: sym.attach(self.scene, name, axis, None if along is None else float(along),
+                                                 float(m.get("decenter", 0.0)), float(m.get("tilt_deg", 0.0))))
+
+    def _on_axis_offsets(self, m: Dict[str, Any]) -> None:
+        name = self._attach_target(m)
+        offsets = {k: float(m[k]) for k in ("along", "decenter", "tilt_deg") if m.get(k) is not None}
+        if not offsets:
+            raise EditorError("axis_offsets needs along, decenter or tilt_deg")
+        self._axis_change(lambda sym: sym.set_attachment(self.scene, name, **offsets))
+
+    def _on_axis_detach(self, m: Dict[str, Any]) -> None:
+        name = self._attach_target(m)
+        self._axis_change(lambda sym: sym.detach(self.scene, name))
+
+    def _axes_state(self) -> Optional[Dict[str, Any]]:
+        """The scene's axes and the misalignment table; None if it has no axis."""
+        from ..optical_elements import symmetry as sym  # noqa: PLC0415
+        axes = sym.scene_axes(self.scene)
+        if not axes:
+            return None
+
+        def num(v: float) -> Any:
+            return v if math.isfinite(v) else None
+        return {"axes": [a.as_dict() for a in axes.values()],
+                "attached": [dict(sym.attachment_of(o).as_dict(), element=o.name) for o in sym.attached(self.scene)],
+                "misalignment": [{"element": r.element, "axis": r.axis, "decenter": num(r.decenter),
+                                  "tilt_deg": num(r.tilt_deg), "status": r.status, "detail": r.detail}
+                                 for r in sym.misalignment(self.scene)]}
 
     def _symmetry_state(self) -> Optional[Dict[str, Any]]:
         """Every constraint's residual, worst first, with its owner; None if the scene has none. Kept
@@ -1040,9 +1169,21 @@ def parameter_overlays(obj: Any) -> Dict[str, Any]:
     if draw is None:
         return {}
     try:
-        return _plain(draw())
+        out = _plain(draw())
     except (ArithmeticError, ValueError, TypeError, AttributeError, IndexError):
         return {}
+    from ..optical_elements.placement import placement_of  # noqa: PLC0415
+    p = placement_of(obj)
+    if p.is_identity:
+        return out
+    # drawn from the construction, in the frame it was built in: placed where the element is now
+    for overlay in out.values():
+        for shape in (overlay.get("shapes") or []) if isinstance(overlay, dict) else []:
+            if isinstance(shape.get("at"), list):
+                shape["at"] = list(p.apply(shape["at"]))
+            if isinstance(shape.get("points"), list):
+                shape["points"] = [list(p.apply(q)) for q in shape["points"]]
+    return out
 
 
 def _is_source(obj: Any) -> bool:

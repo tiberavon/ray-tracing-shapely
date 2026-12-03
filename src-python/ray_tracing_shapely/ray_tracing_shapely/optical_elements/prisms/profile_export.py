@@ -782,6 +782,89 @@ def export_sheet_profile(
     }
 
 
+#: Points per conic arm sampled as a spline for an assembly's revolve (`SplineMirror.from_conic`).
+ASSEMBLY_ARM_POINTS = 65
+
+
+def _revolvable(mirrors: Sequence[Any], direction: Tuple[float, float]) -> List[Any]:
+    """The mirrors, each conic whose axis is not the revolve axis (a CPC's parabola) sampled as a spline
+    through its exact points and normals: it revolves into a surface that is not a conic of revolution,
+    which the bridge revolves as a spline (`SplineMirror.from_conic`, `C-BRIDGE-12`)."""
+    from ..mirrors.conic import ConicMirror  # noqa: PLC0415
+    from ..mirrors.spline import SplineMirror  # noqa: PLC0415
+    out = []
+    for m in mirrors:
+        if isinstance(m, ConicMirror) and abs(m.axis[0] * direction[1] - m.axis[1] * direction[0]) > 1e-12:
+            m = SplineMirror.from_conic(m.scene, m, ASSEMBLY_ARM_POINTS)
+        out.append(m)
+    return out
+
+
+def export_assembly(
+    scene: Any,
+    axis: str = "axis",
+    *,
+    physical_params: Dict[str, Any],
+    numerical_params: Dict[str, Any],
+    tol: float = DEFAULT_SYMMETRY_TOL,
+    angle_tol_deg: float = 1e-6,
+    curve_samples: Optional[int] = None,
+) -> Dict[str, Dict[str, Any]]:
+    """Export every element bound to a scene axis as one revolved assembly: each element's profile,
+    revolved about the scene axis (not its own line), by name.
+
+    A lens, a reflector and an LED revolved together are one revolved system only if every element is
+    coaxial with the axis. So the export is refused while any bound element's decenter or tilt
+    (`symmetry.misalignment`) exceeds its tolerance, naming the worst (`C-SYM-03`, extended to an
+    assembly). A glass is exported by `export_profile`, an element of mirrors (a CPC, a trumpet) by
+    `export_sheet_profile` of its mirrors, a conic arm whose axis is not the revolve axis sampled as a
+    spline (`_revolvable`). Each profile carries ``axis_ref``, the scene axis's name, and, for an
+    attached element, its ``attachment`` (``along``, ``decenter``, ``tilt_deg``): optional keys, so a
+    reader that knows neither still reads the profile.
+
+    Raises:
+        ValueError: No such axis, no element bound to it, an element off it, or an element that is
+            neither a glass nor a pair of mirrors.
+    """
+    from ..symmetry import _object, attachment_of, misalignment, scene_axes  # noqa: PLC0415
+    from .base_prism import BasePrism  # noqa: PLC0415
+    ax = scene_axes(scene).get(axis)
+    if ax is None:
+        raise ValueError(f"no scene axis {axis!r}; axes: {', '.join(scene_axes(scene)) or 'none'}")
+    rows = misalignment(scene, axis, tol, angle_tol_deg)
+    if not rows:
+        raise ValueError(f"no element is bound to {axis!r} (symmetry.bind or attach): there is no assembly")
+    off = [r for r in rows if r.status != "holds"]
+    if off:
+        w = off[0]
+        how = (w.detail if w.status == "unresolved"
+               else f"decenter {w.decenter:+.3g}, tilt {w.tilt_deg:+.3g} degrees")
+        raise ValueError(f"the assembly is not coaxial with {axis!r}: {len(off)} of its {len(rows)} elements are "
+                         f"off it beyond {tol:g} (or {angle_tol_deg:g} degrees); the worst, {w.element!r}: {how}")
+    symmetry = {"kind": "revolve", "axis": {"point": list(ax.point), "direction": list(ax.direction)}}
+    out: Dict[str, Dict[str, Any]] = {}
+    for r in rows:
+        obj = _object(scene, r.element)
+        if isinstance(obj, BasePrism):
+            out[r.element] = export_profile(obj, symmetry=symmetry, physical_params=physical_params,
+                                            numerical_params=numerical_params, curve_samples=curve_samples,
+                                            symmetry_tol=tol)
+        elif getattr(obj, "mirrors", None):
+            out[r.element] = export_sheet_profile(_revolvable(obj.mirrors, ax.direction), symmetry=symmetry,
+                                                  physical_params=physical_params,
+                                                  numerical_params=numerical_params,
+                                                  curve_samples=curve_samples, symmetry_tol=tol)
+        else:
+            raise ValueError(f"{r.element!r} ({type(obj).__name__}) is neither a glass nor a pair of mirrors: "
+                             f"it cannot be exported as part of the assembly")
+        # which axis it shares, by name, and how it was attached: the 3D side places it on one datum
+        out[r.element]["axis_ref"] = axis
+        a = attachment_of(obj)
+        if a is not None:
+            out[r.element]["attachment"] = a.as_dict()
+    return out
+
+
 def persist_profile_artifact(
     prism: "BasePrism",
     *,

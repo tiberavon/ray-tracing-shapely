@@ -335,6 +335,55 @@ class _Field:
         return HitChange(point, dx, dopl, dphi, dphi * turn_factor(p_in, p_out, nrm, event))
 
 
+class RigidField:
+    """A whole glass moved rigidly: every point of it by dx = d + w k x (x - c), every normal turned by w
+    (per unit of the motion's parameter t). The same per-hit estimate as a handle's (`_Field.at`), with
+    this displacement field: the sum over a ray's hits of (p_in - p_out).dx is the first-order change of
+    its optical path: the whole element's sensitivity, nothing traced.
+
+    Args:
+        scene: The scene holding the glass.
+        glass: Its name.
+        translate: d, per unit t (scene units).
+        turn_deg: w, per unit t, degrees, counter-clockwise.
+        center: c (default: the glass's own default centre).
+    """
+
+    def __init__(self, scene: Any, glass: str, translate: XY = (0.0, 0.0), turn_deg: float = 0.0,
+                 center: Optional[XY] = None) -> None:
+        self.glass = _glass(scene, glass)
+        from ..core.glass_spans import glass_spans  # noqa: PLC0415
+        self.spans = [sp for sp in glass_spans(self.glass.path) if sp.shape is not None]   # the curved ones
+        if center is None:
+            c = self.glass.get_default_center()
+            center = (float(c["x"]), float(c["y"])) if isinstance(c, dict) else (float(c.x), float(c.y))
+        self.d, self.w, self.c = (float(translate[0]), float(translate[1])), math.radians(turn_deg), center
+        self.base = self.spans[0].shape
+
+    def displacement(self, point: XY) -> XY:
+        return (self.d[0] - self.w * (point[1] - self.c[1]), self.d[1] + self.w * (point[0] - self.c[0]))
+
+    def at(self, point: XY, p_in: XY, p_out: XY, event: str) -> HitChange:
+        """The hit's change, on the span nearest ``point`` (`base` is left on it, for a caller that reads
+        the normal there)."""
+        self.base = min((sp.shape for sp in self.spans), key=lambda sh: sh.nearest(point)[0])
+        _, p = self.base.nearest(point)
+        dx = self.displacement(point)
+        d1, d2 = self.base.deriv(p), self.base.deriv2(p)
+        speed2 = _dot(d1, d1)
+        nrm = (-d1[1] / math.sqrt(speed2), d1[0] / math.sqrt(speed2))
+        n_in = math.hypot(*p_in)
+        d_in = (p_in[0] / n_in, p_in[1] / n_in)
+        along = _dot(d_in, nrm)
+        if abs(along) < 1e-12:
+            raise FirstOrderError(f"a ray grazes {self.glass.name!r} at {point}: no first-order estimate there")
+        dt = _dot(dx, nrm) / along
+        dp = _dot((dt * d_in[0] - dx[0], dt * d_in[1] - dx[1]), d1) / speed2
+        dphi = self.w + _cross(d1, d2) / speed2 * dp
+        dopl = _dot((p_in[0] - p_out[0], p_in[1] - p_out[1]), dx)
+        return HitChange(point, dx, dopl, dphi, dphi * turn_factor(p_in, p_out, nrm, event))
+
+
 def turn_factor(p_in: XY, p_out: XY, normal: XY, event: str) -> float:
     """How much the outgoing direction turns per unit turn of the normal, the incoming held.
 
@@ -395,6 +444,6 @@ def opl_at_old_end(new: Arrival, old: Arrival) -> float:
     return new.opl + _dot(new.momentum, shift)
 
 
-__all__ = ["ArrivalChange", "FirstOrderError", "Handle", "HitChange", "KINDS", "PREVIEW_LIMIT", "drag_ratio",
+__all__ = ["ArrivalChange", "FirstOrderError", "Handle", "HitChange", "KINDS", "PREVIEW_LIMIT", "RigidField", "drag_ratio",
            "edited_descriptor", "edited_path", "handles", "opl_at_old_end", "outward_normal", "partner_delta",
            "partner_of", "predict", "predict_arrival", "predict_pair", "turn_factor"]

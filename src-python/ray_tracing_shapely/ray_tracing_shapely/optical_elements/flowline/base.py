@@ -95,6 +95,30 @@ class FlowLineMirrors(BaseSceneObj):
         """The element and its two mirrors: everything it puts into a scene."""
         return [self] + list(self.mirrors)
 
+    def move(self, diff_x: float, diff_y: float) -> bool:
+        """Move both mirrors, and record the step (`placement`)."""
+        from ..placement import Placement, record  # noqa: PLC0415
+        for mirror in self.mirrors:
+            mirror.move(diff_x, diff_y)
+        record(self, Placement.moved(diff_x, diff_y))
+        return True
+
+    def rotate(self, angle: float, center: Any = None) -> bool:
+        """Turn both mirrors by ``angle`` (radians, counter-clockwise) about ``center`` (default: the
+        receiver's centre, where it is now), and record the step."""
+        import math  # noqa: PLC0415
+        from ..placement import Placement, _Center, _xy, record, to_scene  # noqa: PLC0415
+        c = _xy(center) if center is not None else to_scene(self, tuple(self.position))
+        for mirror in self.mirrors:
+            if mirror.rotate(angle, _Center(*c)) is False:
+                raise ValueError(f"{mirror.name!r} ({type(mirror).__name__}) cannot be turned")
+        record(self, Placement.turned(math.degrees(angle), c))
+        return True
+
+    def get_default_center(self):
+        from ..placement import _Center, to_scene  # noqa: PLC0415
+        return _Center(*to_scene(self, tuple(self.position)))
+
     def serialize(self) -> Dict[str, Any]:
         args = dict(self._construction_args or {})
         args.pop("name", None)
@@ -103,6 +127,21 @@ class FlowLineMirrors(BaseSceneObj):
     def design_field(self) -> Optional[Dict[str, Any]]:
         """The Lambertian source whose flow lines the mirrors are on, as plain data, or None."""
         return None
+
+    def placed_design_field(self) -> Optional[Dict[str, Any]]:
+        """`design_field`, placed where the element now is: given in the frame it was built in, its
+        points and directions are moved and turned as the element was since (`placement`)."""
+        from ..placement import placement_of  # noqa: PLC0415
+        field = self.design_field()
+        p = placement_of(self)
+        if field is None or p.is_identity:
+            return field
+
+        def end(e: Any) -> Any:
+            if isinstance(e, dict) and "toward" in e:
+                return {**e, "toward": list(p.apply_vector(e["toward"]))}
+            return list(p.apply(e))
+        return {**field, "segments": [[end(e) for e in seg] for seg in field["segments"]]}
 
     def symmetry(self) -> Any:
         """The mirror symmetry the design makes (`optical_elements.symmetry`, `C-SYM-01`): the right
@@ -113,7 +152,7 @@ class FlowLineMirrors(BaseSceneObj):
             SymmetryError: The element has no name.
         """
         from ..symmetry import axis_line, mirrored_pair  # noqa: PLC0415
-        left, right = self.mirrors
+        left, right = self.mirrors     # the line in the frame it was built in: `symmetry.declared` places it
         return mirrored_pair(self, left, right, axis_line(tuple(self.position), (0.0, 1.0)))
 
 

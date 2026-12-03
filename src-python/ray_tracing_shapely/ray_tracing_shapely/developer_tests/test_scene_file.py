@@ -80,6 +80,7 @@ def _every_recipe(scene):
         "RXConcentrator": R("RXConcentrator")(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=2.0),
         "XRConcentrator": R("XRConcentrator")(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=2.0,
                                               p0=(0.0, -4.0), n0=(0.0, -1.0), n=1.5),
+        "XXConcentrator": R("XXConcentrator")(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=5.0, p0=(0.0, 3.0)),
         "SculptedGlass": R("SculptedGlass")(
             scene, {"recipe": "RRLens", "args": {"e1": [-1.0, 2.0], "e2": [1.0, 2.0], "r1": [-0.5, -2.0],
                                                  "r2": [0.5, -2.0], "seed_n_angle_deg": 303.3,
@@ -286,12 +287,16 @@ def test_register_recipe_refuses_a_clash():
     sf.register_recipe("TIRCollimator", sf._RECIPES["TIRCollimator"])     # the same again: accepted
 
 
-def test_a_designed_element_edited_after_it_was_built_is_refused():
+def test_a_designed_element_edited_after_it_was_built_is_refused_and_one_moved_keeps_its_move():
     scene = Scene()
     prism = EquilateralPrism(scene, side_length=10.0)
     prism.name = "prism"
     scene.add_object(prism)
-    prism.move(5.0, 0.0)
+    prism.move(5.0, 0.0)                           # a rigid move is recorded (placement) and saved
+    data = sf.scene_to_dict(scene)
+    assert data["objects"][0]["placement"] == {"angle_deg": 0.0, "scale": 1.0, "dx": 5.0, "dy": 0.0}
+    assert sf.scene_from_dict(data).objs[0].path == prism.path
+    prism.path[0]["x"] += 1.0                      # an edit is not: its recipe would build another prism
     with pytest.raises(SceneFileError, match="'prism'.*changed after it was built.*path"):
         sf.scene_to_dict(scene)
 

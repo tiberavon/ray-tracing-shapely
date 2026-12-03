@@ -233,7 +233,9 @@ def offers(obj: Any) -> List[Dict[str, Any]]:
     if callable(axis):
         try:
             a = axis()
-            out.append({"kind": "revolve", "axis": {"point": list(a["point"]), "direction": list(a["direction"])},
+            from .placement import to_scene, vector_to_scene  # noqa: PLC0415 -- built there, placed here
+            out.append({"kind": "revolve", "axis": {"point": list(to_scene(obj, a["point"])),
+                                                    "direction": list(vector_to_scene(obj, a["direction"]))},
                         "why": "about its optical axis"})
         except (TypeError, ValueError, KeyError):
             pass
