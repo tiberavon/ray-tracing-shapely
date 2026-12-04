@@ -102,6 +102,8 @@ CREATE TABLE rays (
     hit_normal_x    REAL,
     hit_normal_y    REAL,
     incident_angle  REAL,
+    caused_undefined_behavior INTEGER NOT NULL DEFAULT 0,
+    hit_vertex_kink_deg REAL,
     tree            TEXT NOT NULL DEFAULT 'forward'
 );
 """
@@ -248,6 +250,8 @@ _COLUMN_DESCRIPTIONS: Dict[str, List[Dict[str, str]]] = {
         {"name": "hit_normal_x", "type": "REAL", "description": "X of the unit surface normal at the hit, as used by the physics (NULL when not recorded)"},
         {"name": "hit_normal_y", "type": "REAL", "description": "Y of the unit surface normal at the hit (NULL when not recorded)"},
         {"name": "incident_angle", "type": "REAL", "description": "Angle of incidence in RADIANS, always in [0, pi/2] (NULL when not recorded). Use degrees(incident_angle) for degrees; compare to critical angle to find near-TIR paths"},
+        {"name": "caused_undefined_behavior", "type": "INTEGER", "description": "1 if the ray was absorbed at this segment's endpoint because its behaviour there is undefined (e.g. it met a glass outline at a corner); the simulator's undefined_behavior_events say where and why"},
+        {"name": "hit_vertex_kink_deg", "type": "REAL", "description": "When this segment's endpoint met a glass outline at a vertex and the ray was traced on: how many degrees the outline turns there (0 for a smooth joint); NULL otherwise"},
         {"name": "tree", "type": "TEXT", "description": "'forward' or 'backward' -- which pass produced this segment (ray-lineage Step C). 'forward' for every context populated the plain way; both values appear once set_bidirectional_context() has populated the backward rows too"},
     ],
     "glass_objects": [
@@ -522,11 +526,13 @@ def _populate_rays(
             hit_point_x, hit_point_y,
             hit_normal_x, hit_normal_y,
             getattr(ray, 'incident_angle', None),
+            int(getattr(ray, 'caused_undefined_behavior', False)),
+            getattr(ray, 'hit_vertex_kink_deg', None),
             tree,
         ))
 
     conn.executemany(
-        'INSERT INTO rays VALUES (' + ','.join(['?'] * 36) + ')',
+        'INSERT INTO rays VALUES (' + ','.join(['?'] * 38) + ')',
         rows,
     )
 

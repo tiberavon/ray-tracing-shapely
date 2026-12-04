@@ -443,12 +443,23 @@ def _object(scene: Any, name: str) -> Any:
     raise _Unresolved(f"no object named {name!r} in the scene")
 
 
+#: Each glass's spans while one report runs (`symmetry_report`): a constraint per Hermite point would
+#: otherwise rebuild every curve of the outline once per point, quadratic in a long spline's points.
+_SPAN_CACHE: Optional[Dict[Tuple[int, int], Dict[int, Any]]] = None
+
+
 def _spans(glass: Any) -> Dict[int, Any]:
     from ..core.glass_spans import glass_spans  # noqa: PLC0415
     path = getattr(glass, "path", None)
     if not path or len(path) < 3:
         raise _Unresolved(f"{getattr(glass, 'name', glass)!r} is not a glass with an outline")
-    return {s.index: s for s in glass_spans(path)}
+    key = (id(glass), id(path))
+    if _SPAN_CACHE is not None and key in _SPAN_CACHE:
+        return _SPAN_CACHE[key]
+    spans = {s.index: s for s in glass_spans(path)}
+    if _SPAN_CACHE is not None:
+        _SPAN_CACHE[key] = spans
+    return spans
 
 
 def _edge(glass: Any, edge: Union[str, int]) -> Tuple[int, Any]:
@@ -761,7 +772,12 @@ def symmetry_report(scene: Any, symmetry: SymmetrySet, tol: float = DISTANCE_TOL
         tol: The distance within which a constraint holds, scene units.
         angle_tol_deg: The angle within which it holds, degrees.
     """
-    rows = [residual(scene, symmetry, c, tol, angle_tol_deg) for c in symmetry.constraints]
+    global _SPAN_CACHE
+    outer, _SPAN_CACHE = _SPAN_CACHE, {} if _SPAN_CACHE is None else _SPAN_CACHE
+    try:                                       # nothing moves while the report runs: each outline's spans once
+        rows = [residual(scene, symmetry, c, tol, angle_tol_deg) for c in symmetry.constraints]
+    finally:
+        _SPAN_CACHE = outer
 
     def key(r: Residual) -> float:
         return max(r.distance / tol if tol > 0 else r.distance, r.angle_deg / angle_tol_deg if angle_tol_deg > 0 else r.angle_deg)

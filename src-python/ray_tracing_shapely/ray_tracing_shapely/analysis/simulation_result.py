@@ -152,6 +152,9 @@ class SimulationResult:
         processed_ray_count: Number of rays actually processed
         total_truncation: Sum of truncated ray brightness
         undefined_behavior_count: Count of undefined behavior incidents
+        undefined_behavior_events: Each ray an object absorbed as undefined (e.g. at a corner of a
+            glass outline): the object, the point, why, the brightness lost (KW-CORE-06)
+        vertex_hit_count: Rays that met a glass outline at a vertex and were traced on (KW-CORE-06)
         warnings: List of warning messages from the simulation
         error: Error message if simulation failed, None otherwise
     """
@@ -173,6 +176,8 @@ class SimulationResult:
     processed_ray_count: int
     total_truncation: float = 0.0
     undefined_behavior_count: int = 0
+    undefined_behavior_events: List[Dict[str, Any]] = field(default_factory=list)
+    vertex_hit_count: int = 0
     warnings: List[str] = field(default_factory=list)
     error: Optional[str] = None
 
@@ -195,7 +200,9 @@ class SimulationResult:
         total_truncation: float = 0.0,
         undefined_behavior_count: int = 0,
         name: Optional[str] = None,
-        lineage: Optional['RayLineage'] = None
+        lineage: Optional['RayLineage'] = None,
+        undefined_behavior_events: Optional[List[Dict[str, Any]]] = None,
+        vertex_hit_count: int = 0,
     ) -> 'SimulationResult':
         """
         Create a SimulationResult from simulation outputs.
@@ -211,6 +218,8 @@ class SimulationResult:
             undefined_behavior_count: Count of undefined behaviors (default: 0)
             name: Optional name for this simulation run
             lineage: Optional RayLineage tracker with parent-child relationships
+            undefined_behavior_events: The simulator's record of each undefined absorption
+            vertex_hit_count: Rays traced on through an outline vertex
 
         Returns:
             A new SimulationResult instance
@@ -230,6 +239,8 @@ class SimulationResult:
             processed_ray_count=processed_ray_count,
             total_truncation=total_truncation,
             undefined_behavior_count=undefined_behavior_count,
+            undefined_behavior_events=list(undefined_behavior_events or []),
+            vertex_hit_count=vertex_hit_count,
             warnings=warnings,
             error=scene.error,
             lineage=lineage,
@@ -693,6 +704,10 @@ def _describe_result_xml(
     lines.append(f'    <hit_ray_limit>{str(result.hit_ray_limit).lower()}</hit_ray_limit>')
     lines.append(f'    <total_truncation>{result.total_truncation:.6f}</total_truncation>')
     lines.append(f'    <undefined_behavior_count>{result.undefined_behavior_count}</undefined_behavior_count>')
+    for ev in result.undefined_behavior_events[:5]:
+        lines.append(f'    <undefined_behavior object="{_escape_xml(ev["object"])}" x="{ev["point"][0]:.6g}" '
+                     f'y="{ev["point"][1]:.6g}">{_escape_xml(ev["reason"])}</undefined_behavior>')
+    lines.append(f'    <vertex_hit_count>{result.vertex_hit_count}</vertex_hit_count>')
     lines.append('  </results>')
 
     # Status section
@@ -853,6 +868,9 @@ def _describe_result_text(
         lines.append("  *** HIT RAY LIMIT ***")
     lines.append(f"  Total truncation: {result.total_truncation:.6f}")
     lines.append(f"  Undefined behaviors: {result.undefined_behavior_count}")
+    for ev in result.undefined_behavior_events[:5]:
+        lines.append(f"    absorbed by {ev['object']} at ({ev['point'][0]:.6g}, {ev['point'][1]:.6g}): {ev['reason']}")
+    lines.append(f"  Rays traced on through an outline vertex: {result.vertex_hit_count}")
 
     # Status
     lines.append("\nStatus:")

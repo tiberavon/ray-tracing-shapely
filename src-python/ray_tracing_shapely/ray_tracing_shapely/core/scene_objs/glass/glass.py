@@ -21,11 +21,13 @@ from typing import Dict, Any, Optional, List, Union, TYPE_CHECKING
 # Handle both relative imports (when used as a module) and absolute imports (when run as script)
 if __name__ == "__main__":
     from ray_tracing_shapely.core.scene_objs.base_glass import BaseGlass
-    from ray_tracing_shapely.core.constants import MIN_RAY_SEGMENT_LENGTH, EDGE_DETECTION_THRESHOLD_SQUARED
+    from ray_tracing_shapely.core.constants import (MIN_RAY_SEGMENT_LENGTH, EDGE_DETECTION_THRESHOLD_SQUARED,
+                                                    VERTEX_KINK_MAX_DEG, VERTEX_PROBE_OFFSET)
     from ray_tracing_shapely.core import geometry
 else:
     from ..base_glass import BaseGlass
-    from ...constants import MIN_RAY_SEGMENT_LENGTH, EDGE_DETECTION_THRESHOLD_SQUARED
+    from ...constants import (MIN_RAY_SEGMENT_LENGTH, EDGE_DETECTION_THRESHOLD_SQUARED, VERTEX_KINK_MAX_DEG,
+                              VERTEX_PROBE_OFFSET)
     from ... import geometry
 
 if TYPE_CHECKING:
@@ -561,6 +563,12 @@ class Glass(BaseGlass):
         Returns:
             True if point is on the arc.
         """
+        # PYTHON-SPECIFIC (KW-CORE-06): the arc's own ends are on it. Upstream's test below
+        # excludes them, so a ray through the joint of two arcs met neither and crossed the
+        # glass untouched; it now meets the joint, a vertex hit (`_resolve_vertex_hit`).
+        ends_sq = EDGE_DETECTION_THRESHOLD_SQUARED * self.scene.length_scale ** 2
+        if geometry.distance_squared(point, p1) < ends_sq or geometry.distance_squared(point, p2) < ends_sq:
+            return True
         # Check if the intersection point is actually part of the arc segment
         # This uses the logic from the JavaScript: the point should not be on the line p1-p2
         line_p1_p2 = geometry.line(p1, p2)
@@ -633,10 +641,16 @@ class Glass(BaseGlass):
             # Undefined behavior (e.g., incident on edge point)
             if verbose >= 1:
                 print(f"  Undefined behavior (incident_type={incident_type}), absorbing")
+            # PYTHON-SPECIFIC (KW-CORE-06): say why, so the simulator can report it
             return {
                 'isAbsorbed': True,
-                'isUndefinedBehavior': True
+                'isUndefinedBehavior': True,
+                'undefinedReason': incident_data.get('vertex_reason', 'incident on an edge point'),
             }
+
+        # PYTHON-SPECIFIC (KW-CORE-06): a vertex hit resolved by its probes is traced, and marked
+        if incident_data.get('vertex_kink_deg') is not None:
+            ray.hit_vertex_kink_deg = incident_data['vertex_kink_deg']
 
         # PYTHON-SPECIFIC: a mirror-coated edge reflects, from either side, at its exact
         # normal, with no Fresnel split and no refraction: the glass handles its own
@@ -758,9 +772,20 @@ class Glass(BaseGlass):
 
             ray_intersect_count += segment_data['ray2_intersect_count']
 
+        # PYTHON-SPECIFIC (KW-CORE-06): a vertex hit is probed on either side; a smooth joint or a
+        # shallow kink is traced with the bisector normal, a true corner stays undefined (below).
+        vertex = None
+        if near_edge and nearest_point is not None and not getattr(self, '_probing_vertex', False):
+            vertex = self._resolve_vertex_hit(ray, nearest_point)
+            if vertex.get('normal') is not None:
+                near_edge = False
+                normal_x, normal_y = vertex['normal']
+
         # Determine incident type
         if near_edge:
             incident_type = float('nan')  # Incident on an edge point
+        elif vertex is not None:
+            incident_type = vertex['incident_type']
         elif surface_multiplicity % 2 == 0:
             incident_type = 0  # Overlapping surfaces
         elif ray_intersect_count % 2 == 1:
@@ -775,12 +800,82 @@ class Glass(BaseGlass):
         if verbose >= 2 and nearest_point is None:
             print(f"DEBUG get_incident_data: nearest_point is None! ray.p1=({ray.p1.x if hasattr(ray.p1, 'x') else ray.p1['x']:.2f}, {ray.p1.y if hasattr(ray.p1, 'y') else ray.p1['y']:.2f}), min_distance_sq={min_distance_sq}")
 
-        return {
+        out = {
             's_point': nearest_point,
             'normal': {'x': normal_x, 'y': normal_y},
             'incident_type': incident_type,
             'edge_index': nearest_edge,
         }
+        if vertex is not None:
+            out['vertex_kink_deg'] = vertex.get('kink_deg')
+            out['vertex_reason'] = vertex.get('reason')
+            if vertex.get('normal') is not None:
+                out['edge_index'] = vertex['edge_index']
+        return out
+
+    def _resolve_vertex_hit(self, ray: 'Ray', vertex: 'Point') -> Dict[str, Any]:
+        """PYTHON-SPECIFIC (KW-CORE-06): how a ray meeting the outline at a vertex is traced.
+
+        Upstream absorbs every hit within ``EDGE_DETECTION_THRESHOLD`` of a vertex, where the
+        normal is taken to be undefined. It is defined wherever the two edges join smoothly, and
+        nearly so where a polyline approximates a curve. Two probe rays, the ray shifted by
+        ``VERTEX_PROBE_OFFSET`` (times ``length_scale``) to either side, meet the two edges just
+        off the vertex. If both meet the glass the same way (both entering or both leaving) and
+        their normals differ by at most ``VERTEX_KINK_MAX_DEG``, the ray is traced at the vertex
+        with the bisector of the two normals (the limit of an infinitesimal rounding, taken at its
+        middle). Otherwise the vertex is a true corner and stays undefined.
+
+        Returns:
+            ``{'normal', 'incident_type', 'kink_deg', 'edge_index', 'reason'}``; ``normal`` is None
+            when the hit stays undefined, ``reason`` then saying why.
+        """
+        p1 = ray.p1 if isinstance(ray.p1, dict) else {'x': ray.p1.x, 'y': ray.p1.y}
+        p2 = ray.p2 if isinstance(ray.p2, dict) else {'x': ray.p2.x, 'y': ray.p2.y}
+        dx, dy = p2['x'] - p1['x'], p2['y'] - p1['y']
+        length = math.hypot(dx, dy)
+        if length == 0:
+            return {'normal': None, 'kink_deg': None, 'reason': 'incident on an edge point (a ray of no length)'}
+        ux, uy = dx / length, dy / length
+        offset = VERTEX_PROBE_OFFSET * self.scene.length_scale
+        probes = []
+        self._probing_vertex = True
+        try:
+            for side in (1.0, -1.0):
+                sx, sy = -uy * offset * side, ux * offset * side
+                probe = type('ProbeRay', (), {})()
+                probe.p1 = {'x': p1['x'] + sx, 'y': p1['y'] + sy}
+                probe.p2 = {'x': p2['x'] + sx, 'y': p2['y'] + sy}
+                probes.append(self.get_incident_data(probe))
+        finally:
+            self._probing_vertex = False
+        far = 1e3 * offset
+        for d in probes:
+            pt = d['s_point']
+            if (pt is None or d['incident_type'] not in (1, -1)
+                    or math.hypot(pt.x - vertex.x, pt.y - vertex.y) > far):
+                return {'normal': None, 'kink_deg': None,
+                        'reason': 'incident on an outline vertex (a corner: the light on its two sides meets '
+                                  'the glass differently)'}
+        if probes[0]['incident_type'] != probes[1]['incident_type']:
+            return {'normal': None, 'kink_deg': None,
+                    'reason': 'incident on an outline vertex (a corner: one side enters, the other leaves)'}
+        normals = []
+        for d in probes:
+            nx, ny = d['normal']['x'], d['normal']['y']
+            nlen = math.hypot(nx, ny)
+            if nlen == 0:
+                return {'normal': None, 'kink_deg': None, 'reason': 'incident on an outline vertex (no normal)'}
+            normals.append((nx / nlen, ny / nlen))
+        (ax, ay), (bx, by) = normals
+        kink = math.degrees(math.acos(max(-1.0, min(1.0, ax * bx + ay * by))))
+        if kink > VERTEX_KINK_MAX_DEG:
+            return {'normal': None, 'kink_deg': kink,
+                    'reason': f'incident on an outline corner (the edges turn by {kink:.3g} degrees there, more '
+                              f'than {VERTEX_KINK_MAX_DEG:g})'}
+        mx, my = ax + bx, ay + by
+        mlen = math.hypot(mx, my)
+        return {'normal': (mx / mlen, my / mlen), 'incident_type': probes[0]['incident_type'], 'kink_deg': kink,
+                'edge_index': probes[0]['edge_index'], 'reason': None}
 
     def _get_segment_incident_data(self, ray, ray2, i):
         """

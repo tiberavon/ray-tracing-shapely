@@ -88,6 +88,24 @@ def _every_recipe(scene):
             [{"edge": "N", "index": 26, "kind": "position", "delta": 0.002}]),
         "TIRCollimator": R("TIRCollimator")(scene),
         "FresnelLens": R("FresnelLens")(scene, focal_distance=20.0, semi_diameter=10.0, zones=4, thickness=2.0),
+        "KohlerLens": R("KohlerLens")(scene, (139.6, 2.0), (140.4, 2.0), (139.5, -2.5), (140.5, -2.5),
+                                      (140.0, 0.6), (140.0, -0.6), blend_width=0.004, max_channels=2),
+        # a designed element as an argument: the RR lens it is built on, written as its own recipe
+        "KohlerChannelledLens": R("KohlerChannelledLens")(
+            scene, R("RRLens")(Scene(), (-1.0, 2.0), (1.0, 2.0), (-0.5, -2.0), (0.5, -2.0),
+                               seed_n_angle_deg=303.3, seed_x_angle_deg=42.7),
+            (-1.0, 2.0), (1.0, 2.0), (-0.5, -2.0), (0.5, -2.0), blend_width=0.004),
+        "KohlerIrradianceLens": R("KohlerIrradianceLens")(scene, (159.75, 0.0), (160.25, 0.0), (157.0, 6.0),
+                                                          (163.0, 6.0), (159.0, 0.5), 0.004, max_channels=2),
+        "KohlerXX": R("KohlerXX")(scene, (169.5, 0.0), (170.5, 0.0), 5.0, (170.0, 3.0), max_channels=1),
+        "ShellMixer": R("ShellMixer")(scene, (179.5, 0.0), (180.5, 0.0), (180.0, 2.0), (180.0, 2.6), 0.01,
+                                      max_channels=3),
+        "KohlerPlate": R("KohlerPlate")(scene, (189.6, 2.0), (190.4, 2.0), (189.5, -2.5), (190.5, -2.5),
+                                        (190.0, 0.6), (190.0, -0.6), (0.1, -0.1), 0.02, "exit", max_channels=2),
+        "AplanaticOptic": R("AplanaticOptic")(scene, "RX", (200.0, 0.0), (200.0, 2.5), (200.0, -5.0), 1.0, 6.0,
+                                              step_deg=0.5, sample_deg=2.0, alpha_max_deg=60.0),
+        "KohlerRX": R("KohlerRX")(scene, (210.0, 0.0), (210.0, 2.5), (210.0, -5.0), 1.0, 6.0, step_deg=0.5,
+                                  sample_deg=1.0, alpha_max_deg=60.0, max_channels=2),
         "CPC": R("CPC")(scene, receiver_width=1.0, half_angle_deg=15.0, position=(100.0, 0.0)),
         "Trumpet": R("Trumpet")(scene, source_width=2.0, receiver_width=0.6, height=3.0, position=(110.0, 0.0)),
         "CEC": R("CEC")(scene, receiver_width=1.0, source_width=6.0, source_distance=8.0, position=(120.0, 0.0)),
@@ -338,7 +356,7 @@ def test_a_file_that_cannot_be_read_is_refused():
         sf.scene_from_dict({**data, "schema": "other"})
     with pytest.raises(SceneFileError, match="version '2.0'"):
         sf.scene_from_dict({**data, "version": "2.0"})
-    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: CEC, CPC, CircularArcMirror"):
+    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: AplanaticOptic, CEC, CPC, CircularArcMirror"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "recipe": "Lens", "args": {}}]})
     with pytest.raises(SceneFileError, match="no primitive type 'Lamp'"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "object": {"type": "Lamp"}}]})

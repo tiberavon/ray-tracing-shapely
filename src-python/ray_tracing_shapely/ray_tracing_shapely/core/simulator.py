@@ -16,6 +16,7 @@ limitations under the License.
 """
 
 import math
+import warnings
 from typing import List, Optional, Dict, Any, Tuple, TYPE_CHECKING
 
 # Handle both relative imports (when used as a module) and absolute imports (when run as script)
@@ -111,6 +112,8 @@ class Simulator:
         self.ray_segments: List[Ray] = []
         self.total_undefined_behavior: int = 0
         self.undefined_behavior_objs: List[Tuple['BaseSceneObj', 'BaseSceneObj']] = []
+        self.undefined_behavior_events: List[Dict[str, Any]] = []
+        self.total_vertex_hits: int = 0
         self.lineage: RayLineage = RayLineage()
 
     def run(self) -> List[Ray]:
@@ -133,6 +136,8 @@ class Simulator:
         self.lineage = RayLineage()
         self.total_undefined_behavior = 0
         self.undefined_behavior_objs = []
+        self.undefined_behavior_events = []
+        self.total_vertex_hits = 0
         self.scene.error = None
         self.scene.warning = None
 
@@ -166,7 +171,43 @@ class Simulator:
         if self.processed_ray_count >= self.max_rays:
             self.scene.warning = f"Simulation stopped: maximum ray count ({self.max_rays}) reached"
 
+        # PYTHON-SPECIFIC (KW-CORE-06): rays an object absorbed as undefined are said, not dropped
+        if self.undefined_behavior_events:
+            warnings.warn(self._absorbed_summary(), RuntimeWarning, stacklevel=2)
+
         return self.ray_segments
+
+    def _absorbed_summary(self) -> str:
+        """PYTHON-SPECIFIC (KW-CORE-06): the rays objects absorbed as undefined, in one sentence."""
+        ev = self.undefined_behavior_events
+        by: Dict[str, int] = {}
+        for e in ev:
+            by[e['object']] = by.get(e['object'], 0) + 1
+        first = ev[0]
+        where = ', '.join(f"{k} ({v})" for k, v in by.items())
+        return (f"{len(ev)} ray(s) absorbed where the geometry is undefined: {where}; the first at "
+                f"({first['point'][0]:.6g}, {first['point'][1]:.6g}): {first['reason']}. "
+                f"See Simulator.undefined_behavior_events.")
+
+    def _declare_object_undefined(self, obj: 'BaseSceneObj', incident_point: Any, result: Dict[str, Any],
+                                  segment_index: int) -> None:
+        """PYTHON-SPECIFIC (KW-CORE-06): an object returned ``isUndefinedBehavior`` (the ray absorbed
+        because its behaviour there is undefined, e.g. at a corner of a glass outline). Upstream counts
+        it (``declareUndefinedBehavior``); here it is counted, recorded with where and why, the incident
+        segment flagged, and the scene's warning set at the first one."""
+        self.declare_undefined_behavior(obj, None)
+        px = incident_point['x'] if isinstance(incident_point, dict) else incident_point.x
+        py = incident_point['y'] if isinstance(incident_point, dict) else incident_point.y
+        name = getattr(obj, 'name', None) or type(obj).__name__
+        segment = self.ray_segments[segment_index]
+        self.undefined_behavior_events.append({
+            'object': str(name), 'object_type': type(obj).__name__, 'point': (float(px), float(py)),
+            'reason': result.get('undefinedReason', 'undefined behaviour'),
+            'brightness': float(getattr(segment, 'total_brightness', 0.0) or 0.0),
+            'ray_uuid': getattr(segment, 'uuid', None)})
+        segment.caused_undefined_behavior = True
+        if len(self.undefined_behavior_events) == 1 or not self.scene.warning:
+            self.scene.warning = self._absorbed_summary()
 
     # =========================================================================
     # PYTHON-SPECIFIC FEATURE: SimulationResult wrapper
@@ -217,6 +258,8 @@ class Simulator:
             undefined_behavior_count=self.total_undefined_behavior,
             name=name,
             lineage=self.lineage,
+            undefined_behavior_events=self.undefined_behavior_events,
+            vertex_hit_count=self.total_vertex_hits,
         )
 
     # =========================================================================
@@ -640,6 +683,16 @@ class Simulator:
                             if hasattr(output_ray_geom, _hit_attr):
                                 setattr(incident_segment, _hit_attr,
                                         getattr(output_ray_geom, _hit_attr))
+
+                    # PYTHON-SPECIFIC (KW-CORE-06): an absorption the object calls undefined is
+                    # counted and recorded, as upstream's declareUndefinedBehavior; a vertex hit the
+                    # glass resolved is marked on the segment and counted apart.
+                    if isinstance(result, dict) and result.get('isUndefinedBehavior'):
+                        self._declare_object_undefined(obj, incident_point, result, segment_index)
+                    _kink = getattr(output_ray_geom, 'hit_vertex_kink_deg', None)
+                    if _kink is not None:
+                        self.ray_segments[segment_index].hit_vertex_kink_deg = _kink
+                        self.total_vertex_hits += 1
 
                     # Handle different return types and convert back to Ray objects
                     if result is not None:

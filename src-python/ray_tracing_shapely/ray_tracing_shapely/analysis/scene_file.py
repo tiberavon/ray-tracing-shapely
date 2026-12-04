@@ -101,7 +101,9 @@ VERSION = "1.3"
 # entry may hold ``placement`` (`placement.Placement`: where it was moved,
 # turned or scaled to since it was built, replayed when the file opens) and
 # ``attachment`` (`symmetry.Attachment`: the axis it is attached to and its
-# offsets).
+# offsets). Within 1.3, a recipe's argument may be a designed element (the
+# optic a `KohlerChannelledLens` is built on), written as its own recipe
+# (``$recipe``); only recipes registered since take one.
 
 #: The scene settings the file keeps: `Scene` attribute names.
 SETTINGS: Tuple[str, ...] = (
@@ -135,6 +137,7 @@ _PRIMITIVES: Dict[str, str] = {
 #: The designed elements: a recipe name (the class's ``type``) and its
 #: constructor, ``Class(scene, **args)``.
 _RECIPES: Dict[str, str] = {
+    "AplanaticOptic": "ray_tracing_shapely.optical_elements.prisms.aplanatic:AplanaticOptic",
     "CircularArcMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:CircularArcMirror",
     "CEC": "ray_tracing_shapely.optical_elements.flowline.cec:CEC",
     "CPC": "ray_tracing_shapely.optical_elements.flowline.cpc:CPC",
@@ -143,6 +146,13 @@ _RECIPES: Dict[str, str] = {
     "EquilateralPrism": "ray_tracing_shapely.optical_elements.prisms.equilateral:EquilateralPrism",
     "FlowLinePair": "ray_tracing_shapely.analysis.flowline_pair:FlowLinePair",
     "FresnelLens": "ray_tracing_shapely.optical_elements.lenses.fresnel:FresnelLens",
+    "KohlerChannelledLens": "ray_tracing_shapely.optical_elements.prisms.kohler:KohlerChannelledLens",
+    "KohlerIrradianceLens": "ray_tracing_shapely.optical_elements.prisms.kohler_irradiance:KohlerIrradianceLens",
+    "KohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:KohlerLens",
+    "KohlerXX": "ray_tracing_shapely.optical_elements.prisms.kohler_mirrors:KohlerXX",
+    "KohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:KohlerPlate",
+    "KohlerRX": "ray_tracing_shapely.optical_elements.prisms.kohler_rx:KohlerRX",
+    "ShellMixer": "ray_tracing_shapely.optical_elements.prisms.kohler_shell:ShellMixer",
     "RRLens": "ray_tracing_shapely.optical_elements.prisms.rr_lens:RRLens",
     "RXConcentrator": "ray_tracing_shapely.optical_elements.prisms.rx_concentrator:RXConcentrator",
     "RXIOptic": "ray_tracing_shapely.optical_elements.prisms.rxi:RXIOptic",
@@ -263,7 +273,9 @@ def recipe_parameters(name: str) -> List[Dict[str, Any]]:
 
 def _encode(value: Any, where: str) -> Any:
     """A constructor argument as JSON: numbers, strings, lists, dicts; a point as
-    ``{"$point": [x, y]}``; a role or mechanism as ``{"$enum": "Role", "value": ...}``."""
+    ``{"$point": [x, y]}``; a role or mechanism as ``{"$enum": "Role", "value": ...}``; a designed
+    element (the optic another is built on) as its own recipe, ``{"$recipe": name, "args": {...}}``,
+    rebuilt in a scene of its own when the file opens."""
     from ..core.geometry import Point  # noqa: PLC0415
 
     if value is None or isinstance(value, (bool, str)):
@@ -283,6 +295,17 @@ def _encode(value: Any, where: str) -> Any:
         return [_encode(v, f"{where}[{i}]") for i, v in enumerate(value)]
     if isinstance(value, dict) and all(isinstance(k, str) for k in value):
         return {k: _encode(v, f"{where}.{k}") for k, v in value.items()}
+    recipe = _recipe_name(value)
+    if recipe is not None and getattr(value, "_construction_args", None) is not None:
+        # a designed element given to another's constructor (a lens to put channels on): its own recipe,
+        # checked as a top-level element is (`_check_same`): its recipe must build it as it is
+        from ..optical_elements.placement import placement_of  # noqa: PLC0415
+        encoded = {"$recipe": recipe, "args": _encode(value._construction_args, f"{where}.{recipe}")}
+        if not placement_of(value).is_identity or \
+                _canonical(_decode(encoded).serialize()) != _canonical(value.serialize()):
+            raise SceneFileError(f"{where}: the {recipe} given as an argument was moved or edited after it was "
+                                 f"built; its recipe builds it as it was")
+        return encoded
     raise SceneFileError(f"{where}: a {type(value).__name__} is not plain data, and cannot be written")
 
 
@@ -292,6 +315,10 @@ def _decode(value: Any, *, as_tuple: bool = False) -> Any:
     from ..core.geometry import Point  # noqa: PLC0415
 
     if isinstance(value, dict):
+        if set(value) == {"$recipe", "args"}:
+            from ..core.scene import Scene  # noqa: PLC0415
+            cls = recipe_class(value["$recipe"])
+            return cls(Scene(), **_decode_args(cls, value["args"]))
         if set(value) == {"$point"}:
             x, y = value["$point"]
             return Point(x, y)

@@ -204,7 +204,8 @@ def fate_shares(result: Mapping[str, Any], beam_deg: float = 3.0) -> Dict[str, f
 SEGMENT_FIELDS = ("brightness_s", "brightness_p", "wavelength", "gap", "is_new", "is_tir_result", "caused_tir",
                   "tir_count", "is_grazing_result__angle", "caused_grazing__angle", "is_grazing_result__polar",
                   "caused_grazing__polar", "is_grazing_result__transm", "caused_grazing__transm",
-                  "interaction_type", "incident_angle", "medium_index")
+                  "interaction_type", "incident_angle", "medium_index", "caused_undefined_behavior",
+                  "hit_vertex_kink_deg")
 _POINTS = ("p1", "p2", "hit_point", "hit_normal")
 _HIT_FIELDS = ("bin_index", "position", "incident_point", "brightness_s", "brightness_p", "brightness_total",
                "sign", "wavelength", "incident_angle")
@@ -300,7 +301,10 @@ def simulate_rays_2d_segments_job(inputs: Dict[str, Any], ctx: Any) -> Dict[str,
     ctx.progress(n, n, "simulated")
     return {"rays": n, "segments": cols, "count": len(segs), "detector_hits": hits,
             "processed": result.processed_ray_count, "truncation": result.total_truncation,
-            "undefined": result.undefined_behavior_count, "sim_s": sim_s}
+            "undefined": result.undefined_behavior_count, "sim_s": sim_s,
+            "undefined_events": [dict(e, point=list(e["point"]), ray=index.get(e.get("ray_uuid"), -1))
+                                 for e in result.undefined_behavior_events],
+            "vertex_hits": result.vertex_hit_count}
 
 
 def merge_segment_results(results: Sequence[Mapping[str, Any]], scene: Any, *, source: Any,
@@ -340,9 +344,13 @@ def merge_segment_results(results: Sequence[Mapping[str, Any]], scene: Any, *, s
     segments: List[Any] = []
     lineage = RayLineage()
     hits: Dict[str, List[Dict[str, Any]]] = {}
+    events: List[Dict[str, Any]] = []
     for res in results:
         cols, n = res["segments"], res["count"]
         ids = [str(uuid_module.uuid4()) for _ in range(n)]
+        events += [dict({k: v for k, v in e.items() if k != "ray"}, point=tuple(e["point"]),
+                        ray_uuid=ids[e["ray"]] if e.get("ray", -1) >= 0 else None)
+                   for e in res.get("undefined_events", [])]
         for i in range(n):
             ray = Ray(pt(cols["p1"][i]), pt(cols["p2"][i]))
             for f in SEGMENT_FIELDS:
@@ -363,7 +371,10 @@ def merge_segment_results(results: Sequence[Mapping[str, Any]], scene: Any, *, s
         scene_snapshot=SceneSnapshot.from_scene(scene), segments=segments, max_rays=int(max_rays),
         processed_ray_count=sum(r["processed"] for r in results),
         total_truncation=sum(r["truncation"] for r in results),
-        undefined_behavior_count=sum(r["undefined"] for r in results), lineage=lineage, detector_hits=hits)
+        undefined_behavior_count=sum(r["undefined"] for r in results), lineage=lineage, detector_hits=hits,
+        undefined_behavior_events=events, vertex_hit_count=sum(r.get("vertex_hits", 0) for r in results),
+        warnings=[f"{len(events)} ray(s) absorbed where the geometry is undefined (see undefined_behavior_events)"]
+        if events else [])
 
 
 __all__ = ["DEFAULT_BIN_DEG", "SEGMENT_FIELDS", "chunk_rays", "fate_shares", "merge_ray_results",

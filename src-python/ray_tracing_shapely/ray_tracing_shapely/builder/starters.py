@@ -47,8 +47,12 @@ from ..analysis import scene_file as sf
 #: How much of the view's smaller side a suggested element spans.
 VIEW_SHARE = 0.45
 
-#: Recipes the palette does not offer: made by another tool, not from a form.
-NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair")
+#: Recipes the palette does not offer: made by another tool, not from a form. The Köhler lenses and the
+#: aplanatic optics are built in code for now (the channelled one is built on another element, which a
+#: form cannot give).
+NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
+                  "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
+                  "KohlerRX")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}

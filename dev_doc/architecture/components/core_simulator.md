@@ -88,6 +88,7 @@ checks it.
 | `C-CORE-01` | **Owns** it. Objects own their physics; the engine only processes the queue. Every scene object is the other party. |
 | `C-CORE-02` | **Relies** on it. A detector never ends a ray — light passes through and is counted — and the engine must not treat a detector crossing as a termination. |
 | `C-CORE-03` | **Owns** it. The floor under which a new ray is not queued never cuts finer than the scene's threshold asks, and can be set per run. |
+| `C-CORE-04` | **Owns** it, with `core_scene_objects`' `Glass`. A ray an object absorbs as undefined is counted, recorded (`undefined_behavior_events`), flagged on its segment and warned; a ray meeting a glass outline at a smooth or shallow vertex (normals within 30°) is traced on with the bisector normal (`KW-CORE-06`). |
 | `C-LINEAGE-01` | **Owns** it. The lineage is a proper family tree: one parent per segment, no loops, and a parent is always registered before any child of it can exist. A segment is registered before the object it meets is asked for its children, so this holds without a separate check, whatever the queue's order. |
 
 ## How it is shipped

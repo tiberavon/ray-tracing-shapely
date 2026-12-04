@@ -44,6 +44,12 @@ attached to a scene axis (`symmetry.attach`) swept through offsets
 (decenter, tilt, along): per value, the power crossing a receiver segment
 and the centroid of where it crosses. A design with margin draws a parabola
 in power and a line in centroid; one without, a V in power.
+
+**The pattern sweep** (`pattern_sweep`). Power and centroid do not say
+whether the pattern keeps its shape: a Köhler optic's purpose (Chaves §12.1).
+Per scene ``make_scene(value)`` (the source moved, or one die of several), the
+irradiance on the receiver normalised to its own mean, and the shape
+difference max |E/Ē − E₀/Ē₀| against a reference row, with the seeds' noise.
 ===============================================================================
 """
 
@@ -228,6 +234,113 @@ def tolerance_sweep(scene: Any, element: str, values: Sequence[float], receiver:
     return rows
 
 
+@dataclass(frozen=True)
+class PatternRow:
+    """One scene of a pattern sweep: the irradiance on the receiver normalised to its own mean, and
+    how much power crossed.
+
+    Attributes:
+        value: The swept value (an offset, a die's name...).
+        centres: Bin centres along the receiver from its first end.
+        profile: E / mean(E) per bin, the mean over the seeds (each seed normalised on its own).
+        noise: Its standard error over the seeds.
+        power: The power crossing the receiver (the mean over the seeds), and ``power_noise`` its
+            standard error.
+    """
+    value: Any
+    centres: Tuple[float, ...]
+    profile: Tuple[float, ...]
+    noise: Tuple[float, ...]
+    power: float
+    power_noise: float
+
+
+@dataclass(frozen=True)
+class PatternSweep:
+    """A pattern sweep's rows and the reference the shape is compared against.
+
+    The **shape difference** of a row is max over the bins of |E/Ē - E₀/Ē₀|, E₀ the reference row's
+    pattern: 0 when the pattern keeps its shape whatever its level. Its noise is the seeds': per bin
+    the two profiles' standard errors combined, ``rms_noise`` their root mean square. With one scene
+    per die of a multi-die source in place of one per offset, the same number is the colour
+    non-uniformity (Chaves §12.1).
+    """
+    rows: Tuple[PatternRow, ...]
+    reference: int
+
+    def shape_difference(self, i: int) -> Dict[str, float]:
+        """Row ``i`` against the reference: ``max`` and ``rms`` of |E/Ē - E₀/Ē₀| over the bins, and
+        ``rms_noise``, what the seeds alone give."""
+        a, b = self.rows[i], self.rows[self.reference]
+        d = np.asarray(a.profile) - np.asarray(b.profile)
+        sigma = np.hypot(np.asarray(a.noise), np.asarray(b.noise))
+        return {"max": float(np.max(np.abs(d))), "rms": float(np.sqrt(np.mean(d * d))),
+                "rms_noise": float(np.sqrt(np.mean(sigma * sigma)))}
+
+    def shape_metric(self) -> Dict[str, float]:
+        """The worst row's shape difference (``max``, ``rms``) over the sweep, and the largest
+        ``rms_noise``."""
+        rows = [self.shape_difference(i) for i in range(len(self.rows)) if i != self.reference]
+        if not rows:
+            return {"max": 0.0, "rms": 0.0, "rms_noise": 0.0}
+        return {"max": max(r["max"] for r in rows), "rms": max(r["rms"] for r in rows),
+                "rms_noise": max(r["rms_noise"] for r in rows)}
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"rows": [asdict(r) for r in self.rows], "reference": self.reference,
+                "shape": [self.shape_difference(i) for i in range(len(self.rows))],
+                "shape_metric": self.shape_metric()}
+
+
+def pattern_sweep(make_scene: Callable[[Any], Any], values: Sequence[Any], receiver: Sequence[Sequence[float]],
+                  bins: int = 20, seeds: Sequence[int] = (1, 2, 3), reference: int = 0,
+                  max_rays: int = 2_000_000) -> PatternSweep:
+    """The irradiance pattern on ``receiver`` for each scene ``make_scene(value)``, each normalised to its
+    own mean: whether the pattern keeps its **shape** when the source moves (or is another die), not
+    only its power and centroid (`tolerance_sweep`). Counted across the receiver's left normal
+    (`measured_field.crossing_profile`), one trace per seed.
+
+    Args:
+        make_scene: Builds the scene for one value: the optic and its source moved by it, say.
+        values: The values; any, a die's name as well as an offset.
+        receiver: The segment [[x, y], [x, y]]; light crossing its left normal counts.
+        bins: Bins along the receiver.
+        seeds: One trace per seed, at least two (the noise).
+        reference: The index of the row the others are compared against (the centred source).
+
+    Raises:
+        ValueError: No values, fewer than two seeds, a reference outside the rows, or a scene whose
+            light does not reach the receiver.
+    """
+    from .measured_field import crossing_profile  # noqa: PLC0415
+    a, b, _, length = _receiver(receiver)
+    values = list(values)
+    if not values:
+        raise ValueError("at least one value to sweep")
+    seeds = tuple(int(x) for x in seeds)
+    if len(seeds) < 2:
+        raise ValueError("at least two seeds, for the noise")
+    if not 0 <= reference < len(values):
+        raise ValueError(f"reference {reference} is not one of the {len(values)} rows")
+    rows = []
+    for v in values:
+        scene = make_scene(v)
+        profiles, powers, centres = [], [], None
+        for sd in seeds:
+            centres, e = crossing_profile(scene, a, b, bins, seed=sd, max_rays=max_rays)
+            mean = float(np.mean(e))
+            if not mean > 0:
+                raise ValueError(f"value {v!r}, seed {sd}: no light crossed the receiver")
+            profiles.append(e / mean)
+            powers.append(mean * length)
+        p = np.array(profiles)
+        k = len(seeds)
+        rows.append(PatternRow(v, tuple(map(float, centres)), tuple(map(float, p.mean(axis=0))),
+                               tuple(map(float, p.std(axis=0, ddof=1) / math.sqrt(k))), float(np.mean(powers)),
+                               float(np.std(powers, ddof=1) / math.sqrt(k))))
+    return PatternSweep(tuple(rows), reference)
+
+
 def draw_sweep_chart(rows: Sequence[SweepRow], *, offset: str = "decenter", width: int = 480,
                      height: int = 300) -> str:
     """The sweep as an SVG chart: the power (left scale) and the centroid's shift from the first row's
@@ -268,5 +381,5 @@ def draw_sweep_chart(rows: Sequence[SweepRow], *, offset: str = "decenter", widt
     return "\n".join(out)
 
 
-__all__ = ["IrradianceSensitivity", "SweepRow", "draw_sweep_chart", "irradiance_sensitivity",
-           "irradiance_sensitivity_measured", "tolerance_sweep"]
+__all__ = ["IrradianceSensitivity", "PatternRow", "PatternSweep", "SweepRow", "draw_sweep_chart",
+           "irradiance_sensitivity", "irradiance_sensitivity_measured", "pattern_sweep", "tolerance_sweep"]

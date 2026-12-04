@@ -555,6 +555,65 @@ class RefractedEikonal:
                                                                 max(curve.p_start, curve.p_end))
         self.per_span = per_span
         self._last: Optional[float] = None
+        self._line = self._straight_line() if source[0] == "point" else None
+
+    def _straight_line(self) -> Optional[Tuple[Point, Point]]:
+        """(the point at parameter 0, the step per unit parameter) when the curve is a straight segment
+        traversed at a constant rate (a two-point spline with both tangents along its chord): then the
+        point source's ray to P crosses it once at most, where Snell's law holds along the line, and
+        `rays` solves for it directly instead of scanning the curve."""
+        pts = getattr(self.curve, "points", None)
+        tangents = getattr(self.curve, "tangents", None)
+        if pts is None or tangents is None or len(pts) != 2:
+            return None
+        chord = (pts[1][0] - pts[0][0], pts[1][1] - pts[0][1])
+        u = _nrm(chord)
+        if any(abs(t[0] * u[1] - t[1] * u[0]) > 1e-15 or _dot(t, u) <= 0.0 for t in tangents):
+            return None
+        return pts[0], chord
+
+    def _line_root(self, P: Point) -> Optional[float]:
+        """The parameter where the point source's ray to P crosses a straight curve (`_straight_line`):
+        the root of g = n1 sin(a1) - n2 sin(a2) along the line, which increases along it and changes
+        sign between the feet of the perpendiculars from the source and from P; Newton's method kept
+        inside that bracket (a bisection step where it would leave it). None when the source and P
+        are on one side of the line or the crossing is outside the curve's range."""
+        (A, chord), E = self._line, self.source[1]
+        L = math.hypot(*chord)
+        u = (chord[0] / L, chord[1] / L)
+        m = (-u[1], u[0])
+        hE, hP = _dot((E[0] - A[0], E[1] - A[1]), m), _dot((P[0] - A[0], P[1] - A[1]), m)
+        if hE * hP >= 0.0:
+            return None
+        tE, tP = _dot((E[0] - A[0], E[1] - A[1]), u), _dot((P[0] - A[0], P[1] - A[1]), u)
+        a_, b_ = min(tE, tP), max(tE, tP)
+        f0 = hE / (hE - hP)
+        t = tE + f0 * (tP - tE)                     # where the straight line from the source to P crosses
+        for _ in range(200):
+            a = (A[0] + t * u[0] - E[0], A[1] + t * u[1] - E[1])
+            b = (P[0] - A[0] - t * u[0], P[1] - A[1] - t * u[1])
+            ra, rb = math.hypot(*a), math.hypot(*b)
+            sa, sb = _dot(a, u) / ra, _dot(b, u) / rb
+            g = self.n1 * sa - self.n2 * sb
+            if g == 0.0:
+                break
+            if g > 0.0:
+                b_ = t
+            else:
+                a_ = t
+            dg = self.n1 * (1.0 - sa * sa) / ra + self.n2 * (1.0 - sb * sb) / rb
+            nxt = t - g / dg if dg > 0.0 else 0.5 * (a_ + b_)
+            if not a_ < nxt < b_:
+                nxt = 0.5 * (a_ + b_)
+            if abs(nxt - t) <= 1e-15 * (L + abs(t)) or b_ - a_ <= 1e-15 * (L + abs(t)):
+                t = nxt
+                break
+            t = nxt
+        s = t / L
+        slack = 1e-12
+        if not self.lo - slack <= s <= self.hi + slack:
+            return None
+        return min(max(s, self.lo), self.hi)
 
     def _arrival(self, X: Point) -> Tuple[Point, float]:
         kind, s0 = self.source
@@ -601,6 +660,16 @@ class RefractedEikonal:
         """The rays reaching P: ``(optical path, unit direction at P, curve parameter)``. With
         ``near``, only those crossing the curve within two knot spans of it."""
         lo, hi = self.lo, self.hi
+        if self._line is not None:
+            root = self._line_root(P)
+            roots_: List[float] = [] if root is None else [root]
+            found_ = []
+            for s in roots_:
+                X, t, opl = self.refracted(s)
+                to_p = (P[0] - X[0], P[1] - X[1])
+                if t is not None and _dot(t, to_p) > 0.0:
+                    found_.append((opl + self.n2 * math.hypot(*to_p), _nrm(to_p), s))
+            return found_
         if near is not None:
             lo, hi = max(lo, near - 2.0), min(hi, near + 2.0)
         def miss(s: float) -> float:

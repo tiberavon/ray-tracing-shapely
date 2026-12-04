@@ -37,6 +37,14 @@ MIN_RAY_SEGMENT_LENGTH_SQUARED = MIN_RAY_SEGMENT_LENGTH * MIN_RAY_SEGMENT_LENGTH
 EDGE_DETECTION_THRESHOLD = 1e-9
 EDGE_DETECTION_THRESHOLD_SQUARED = EDGE_DETECTION_THRESHOLD * EDGE_DETECTION_THRESHOLD
 
+# PYTHON-SPECIFIC (KW-CORE-06): a hit within EDGE_DETECTION_THRESHOLD of an outline vertex is
+# probed by two rays shifted VERTEX_PROBE_OFFSET (times length_scale) to either side. If both
+# probes meet the glass the same way and their normals differ by at most VERTEX_KINK_MAX_DEG
+# (a smooth joint, or a polyline approximating a curve), the ray is traced with the bisector of
+# their normals. A sharper corner is absorbed, as upstream absorbs every vertex hit, and counted.
+VERTEX_PROBE_OFFSET = 1e-6
+VERTEX_KINK_MAX_DEG = 30.0
+
 # Wavelengths (in nanometers)
 UV_WAVELENGTH = 380          # Ultraviolet wavelength boundary
 INFRARED_WAVELENGTH = 700    # Infrared wavelength boundary

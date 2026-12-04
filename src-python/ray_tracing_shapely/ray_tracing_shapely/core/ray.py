@@ -125,6 +125,10 @@ class Ray:
         self.is_tir_result: bool = False  # True if this segment was produced BY a TIR event
         self.caused_tir: bool = False     # True if this segment's endpoint caused TIR
         self.tir_count: int = 0           # Cumulative TIR count in this ray's lineage
+        # PYTHON-SPECIFIC (KW-CORE-06): this segment's endpoint absorbed it as undefined (a corner of
+        # a glass outline), or met an outline vertex and went on (how many degrees the outline turns)
+        self.caused_undefined_behavior: bool = False
+        self.hit_vertex_kink_deg: Optional[float] = None
 
         # =====================================================================
         # PYTHON-SPECIFIC FEATURE: Grazing Incidence Tracking

@@ -31,7 +31,7 @@ Post-hoc, over a completed run. Reads the core; never modifies it.
 | `analysis_signature` | `KB3` `KA1` | Path signatures and the spectra two runs are compared by. |
 | `analysis_run_registry` | `KB8` `KC3` `KD8` | Persisting a run, and comparing runs across a sweep. |
 | `analysis_flux_tubes` | `KB3` `KC3` `KD5` | A source's light cut into tubes of equal delivered power, each kept as replayable seeds with its routes and arrivals, and traced again on an edited scene; the first-order change of a small edit of a designed surface, untraced; an SMS design's edge bundles and Map A, the spread of their optical path lengths to the target; a sculpted glass, a designed recipe and the edits made to it, kept as one recipe; all of it drawn as a sculpt layer. |
-| `analysis_field` | `KD5` `KC3` | How much light can pass between two curves and where it flows: the étendue from strings or optical paths and a beam's budget in 2D and as a solid; the vector flux **J** of Lambertian segments, its potential and its flow lines, also at equal étendue across a cut; the general flow-line mirror pair; Map C, the étendue dilution of a tube set's light at its receiver. |
+| `analysis_field` | `KD5` `KC3` | How much light can pass between two curves and where it flows: the étendue from strings or optical paths and a beam's budget in 2D and as a solid; the vector flux **J** of Lambertian segments, its potential and its flow lines, also at equal étendue across a cut; the general flow-line mirror pair; Map C, the étendue dilution of a tube set's light at its receiver; a Köhler lens traced: its channels' cells, the superposed-patch prediction against the trace, and whether its pattern keeps its shape as the source moves. |
 
 ## The agentic layer
 
@@ -55,7 +55,7 @@ Above the simulator. Turns dimensionless brightness into physical quantity.
 | `optical_elements_units` | `KC4` `KA9` `KA3` | One registry, one parser, one validator, named dimensionalities. |
 | `eye_safety` | `KC5` `KC6` `KD5` `KD13` | Hazard evaluation against two standards. |
 | `eye_safety_classification_flow` | `KD10` `KD4` `KA9` | The classification and intake flows over both standards. |
-| `nonimaging_design` | `KC2` `KD5` `KD9` | CPC, DTIRC, RXI, RR, RX, XR construction from design methods; labelled lenses, LED collimators, aspheres and exact curved mirrors, exportable as profiles; light sources described once for both engines; measured LEDs (rayfiles: reading, slicing, radiation plot); scanned lens faces, fitted. |
+| `nonimaging_design` | `KC2` `KD5` `KD9` | CPC, DTIRC, RXI, RR, RX, XR construction from design methods; Köhler integrator lenses, free or on an existing lens, and on a lens for a prescribed irradiance; Köhler channels on an XX's two mirrors and on an aplanatic RX, the sun at infinity; the shell mixer (Köhler channels around the emitter, its light appearing to come from all of it); Köhler channels split across two plates, one movable against the other; aplanatic optics (RX, RR, XR, XX), the SMS optic's small-receiver limit; labelled lenses, LED collimators, aspheres and exact curved mirrors, exportable as profiles; light sources described once for both engines; measured LEDs (rayfiles: reading, slicing, radiation plot); scanned lens faces, fitted. |
 
 ## Rendering and 3D
 

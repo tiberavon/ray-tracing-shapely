@@ -191,6 +191,7 @@ def test_rays_columns():
         'hit_point_x', 'hit_point_y',
         'hit_normal_x', 'hit_normal_y',
         'incident_angle',
+        'caused_undefined_behavior', 'hit_vertex_kink_deg',     # KW-CORE-06
         # Bidirectional tracing (path auditing)
         'tree',
     ]
@@ -400,7 +401,7 @@ def test_describe_schema_column_metadata():
     result = describe_schema()
     assert result['status'] == 'ok'
     rays_cols = result['data']['tables']['rays']['columns']
-    assert len(rays_cols) == 36, f"Expected 36 ray columns, got {len(rays_cols)}"
+    assert len(rays_cols) == 38, f"Expected 38 ray columns, got {len(rays_cols)}"
     for col in rays_cols:
         assert 'name' in col, f"Column missing 'name': {col}"
         assert 'type' in col, f"Column missing 'type': {col}"

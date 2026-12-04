@@ -9,7 +9,7 @@ port: P-SCENE-FILE
 viewpoint: structural
 status: enforced
 failure_mode: loud
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_and_primitive_round_trips_through_a_file; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_loaded_scene_traces_the_same_rays; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_one_argument_changed_in_the_file_is_the_constructor_with_it; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_parts_come_back_as_their_owners_own_objects_once; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_designed_element_edited_after_it_was_built_is_refused_and_one_moved_keeps_its_move; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_shared_names_and_unknown_classes_are_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_file_that_cannot_be_read_is_refused
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_and_primitive_round_trips_through_a_file; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_loaded_scene_traces_the_same_rays; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_one_argument_changed_in_the_file_is_the_constructor_with_it; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_parts_come_back_as_their_owners_own_objects_once; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_designed_element_edited_after_it_was_built_is_refused_and_one_moved_keeps_its_move; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_shared_names_and_unknown_classes_are_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_a_file_that_cannot_be_read_is_refused; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_the_lenses_round_trip_through_a_scene_file
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_every_recipe_is_registered; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_scene_file.py::test_the_construction_record
 tracked_by: null
 conflicts_with: null
@@ -43,6 +43,10 @@ unchanged, gives back exactly the scene that was saved.
   scene gives the same segments as a trace of the saved one.
 - **A recipe is rebuilt by its constructor.** Changing one argument in the
   file and opening it gives what the constructor gives with that argument.
+  An argument that is itself a designed element (the lens a Köhler
+  channelled lens is built on) is written as its own recipe, checked as a
+  top-level element is (one moved or edited before it was given is
+  refused), and rebuilt in a scene of its own when the file opens.
 - **A part comes from its owner.** An object an element's constructor made
   (an XR concentrator's primary mirrors, an RXI's mirror) is taken from the
   rebuilt element, once, so the two cannot disagree and a part is not
