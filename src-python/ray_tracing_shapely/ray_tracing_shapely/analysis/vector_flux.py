@@ -19,7 +19,7 @@ PYTHON-SPECIFIC MODULE: vector flux
 ===============================================================================
 The vector flux J says where light flows net, at every point of the plane
 (Chaves, Introduction to Nonimaging Optics, Ch. 5; the irradiance vector D of
-Winston, Jiang and Ries's Field Theory of Nonimaging Optics). In 2D, with the
+García-Botella, Winston and Jiang's Field Theory of Nonimaging Optics). In 2D, with the
 basic radiance L* = L/n factored out,
 
     J = (integral dp2, -integral dp1) = n * integral (cos a, sin a) da

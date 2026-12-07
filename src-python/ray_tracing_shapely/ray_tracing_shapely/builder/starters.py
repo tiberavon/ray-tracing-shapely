@@ -52,7 +52,7 @@ VIEW_SHARE = 0.45
 #: form cannot give).
 NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
                   "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
-                  "KohlerRX")
+                  "KohlerRX", "PeriodicKohlerLens")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}

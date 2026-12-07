@@ -122,6 +122,8 @@ _PRIMITIVES: Dict[str, str] = {
     "Blocker": "ray_tracing_shapely.core.scene_objs.blocker.blocker:Blocker",
     "Detector": "ray_tracing_shapely.core.scene_objs.other.detector:Detector",
     "Glass": "ray_tracing_shapely.core.scene_objs.glass.glass:Glass",
+    "GrinGlass": "ray_tracing_shapely.core.scene_objs.glass.grin_glass:GrinGlass",
+    "CircleGrinGlass": "ray_tracing_shapely.core.scene_objs.glass.circle_grin_glass:CircleGrinGlass",
     "CurvedGlass": "ray_tracing_shapely.optical_elements.curved_glass:CurvedGlass",
     "IdealLens": "ray_tracing_shapely.core.scene_objs.glass.ideal_lens:IdealLens",
     "IdealMirror": "ray_tracing_shapely.core.scene_objs.mirror.ideal_mirror:IdealMirror",
@@ -149,6 +151,7 @@ _RECIPES: Dict[str, str] = {
     "KohlerChannelledLens": "ray_tracing_shapely.optical_elements.prisms.kohler:KohlerChannelledLens",
     "KohlerIrradianceLens": "ray_tracing_shapely.optical_elements.prisms.kohler_irradiance:KohlerIrradianceLens",
     "KohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:KohlerLens",
+    "PeriodicKohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:PeriodicKohlerLens",
     "KohlerXX": "ray_tracing_shapely.optical_elements.prisms.kohler_mirrors:KohlerXX",
     "KohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:KohlerPlate",
     "KohlerRX": "ray_tracing_shapely.optical_elements.prisms.kohler_rx:KohlerRX",
@@ -847,8 +850,8 @@ WEB_VERSION = 5
 #: reads its `serialize()` dict: the same names and, since the realignment,
 #: the same keys.
 WEB_TYPES: Tuple[str, ...] = (
-    "AngleSource", "Beam", "Blocker", "Detector", "Glass", "IdealLens", "IdealMirror",
-    "Mirror", "PointSource", "SingleRay", "SphericalLens",
+    "AngleSource", "Beam", "Blocker", "CircleGrinGlass", "Detector", "Glass", "GrinGlass", "IdealLens",
+    "IdealMirror", "Mirror", "PointSource", "SingleRay", "SphericalLens",
 )
 
 #: The web scene's settings this package keeps, and the `Scene` attribute each is.
@@ -858,6 +861,7 @@ WEB_SETTINGS: Dict[str, str] = {
     "simulateColors": "simulate_colors", "showRayArrows": "show_ray_arrows",
     "lengthScale": "length_scale", "maxRayDepth": "max_ray_depth",
     "gridSize": "grid_size", "snapToGrid": "snap_to_grid",
+    "symbolicBodyMerging": "symbolic_body_merging",
 }
 
 #: Keys of a web scene that describe its view or its editor, not its optics:
@@ -950,6 +954,8 @@ def web_scene_dict(scene: Any) -> Tuple[Dict[str, Any], Dict[str, Any]]:
     for key, attr in WEB_SETTINGS.items():
         value = getattr(scene, attr, None)
         if key == "maxRayDepth" and value == float("inf"):
+            continue
+        if key == "symbolicBodyMerging" and not value:
             continue
         if value is not None and key != "name":
             data[key] = value

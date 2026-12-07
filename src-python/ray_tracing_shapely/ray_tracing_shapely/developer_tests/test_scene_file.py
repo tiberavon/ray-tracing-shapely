@@ -90,6 +90,8 @@ def _every_recipe(scene):
         "FresnelLens": R("FresnelLens")(scene, focal_distance=20.0, semi_diameter=10.0, zones=4, thickness=2.0),
         "KohlerLens": R("KohlerLens")(scene, (139.6, 2.0), (140.4, 2.0), (139.5, -2.5), (140.5, -2.5),
                                       (140.0, 0.6), (140.0, -0.6), blend_width=0.004, max_channels=2),
+        "PeriodicKohlerLens": R("PeriodicKohlerLens")(scene, (-1603.3, 1e4), (1923.3, 1e4), (-1603.3, -1e4),
+                                                      (1923.3, -1e4), (160.0, 0.6), 0.2, 2, 0.004),
         # a designed element as an argument: the RR lens it is built on, written as its own recipe
         "KohlerChannelledLens": R("KohlerChannelledLens")(
             scene, R("RRLens")(Scene(), (-1.0, 2.0), (1.0, 2.0), (-0.5, -2.0), (0.5, -2.0),

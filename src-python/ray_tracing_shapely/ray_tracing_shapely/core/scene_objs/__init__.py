@@ -25,7 +25,7 @@ from .base_custom_surface import BaseCustomSurface
 from .base_grin_glass import BaseGrinGlass
 from .blocker import Blocker
 from .light_source import PointSource, Beam, SingleRay, AngleSource
-from .glass import IdealLens, Glass, SphericalLens
+from .glass import IdealLens, Glass, SphericalLens, GrinGlass, CircleGrinGlass
 from .other import Detector
 
-__all__ = ['BaseSceneObj', 'ConstructReturn', 'SimulationReturn', 'LineObjMixin', 'CircleObjMixin', 'ParamCurveObjMixin', 'BaseFilter', 'BaseGlass', 'BaseCustomSurface', 'BaseGrinGlass', 'Blocker', 'PointSource', 'Beam', 'SingleRay', 'AngleSource', 'IdealLens', 'Glass', 'SphericalLens', 'Detector']
+__all__ = ['BaseSceneObj', 'ConstructReturn', 'SimulationReturn', 'LineObjMixin', 'CircleObjMixin', 'ParamCurveObjMixin', 'BaseFilter', 'BaseGlass', 'BaseCustomSurface', 'BaseGrinGlass', 'Blocker', 'PointSource', 'Beam', 'SingleRay', 'AngleSource', 'IdealLens', 'Glass', 'SphericalLens', 'GrinGlass', 'CircleGrinGlass', 'Detector']

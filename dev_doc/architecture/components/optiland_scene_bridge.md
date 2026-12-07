@@ -205,6 +205,8 @@ three dimensions — and reading the solid back out as a labelled 2D outline.
 | `C-SOURCE-01` | **Owns** it, with `nonimaging_design`. A source specification becomes the Optiland source with its law, placed under the same mapping as the optics. |
 | `C-SOURCE-02` | **Owns** it, with `nonimaging_design`. A rayfile is traced as its own records, in order, placed by the scene's axes, each with its flux. |
 | `C-SOURCE-03` | **Owns** it, with `nonimaging_design`. A slice's rays are checked against their own records in 3D, by exit angle. |
+| `C-PLANE-01` | **Owns** it, with `nonimaging_design`. A point source's rays for I₀/cos³θ, as a rayfile, light a plane uniformly when traced (`disc_profile`). |
+| `C-GRIN-03` | **Owns** it, with `nonimaging_design`. A skew ray as a one-record rayfile through the revolved solid meets the faces its section trace meets, at the same points (10⁻⁹). |
 | `C-KOH-05` | **Owns** it, with `nonimaging_design`. A 2D Köhler RX revolved lowers the sun's hotspot from (θ/θ_s)² to about θ/θ_s times the mean; the aplanat it is built on has equal sagittal and meridional acceptance. |
 
 ## How it is shipped

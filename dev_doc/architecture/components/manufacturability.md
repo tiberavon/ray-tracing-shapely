@@ -1,0 +1,144 @@
+# `manufacturability`
+
+Whether a design can be moulded, and what moulding does to it, measured on
+the design.
+
+Geometric optics has no length scale. The same drawing of a collimator is a
+thin lens for a small LED and a thick puck for a large one, and only the
+first is cheap to mould: cooling time, and so cost, grows with the square of
+the wall. This component makes moulding a measured property of a design,
+alongside efficiency and étendue. Today it holds:
+- the moulded materials and tolerances from Schaub et al., *Molded Optics:
+  Design and Manufacture*;
+- the check that a design and its material use one refractive index;
+- the physical scale of a design, from a length of its scene;
+- the geometry a moulder asks about, measured on the design's outline: the
+  cooling wall, the wall map, volume and mass, flat faces, demoulding, the
+  gate and the flow from it;
+- the cooling and cycle time as a band, the process a wall calls for, and the
+  cost of moulding, coating and tooling from Mäkinen's model in the
+  *Handbook of Plastic Optics*, checked against his worked examples;
+- an estimate of a molded part that chains all of these;
+- the design-for-moulding rules as data, each with its source, threshold and
+  mark, judged on the measures and on the clear aperture a trace of the
+  design's light gives, and a report that starts with the scale;
+- a what-if from numbers before any optic exists, with the call of the
+  moulding calculator this component replaces;
+- tolerances as optical errors: each tolerance a perturbation of the
+  design's faces, a sensitivity and a Monte Carlo over named distributions
+  against a power and pattern specification, the yield into the moulding
+  cost, and the 2D decenter beside Optiland's sequential model of the
+  revolved lens;
+- process and environment errors as optical errors: shrink, water uptake,
+  a temperature change, a moulded glass's index and sink, each a new glass,
+  their effect on the light predicted to first order and always re-traced,
+  and mould compensation from a measured face as sculpting edits of the
+  insert;
+- stray light: every path to a target read from the trace's lineage, design
+  or stray against the element's design paths, with its order; the faces
+  that are both critical and illuminated; finishes on a glass's faces (AR,
+  black, ground) and what each removes, an AR coating with its gain and
+  cost; a lip (flange) raised on a face; the same paths read from a 3D
+  trace, with each event's kind; and the scatter of a rough face, from Schaub's Harvey model, traced
+  as fans of rays about each specular direction, with a glass's bulk haze as
+  a volume scatter, both named in a path (`scatter`, `haze`), and a rough face in 3D as
+  Optiland's Harvey-Shack scatter;
+- making a part thinner: the glass the design light does not use (dead
+  glass), cut away with a skin kept on every curved face and re-traced
+  against the part; a family of designs constrained to a wall and then
+  relaxed (Schaub's "constrain, then relax"); a part moulded in layers, with
+  a seam on a reflecting face flagged; Mäkinen's Fresnel trade, a moulded
+  Fresnel lens's ring count against its thickness, moulding cost, traced
+  transmission and the module's cost per watt.
+
+## Concepts this component realises
+
+- **`KD1`** — every number says how it is known. A material's constant comes
+  back as a `Constant` with its unit, its source and its mark: `cited` from
+  the book's table, `assumed` for an uncalibrated engineering default, or
+  `override` for the caller's own value. A blank in the table is never filled
+  from a similar material: asking for it raises.
+- **`KD5`** — the data is the book's, checked cell by cell against a second
+  transcription. The cost model reproduces Mäkinen's worked examples from
+  their published inputs, and the cycle band holds the published times it is
+  fitted to.
+- **`KC2`** — a design is built from its index. A `MoldedPart` pairs a
+  designed element with its material and refuses the pair when the element
+  was built at another index, so the optical and moulding models read one n.
+- **`KD1`**, for estimates: cooling, cycle and cost are bands, never one
+  number. Each cost input is a `Constant`; a fitted value is marked
+  `fitted` and names the datum it is fitted to.
+- **`KC3`** — the thermal properties a cooling estimate needs are physical
+  parameters with their own source, kept apart from the table's values. The
+  physical scale is a physical parameter too, required and never defaulted.
+- **`KC4`** — the scale is made from a length with its unit, checked with
+  pint, and two lengths that disagree are refused.
+
+## Modules
+
+| File | What it holds |
+|---|---|
+| `optical_elements/manufacturing/sourced.py` | `Constant`, `Override`, `ManufacturingError`; `resolve`, the rule that a missing value raises unless overridden in its own unit, with a source. |
+| `optical_elements/manufacturing/materials.py` | `TABLE_4_1` (Schaub Table 4.1 as printed), `MATERIALS` and `material()`, `MoldingMaterial` (n_d and V_d from the glass code, `cauchy()`, `constant()`, `with_thermal()`), `ThermalBlock` (assumed for PMMA and PC), `list_materials`, `as_molded_glass` (Schaub §5.7.1). |
+| `optical_elements/manufacturing/tolerances.py` | `MOLDED_STANDARD` (Table 4.2), `MOLDED_GLASS` (Table 5.5, three grades), `PLASTIC_GRADES` (Pfeffer Table 2.3, four grades), `MOULDED_PRISM_SETS` (Mäkinen Table 8.5, three sets), `Tolerance` with its perturbation `MODES` and `limit` (a span's loose or tight end), `RECOMMENDED_DISTRIBUTIONS` (`end_point`, `parabolic`), `DISTRIBUTIONS` and `draw` (Optiland's four), `tolerance_set`. |
+| `optical_elements/manufacturing/perturb.py` | `faces_of` (a glass's faces on its revolve axis: vertex, normal, vertex radius), `Perturbation` and `perturb` (a new glass with faces scaled in sag, shifted, decentered, wedged, or the index changed; the design untouched), `TRACED_MODES` and `NOT_TRACED` (with why), `tolerance_axes` (a tolerance set as the axes a Monte Carlo draws), `replace_faces`. |
+| `optical_elements/manufacturing/process.py` | `ProcessError` (`scale`, `index_shift`, `sink`) and `ProcessStep` (named, with its constants, linear in its amount), `shrink`, `water_uptake` (`SWELLING_COEFFICIENT`, assumed), `temperature_change` (dn/dT cited, `EXPANSION_COEFFICIENT` assumed), `molded_glass_index`, `sink`, `sink_at_cooling_wall`; `apply_process` (a new glass, the design untouched); `insert_correction` (a measured face against a spline face, the insert's correction as sculpting edits) and `scan_to_design`. |
+| `optical_elements/manufacturing/part.py` | `MoldedPart` (a designed element and its material, their indices checked), `index_at_d`. |
+| `optical_elements/manufacturing/scale.py` | `PhysicalScale` (mm per design unit, its origin and what confirmed it), `characteristic_lengths` (a designed element's source, target and distance, read from its construction arguments), `scale_from_source`, `scale_from_target`, `scale_from_distance`, `scale_from`, `scale_from_scene`, `require_scale`. |
+| `optical_elements/manufacturing/thermal.py` | `slab_cooling` (Mäkinen eq. 8.2), `fit_diffusivity`, `FITTED_THERMAL` and `thermal_blocks`, `cooling_estimate` and `cycle_estimate` (a `Band`: fixed time, cooling, Schaub's precision floor), `CYCLE_DATA` (the published times, each with its role), `process_band`, `layered_cooling`. |
+| `optical_elements/manufacturing/cost.py` | `INPUTS` (Mäkinen Table 8.1), `MATERIAL_PRICE` (Table 8.3), `cost_inputs`, `tooling_cost`, `moulding_cost`, `coating_cost`, `capacity`, `part_cost`, `module_cost`, `cost_sensitivity`, `cost_band`, `compare`, `yield_costs` (a tolerance yield into the moulding cost, §8.9). |
+| `optical_elements/manufacturing/estimate.py` | `estimate_part`: a molded part's cooling wall, process, cycle band, shot weight and cost band, chained. |
+| `optical_elements/manufacturing/rules.py` | `RULES` (each a `Rule`: what it reads, its threshold as a `Constant`, its source, mark and action), `measure` (every measure the rules read, on a design: walls, faces, demoulding, gate and flow, the cycle and process, the features a diamond tool cuts, the mirror junctions, the diameter and thickness), `dfm_check` (findings critical first, the rules not checked with why), `features`, `mirror_junctions`, `face_name`. |
+| `optical_elements/manufacturing/report.py` | `manufacturability_report`: the estimate and the rules' findings, the scale first. |
+| `optical_elements/manufacturing/compat.py` | `assess_from_numbers` (the calculator's call, answered by these models, `source="numbers"`), `DEMO_CASES` (its three demonstrations). |
+| `analysis/clear_aperture.py` | `clear_aperture`: the scene traced, the light on each surface of a glass (runs of spans without a corner), each surface's edge break, and a revolved part's clear aperture against its diameter. In `analysis` because it traces. |
+| `analysis/tolerance_mc.py` | `Spec` (power and pattern shape on a receiver), `tolerance_sensitivity` (each axis alone at its limits, and springing), `tolerance_mc` (parts drawn per named distribution, at least `end_point` and `parabolic`; the yield; a few patterns kept). In `analysis` because it traces. |
+| `optical_elements/manufacturing/scatter.py` | `tis` (Schaub eq. 3.28), `harvey_b0` and `harvey_tis` (eq. 3.26, 3.27), `harvey_bsdf` (eq. 3.24), `abg_bsdf` and `abg_from_harvey` (the ABg form, with the largest ratio and both TIS), the AR transmissions (§3.5.6.1), the typical roll-off and roughness. |
+| `optical_elements/manufacturing/finishes.py` | `HarveyFinish` (an edge's finish: the face's TIS by branch, Rayleigh-Rice at oblique incidence [assumed], scattered as a fan whose cells are the Harvey shape's integral about each specular direction) and `BulkHaze` (Table 4.1's haze at a 3.2 mm test thickness [assumed] as μ = -ln(1 - H) / t0, a segment's loss re-emitted from its midpoint as an even fan); both deterministic. |
+| `analysis/stray.py` | `stray_scan` (each path to a target from the lineage: events by face and kind, design, direct or stray, its order; it closes on a plain trace), `design_of`, `critical_illuminated` (forward and backward traces, per face), `mitigate` (a finish on faces, the scans before and after, the paths removed, an AR coating's cost), `add_lip` (a flange raised on a flat face, revolvable). In `analysis` because it traces. |
+| `analysis/thinning.py` | `dead_glass` (the design light's flux tubes, grown by a margin; each region's faces and the stray light that crosses it), `cut_profile` and `remove_dead_glass` (the cut, a bridge or a void kept with why, the thinned part traced against the element and the noise), `design_sweep` (constrain, then relax), `split_report` (layers stacked along the pull; seams on TIR or mirror faces flagged), `split_assembly_cost` (a part cut in two across a designed air gap, `C-SMS-09`, costed as a module: each part's wall, cycle band, mass and coatings, the assembly time, against the one-piece part), `pitch_sweep` (a periodic Köhler array's pitch, `C-KOH-06`: thickness, wall, cycle band, the junctions' loss and the far pattern's shape change per pitch). In `analysis` because it traces. |
+| `analysis/fresnel_trade.py` | `fresnel_trade` (each zone count's thickness, cooling wall, cycle, mass, moulding cost and traced transmission onto a cell, and the module's €/W), `module_eur_per_w` (Mäkinen §8.10), `fresnel_lens_scene` (the lens and the sun's beam). |
+| `ray_tracing_shapely_optiland/stray_3d.py` | `stray_paths_3d`, `design_faces`: Optiland's recorded events as face sequences to the detectors, classified the same way (in the Optiland bridge package). Given the faces (`faces_of`), each event's kind from the logged directions (`event_kinds`: refract, reflect, TIR, scatter) and the design matched by kind (`design_events`); `bare_glass` (the 2D scene's unfinished edges as glass, not absorbers); `harvey_face` (a `HarveyFinish` as Optiland's `HarveyShackBSDF`, its scatter fraction the TIS over `lobe_in_hemisphere`). |
+| `analysis/process_effect.py` | `process_effect`: a process step's first-order prediction (a central difference) and the re-trace of every amount, side by side, read against the trace noise (the nominal at a second ray density). |
+| `analysis/revolved_tolerance.py` | `fit_faces`, `fitted_glass` (the 2D twin), `optiland_twin` (the sequential twin), `compare_decenter`: a face decenter's image shift in 2D and in Optiland's sequential model. |
+| `analysis/wall_layer.py` | `draw_wall_layer`: a wall map as coloured dots and the cooling wall as its circle, the editor's wall layer. |
+| `optical_elements/manufacturing/geometry.py` | `outline_polygon` (valid or refused), `cooling_wall`, `wall_map`, `volume_mass`, `planarity`, `demould`, `gate_edge`, `flow_path_min_wall`. |
+
+## What it needs from elsewhere
+
+Nothing from the analysis layer: the package needs no trace and imports no
+`analysis` module. The clear aperture, which needs a trace, is in `analysis`
+and imports the package, not the other way round. It reads a designed element's `refIndex`, `cauchyB`, its design paths
+and functional labels, and its
+scene's `simulate_colors`; its construction arguments (recorded by
+`BaseSceneObj`), its outline (`core.glass_spans.outline_coords`) and its
+generator (`optical_elements.generators`); and, for a scale, pint through
+`optical_elements.units`, imported only then.
+
+## Promises this component makes and relies on
+
+| Contract | This component's part |
+|---|---|
+| `C-MFG-06` | **Owns** it. The materials are Table 4.1 cell by cell; n_d and V_d come from the glass code; the tolerances are Tables 4.2 and 5.5, Pfeffer's Table 2.3 and Mäkinen's Table 8.5 as printed. |
+| `C-MFG-08` | **Owns** it. No silent proxy: a missing constant raises, an override needs its unit and source and is recorded; a molded part's element and material share one index. |
+| `C-MFG-01` | **Owns** it. The cooling wall is the section's largest inscribed circle (a slab t → t, a disc r → 2r, the RXI's ring), and a revolved part's inscribed sphere, on or off the axis. |
+| `C-MFG-12` | **Owns** it. Every geometry measure refuses a self-crossing outline by name, with where it crosses. |
+| `C-MFG-02` | **Owns** it. Cooling, cycle and cost are bands, every input with its source and mark; a bare number, a wrong unit and a missing block or price are refused. |
+| `C-MFG-07` | **Owns** it. The cycle band holds the published times it is fitted to (Mäkinen Fig. 8.4 and Table 8.3, Schaub's 45–90 s), and reports the ones it is compared with. |
+| `C-MFG-15` | **Owns** it (and §8.10's Fresnel trade: Fig. 8.16 from its inputs, the trend traced). The cost model reproduces Mäkinen Tables 8.1, 8.4 (from 8.3) and 8.2's four-cavity row, and §8.9's yield-to-cost. |
+| `C-MFG-10` | **Owns** it. A tolerance Monte Carlo names its distributions and runs at least `end_point` and `parabolic`; each tolerance is a named perturbation, or listed as not traced with why; the 2D twin's decenter is Optiland's. |
+| `C-MFG-04` | **Owns** it. A first-order prediction of a process or environment error is never reported without its re-trace and the trace noise; every step carries its constants' sources; an insert correction closes in one iteration. |
+| `C-MFG-09` | **Owns** it. A stray scan's paths add up to a plain trace's flux; each is design, direct or stray against the element's design paths, with its order; a flange's TIR path is found, flagged by `FLANGE_TIR` and removed by black paint; the same paths are read from a 3D trace. |
+| `C-MFG-03` | **Owns** it. Dead glass cut away (a skin kept on the curved faces, a bridge kept) changes the target's power and pattern by no more than twice the trace noise; a sweep picks the best design within a wall and says what relaxing it buys; a seam on a reflecting face is flagged; a part split in two is costed as a module against the part in one; a Köhler array's pitch is swept against its cycle and its junctions' loss. |
+| `C-MFG-13` | **Owns** it. `tis` and `harvey_b0` reproduce Schaub's worked example (b0 = 0.07906 and 0.79062 sr^-1, TIS = 0.0894 %); the ABg conversion states its largest ratio and both TIS. |
+| `C-MFG-17` | **Owns** it. A Harvey face's fan carries its TIS and a hazy segment's fan its exp(-μ L) loss, from deterministic cells; the rays made at the event carry what arrived; a scan names `scatter` and `haze`. |
+| `C-MFG-18` | **Owns** it. A 3D scan names each event's kind from the logged directions and matches the design by kind; `bare_glass` traces the 2D scene's unfinished edges as glass (the flange's TIR path met in 3D); a rough face scatters its TIS into the hemisphere. |
+| `C-MFG-11` | **Owns** it. A what-if from numbers keeps the calculator's call and gives its three demonstrations' findings with the corrections: no flange-TIR from the type alone, no PMMA proxy, no regional factors. |
+| `C-MFG-16` | **Owns** it. Each rule names its source, threshold and mark; a threshold changes only by an `Override` in its unit; a rule not checked says why; the clear aperture is traced. |
+| `C-MFG-05` | **Relies** on it (`nonimaging_design` owns it: the export sits beside the scan fit it inverts). A face handed to the toolmaker carries its sag and normal residuals and its best-fit sphere, and is refused above tolerance; the metrology plan's two traces and run-out come with it. |
+| `C-MFG-14` | **Owns** it. A measure in mm needs a `PhysicalScale` from a length of the scene; no default; disagreeing lengths refused. |
+
+## How it is shipped
+
+Core package, under `optical_elements`. It imports without the radiometry
+extra; making a `PhysicalScale` needs it (pint).

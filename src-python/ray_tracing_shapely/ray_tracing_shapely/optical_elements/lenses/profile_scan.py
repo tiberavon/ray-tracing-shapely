@@ -97,6 +97,25 @@ more meridians, each fitted, the spread between their fitted surfaces is the
 measured asymmetry; above ``tolerance_um`` it raises unless the caller
 accepts it, and the spread is recorded either way.
 
+**Export** (``export_surface``): the inverse of a scan, a designed face
+fitted with the same even asphere, for the toolmaker (Schaub eq. 1.6). The
+face is sampled from its own curve, exact points and normals; the asphere
+is fitted on ``fit_points`` of them and checked on ``check_points``, ten
+times as many, between them (Schaub §1.6.1: an asphere optimised at a few
+fields can be poor between them; here the design rays are the fields). Two
+residuals: the sag (position) and the angle between the design's normal and
+the asphere's (a ray feels slope, not sag), each against a tolerance; above
+either the export is refused, by number, unless accepted. Also reported:
+the best-fit sphere and the face's departure from it (one number per face:
+a nearly spherical asphere should be a sphere), and the fit as a descriptor
+in the design's units, to re-import the face as the toolmaker will cut it.
+
+**Metrology** (``metrology_plan``, ``runout_to_decenter``): Schaub's two
+traces, one along the gate direction and one across it (a revolve assumes
+they agree: ``symmetry_record`` measures it), and a run-out read on a face
+turned into the decenter of its centre of curvature, the tolerance
+analysis's input.
+
 numpy only.
 ===============================================================================
 """
@@ -665,19 +684,26 @@ def residual_parts(fit: "ScanFit") -> Dict[str, np.ndarray]:
     sp, rp, sn, rn = sp[op], rp[op], sn[on], rn[on]
     top = min(sp.max(), sn.max())
     grid = np.unique(np.r_[sp[sp <= top], sn[sn <= top]])
+    # one point where the two sides' samples coincide but for rounding, so a count of points near s does
+    # not depend on the last bit
+    keep = np.r_[True, np.diff(grid) > 1e-9 * max(top, 1e-300)]
+    grid = grid[keep]
     a, b = np.interp(grid, sp, rp), np.interp(grid, sn, rn)
     return {"abs_s": grid, "even": 0.5 * (a + b), "odd": 0.5 * (a - b)}
 
 
 def _smooth(x, y, at, half_width):
-    """A local quadratic, tricube-weighted over ``half_width``: (value, slope) at ``at``."""
+    """A local quadratic, tricube-weighted over ``half_width``, or over 1.5 times the distance to the fourth
+    nearest point where that is wider (so every fit has four points of weight, however the scan's points
+    are spaced): (value, slope) at ``at``."""
+    if len(x) < 4:
+        raise ValueError(f"{len(x)} points of residual: smoothing it takes at least 4")
     value, slope = np.empty(len(at)), np.empty(len(at))
     for k, x0 in enumerate(at):
         d = x - x0
-        w = np.clip(1.0 - (np.abs(d) / half_width) ** 3, 0.0, None) ** 3
+        hw = max(half_width, 1.5 * float(np.partition(np.abs(d), 3)[3]))
+        w = np.clip(1.0 - (np.abs(d) / hw) ** 3, 0.0, None) ** 3
         sel = w > 0.0
-        if sel.sum() < 4:
-            raise ValueError(f"too few points within {half_width} mm of s = {x0:.3g} to smooth the residual")
         A = np.stack([np.ones(sel.sum()), d[sel], d[sel] ** 2], axis=1) * np.sqrt(w[sel])[:, None]
         coef, *_ = np.linalg.lstsq(A, y[sel] * np.sqrt(w[sel]), rcond=None)
         value[k], slope[k] = coef[0], coef[1]
@@ -694,7 +720,8 @@ def scanned_face(fit: "ScanFit", model: str, *, vertex: Tuple[float, float] = (0
             plus the residual's even part, smoothed, as a spline).
         half_width_mm: The face's half width; by default the most both sides
             of the meridian cover.
-        smoothing_mm: The smoothing's half width, for ``as_measured``.
+        smoothing_mm: The smoothing's half width, for ``as_measured`` (wider where the scan has fewer than
+            four points within it).
 
     Returns:
         The descriptor, symmetric about its axis from -half_width to
@@ -788,5 +815,294 @@ def fit_record(fit: "ScanFit", model: str, *, scan: Optional[ProfileScan] = None
     return record
 
 
-__all__ = ["ProfileScan", "ScanFit", "UNITS_MM", "fit_record", "fit_scan_asphere", "read_profile_scan",
-           "residual_parts", "scanned_face", "symmetry_record"]
+# --- export: a designed face fitted for the toolmaker --------------------------------------------
+
+#: The sag and slope tolerances an export is checked against when none are given [assumed: of the order of a
+#: moulded part's form tolerance, Schaub Table 4.2; the caller's specification replaces them].
+EXPORT_SAG_UM = 1.0
+EXPORT_SLOPE_URAD = 200.0
+
+
+class ExportError(ValueError):
+    """A face that cannot be exported, or whose fit is outside its tolerance, with the numbers."""
+
+
+def face_samples(element: Any, label: str, count: int) -> Tuple[np.ndarray, np.ndarray]:
+    """``count`` points of the face labelled ``label`` and its unit tangents there, from its own curve (design
+    units), ordered along it.
+
+    Raises:
+        ExportError: No face, or more than one, with that label; a face that is not a curve.
+    """
+    from ...core.glass_curves import curve_from_descriptor  # noqa: PLC0415
+    from ..manufacturing.perturb import profile_of  # noqa: PLC0415
+    prof = profile_of(element)
+    spans = [sp for sp in prof["spans"] if sp.get("short_label") == label]
+    if len(spans) != 1:
+        raise ExportError(f"{len(spans)} faces labelled {label!r}: an export takes one")
+    sp = spans[0]
+    pts = np.asarray(prof["points"][sp["index_start"]:sp["index_end"]], dtype=float)
+    desc = sp.get("curve")
+    if desc is None or desc.get("type") == "line" or len(pts) < 2:
+        raise ExportError(f"face {label!r} is straight: a flat face needs no asphere")
+    if desc["type"] == "circle":
+        c, r = np.asarray(desc["center"], dtype=float), float(desc["radius"])
+        ang = np.unwrap(np.arctan2(pts[:, 1] - c[1], pts[:, 0] - c[0]))
+        th = np.linspace(ang[0], ang[-1], count)
+        P = c + r * np.stack([np.cos(th), np.sin(th)], axis=1)
+        T = np.sign(ang[-1] - ang[0]) * np.stack([-np.sin(th), np.cos(th)], axis=1)
+        return P, T
+    curve = curve_from_descriptor(desc, tuple(pts[0]), tuple(pts[-1]))
+    ps = np.linspace(curve.p_start, curve.p_end, count)
+    P = np.array([curve.point(q) for q in ps])
+    T = np.array([curve.deriv(q) for q in ps]) * (1.0 if curve.p_end > curve.p_start else -1.0)
+    return P, T / np.linalg.norm(T, axis=1, keepdims=True)
+
+
+def _against(fit: "ScanFit", P: np.ndarray, T: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+    """The sag (mm, along the fit's axis) and slope (rad) residuals of design points P with tangents T (mm)
+    against the fitted asphere."""
+    a, v = np.asarray(fit.axis), np.asarray(fit.vertex)
+    left = np.array([-a[1], a[0]])
+    s, z = (P - v) @ left, (P - v) @ a
+    sag = z - _sag_of(fit, s)
+    design = np.arctan2(T @ a, T @ left)
+    design = np.where(np.abs(design) > math.pi / 2, design - math.copysign(math.pi, 1.0) * np.sign(design), design)
+    slope = design - np.arctan(_sag_slope_of(fit, s))
+    return sag, slope
+
+
+@dataclass(frozen=True)
+class ExportedSurface:
+    """A designed face fitted with an even asphere (Schaub eq. 1.6), in mm, and how well.
+
+    Attributes:
+        face: Its label. mm_per_unit: The scale it was exported at.
+        radius_mm, conic, coefficients: The asphere (coefficients in the descriptor's order, from s**2, the
+            first 0; mm units: z = c s² / (1 + √(1 − (1 + K) c² s²)) + Σ a_i s^(2i)).
+        sag_rms_um, sag_max_um: The face's departure from the asphere, on the check points.
+        slope_rms_urad, slope_max_urad: The angle between the face's normal and the asphere's, likewise.
+        tolerance: The sag (µm) and slope (µrad) it was checked against; within: whether both hold.
+        bfs_radius_mm, bfs_departure_um: The best-fit sphere and the face's largest departure from it.
+        fit: The `ScanFit` (vertex, axis, correlations, warnings).
+        fit_points, check_points: How many points it was fitted on and checked on.
+    """
+
+    face: str
+    mm_per_unit: float
+    radius_mm: Optional[float]
+    conic: float
+    coefficients: Tuple[float, ...]
+    sag_rms_um: float
+    sag_max_um: float
+    slope_rms_urad: float
+    slope_max_urad: float
+    tolerance: Dict[str, float]
+    within: bool
+    bfs_radius_mm: Optional[float]
+    bfs_departure_um: float
+    fit: "ScanFit"
+    fit_points: int
+    check_points: int
+
+    @property
+    def nearly_spherical(self) -> bool:
+        """The face departs from its best-fit sphere by less than the sag tolerance: it should be a sphere."""
+        return self.bfs_departure_um <= self.tolerance["sag_um"]
+
+    def descriptor(self) -> Dict[str, Any]:
+        """The fitted asphere as a curve descriptor in the design's units, placed where the face was."""
+        k = self.mm_per_unit
+        coeffs = [a * k ** (2 * i - 1) for i, a in enumerate(self.coefficients, start=1)]
+        lo, hi = self.fit.s_range
+        return AsphereCurve((self.fit.vertex[0] / k, self.fit.vertex[1] / k), self.fit.axis,
+                            None if self.radius_mm is None else self.radius_mm / k, self.conic, coeffs,
+                            lo / k, hi / k).descriptor()
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"face": self.face, "mm_per_unit": self.mm_per_unit, "radius_mm": self.radius_mm,
+                "conic": self.conic, "coefficients": list(self.coefficients), "sag_rms_um": self.sag_rms_um,
+                "sag_max_um": self.sag_max_um, "slope_rms_urad": self.slope_rms_urad,
+                "slope_max_urad": self.slope_max_urad, "tolerance": dict(self.tolerance), "within": self.within,
+                "bfs_radius_mm": self.bfs_radius_mm, "bfs_departure_um": self.bfs_departure_um,
+                "nearly_spherical": self.nearly_spherical, "fit_points": self.fit_points,
+                "check_points": self.check_points, "fit": self.fit.summary()}
+
+    def describe(self) -> str:
+        r = "flat" if self.radius_mm is None else f"R {self.radius_mm:.6g} mm"
+        terms = ", ".join(f"A{2 * i} {a:.4e}" for i, a in enumerate(self.coefficients, start=1) if i > 1)
+        verdict = "within" if self.within else "OUTSIDE"
+        return (f"face {self.face}: {r}, K {self.conic:.6g}" + (f", {terms}" if terms else "") + "\n"
+                f"  on {self.check_points} points: sag {self.sag_rms_um:.3g} µm rms, {self.sag_max_um:.3g} µm max; "
+                f"normal {self.slope_rms_urad:.3g} µrad rms, {self.slope_max_urad:.3g} µrad max: {verdict} "
+                f"{self.tolerance['sag_um']:g} µm, {self.tolerance['slope_urad']:g} µrad\n"
+                f"  best-fit sphere R {self.bfs_radius_mm if self.bfs_radius_mm is None else round(self.bfs_radius_mm, 4)} mm, "
+                f"departure {self.bfs_departure_um:.3g} µm" + (" (should be a sphere)" if self.nearly_spherical else ""))
+
+
+def best_fit_sphere_departure(points_mm: np.ndarray) -> Tuple[Optional[float], float]:
+    """The best-fit sphere (circle) of a face's points, mm, and their largest departure from it, µm."""
+    f = fit_scan_asphere(np.asarray(points_mm, dtype=float), terms=0, conic=0.0)
+    return f.radius, float(np.max(np.abs(f.residual_um)))
+
+
+def export_surface(element: Any, face: str, scale: Any, *, terms: Optional[int] = None, max_terms: int = 6,
+                   conic: Optional[float] = None, fit_points: int = 41, check_points: int = 401,
+                   sag_tolerance_um: float = EXPORT_SAG_UM, slope_tolerance_urad: float = EXPORT_SLOPE_URAD,
+                   accept: bool = False) -> ExportedSurface:
+    """A designed face fitted with an even asphere for the toolmaker, checked between its fitted points.
+
+    Args:
+        element: The designed glass. face: The face's label (``S1``, ``N``...).
+        scale: mm per design unit (a ``PhysicalScale``).
+        terms, max_terms, conic: As ``fit_scan_asphere`` (the terms chosen by the RMS's gain when not given).
+        fit_points, check_points: Points of the face fitted on, and checked on (between them).
+        sag_tolerance_um, slope_tolerance_urad: What the fit must hold on the check points.
+        accept: Return a fit outside its tolerance (marked) instead of refusing it.
+
+    Raises:
+        ExportError: The face cannot be sampled, or the fit is outside its tolerance (unless ``accept``).
+    """
+    from ..manufacturing.scale import require_scale  # noqa: PLC0415
+    scale = require_scale(scale, what="export_surface")
+    if check_points < fit_points:
+        raise ExportError("export_surface: the check is on at least as many points as the fit")
+    k = float(scale.mm(1.0))
+    Pf, _ = face_samples(element, face, fit_points)
+    Pc, Tc = face_samples(element, face, check_points)
+    fit = fit_scan_asphere(Pf * k, terms=terms, max_terms=max_terms, conic=conic)
+    sag, slope = _against(fit, Pc * k, Tc)
+    sag_um, slope_urad = np.abs(sag) * 1e3, np.abs(slope) * 1e6
+    tol = {"sag_um": float(sag_tolerance_um), "slope_urad": float(slope_tolerance_urad)}
+    within = bool(sag_um.max() <= tol["sag_um"] and slope_urad.max() <= tol["slope_urad"])
+    bfs_r, bfs_dep = best_fit_sphere_departure(Pc * k)
+    out = ExportedSurface(face, k, fit.radius, fit.conic, tuple(fit.coefficients),
+                          float(np.sqrt(np.mean(sag_um ** 2))), float(sag_um.max()),
+                          float(np.sqrt(np.mean(slope_urad ** 2))), float(slope_urad.max()), tol, within, bfs_r,
+                          bfs_dep, fit, int(fit_points), int(check_points))
+    if not within and not accept:
+        raise ExportError(f"face {face!r}: the asphere departs from the design by {out.sag_max_um:.3g} µm "
+                          f"(tolerance {tol['sag_um']:g}) and its normal by {out.slope_max_urad:.3g} µrad "
+                          f"(tolerance {tol['slope_urad']:g}) between the fitted points: more terms, or accept=True")
+    return out
+
+
+def _in_design_units(desc: Dict[str, Any], k: float) -> Dict[str, Any]:
+    """A descriptor in mm (``scanned_face``'s) in design units, ``k`` mm per unit."""
+    d = dict(desc)
+    if d["type"] == "asphere":
+        d["vertex"] = [v / k for v in d["vertex"]]
+        d["radius"] = None if d["radius"] is None else d["radius"] / k
+        d["coefficients"] = [a * k ** (2 * i - 1) for i, a in enumerate(d["coefficients"], start=1)]
+    else:
+        d["points"] = [[x / k, y / k] for x, y in d["points"]]
+    return d
+
+
+def reimported_glass(element: Any, exports: Sequence[ExportedSurface], scene: Any, *, model: str = "fitted",
+                     smoothing_mm: Optional[float] = None, n: Optional[float] = None,
+                     name: Optional[str] = None) -> Any:
+    """The element with each exported face replaced by what the toolmaker was sent, read back through
+    ``scanned_face``: ``"fitted"`` the asphere, ``"as_measured"`` the asphere plus its residual's even part
+    (the design again, smoothed over ``smoothing_mm``: by default 1 mm, or two of the fit's mean point spacings
+    if wider). Each face keeps its ends' heights across the axis; the straight spans next to it follow its
+    ends.
+
+    Raises:
+        ExportError: A face not found once, a model ``scanned_face`` refuses, or a new outline that is not a
+            valid glass.
+    """
+    from ..manufacturing.perturb import profile_of, replace_faces  # noqa: PLC0415
+    from ..manufacturing.sourced import ManufacturingError  # noqa: PLC0415
+    from ..prisms.base_prism import BasePrism  # noqa: PLC0415
+    prof = profile_of(element)
+    changes = {}
+    for e in exports:
+        found = [j for j, sp in enumerate(prof["spans"]) if sp.get("short_label") == e.face]
+        if len(found) != 1:
+            raise ExportError(f"{len(found)} faces labelled {e.face!r} in the element: a re-import takes one")
+        sp = prof["spans"][found[0]]
+        k = e.mm_per_unit
+        lo, hi = e.fit.s_range
+        smooth = max(1.0, 2.0 * abs(hi - lo) / max(1, e.fit_points - 1)) if smoothing_mm is None else smoothing_mm
+        try:
+            desc = _in_design_units(scanned_face(e.fit, model, vertex=tuple(e.fit.vertex), axis=tuple(e.fit.axis),
+                                                 smoothing_mm=smooth), k)
+        except ValueError as exc:
+            raise ExportError(f"face {e.face!r}: {exc}") from None
+        a = np.asarray(e.fit.axis, dtype=float)
+        left, v = np.array([-a[1], a[0]]), np.asarray(e.fit.vertex, dtype=float) / k
+        ends = [float((np.asarray(prof["points"][j]) - v) @ left) for j in (sp["index_start"], sp["index_end"] - 1)]
+        if desc["type"] == "asphere":
+            c = AsphereCurve(tuple(desc["vertex"]), tuple(desc["axis"]), desc["radius"], desc["conic"],
+                             desc["coefficients"], min(ends), max(ends))
+            start, end = c.point(ends[0]), c.point(ends[1])
+        else:
+            if ends[0] > ends[1]:
+                desc["points"] = desc["points"][::-1]
+                desc["tangents"] = [[-x, -y] for x, y in desc["tangents"][::-1]]
+            start, end = desc["points"][0], desc["points"][-1]
+        changes[found[0]] = (start, end, desc)
+    n0 = float(n if n is not None else getattr(element, "refIndex", float("nan")))
+    try:
+        replace_faces(prof, changes)
+        glass = BasePrism.from_profile(scene, prof, n=n0, normal_tol=1e-4, sag_tol=1e-6)
+    except (ManufacturingError, ValueError) as exc:
+        raise ExportError(f"the re-imported faces do not make a valid glass: {exc}") from None
+    glass.name = name if name is not None else getattr(element, "name", None)
+    return glass
+
+
+# --- metrology ---------------------------------------------------------------------------------
+
+def runout_to_decenter(runout_um: float, radius_mm: float, height_mm: float) -> Dict[str, float]:
+    """A face's run-out (total indicator reading, read normal to the face at ``height_mm`` from the axis while
+    the part turns about its datum axis) as the decenter of its centre of curvature: the centre circles the
+    axis at δ, which moves the face along its normal there by δ sin φ, sin φ = h / R, so TIR = 2 δ h / R and
+    δ = TIR R / (2 h); the face's tilt is δ / R [derived: the sphere's geometry].
+
+    Raises:
+        ValueError: A height that is not positive, or beyond the radius.
+    """
+    R, h = abs(float(radius_mm)), float(height_mm)
+    if not 0.0 < h <= R:
+        raise ValueError(f"the reading's height must be in (0, |R|], got {h} for R = {radius_mm}")
+    d_um = float(runout_um) * R / (2.0 * h)
+    return {"decenter_um": d_um, "tilt_urad": d_um / R * 1e3}
+
+
+def metrology_plan(exports: Sequence[ExportedSurface], gate_direction: Sequence[float], *,
+                   runout_um: Optional[float] = None, reading_fraction: float = 0.8) -> Dict[str, Any]:
+    """What to measure on a moulded part: per exported face, Schaub's two profile traces, one along the gate
+    direction and one across it (their fits compared by ``symmetry_record``), the sag and slope the measured
+    fit must hold (the export's tolerance less its own residual), and, with a run-out, the decenter it
+    implies (read at ``reading_fraction`` of the face's half width).
+
+    Raises:
+        ValueError: A gate direction with no length.
+    """
+    gx, gy = float(gate_direction[0]), float(gate_direction[1])
+    g = math.hypot(gx, gy)
+    if not g > 0:
+        raise ValueError("the gate direction has no length")
+    along, across = (gx / g, gy / g), (-gy / g, gx / g)
+    faces = []
+    for e in exports:
+        half = 0.5 * abs(e.fit.s_range[1] - e.fit.s_range[0])
+        entry = {"face": e.face, "traces": {"along_gate": list(along), "across_gate": list(across)},
+                 "trace_length_mm": 2 * half,
+                 "sag_budget_um": max(0.0, e.tolerance["sag_um"] - e.sag_max_um),
+                 "slope_budget_urad": max(0.0, e.tolerance["slope_urad"] - e.slope_max_urad)}
+        if runout_um is not None and e.radius_mm is not None:
+            h = reading_fraction * half
+            entry["runout"] = {"tir_um": float(runout_um), "height_mm": h,
+                               **runout_to_decenter(runout_um, e.radius_mm, h)}
+        faces.append(entry)
+    return {"faces": faces, "rule": "two traces per face, along the gate and across it; a revolve assumes they "
+                                   "agree, symmetry_record measures it"}
+
+
+__all__ = ["EXPORT_SAG_UM", "EXPORT_SLOPE_URAD", "ExportError", "ExportedSurface", "ProfileScan", "ScanFit",
+           "UNITS_MM", "best_fit_sphere_departure", "export_surface", "face_samples", "fit_record",
+           "fit_scan_asphere", "metrology_plan", "read_profile_scan", "reimported_glass", "residual_parts",
+           "runout_to_decenter", "scanned_face", "symmetry_record"]

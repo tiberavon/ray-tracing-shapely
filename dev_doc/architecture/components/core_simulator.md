@@ -49,10 +49,10 @@ only what it *returned*.
 
 | File | What it holds |
 |---|---|
-| `core/scene.py` | `Scene`: the container holding every object and every source, plus run-wide settings like ray density and the brightness below which a ray is dropped. |
-| `core/ray.py` | `Ray`: one straight segment of light, with its endpoints, brightness (split into two polarisations), wavelength, identifiers, and the fields above. |
+| `core/scene.py` | `Scene`: the container holding every object and every source, plus run-wide settings like ray density and the brightness below which a ray is dropped. An object added to a scene becomes that scene's (`add_object`), so it traces with these settings whichever scene it was built in (`KW-CORE-07`, Python-specific). |
+| `core/ray.py` | `Ray`: one straight segment of light, with its endpoints, brightness (split into two polarisations), wavelength, identifiers, and the fields above; the GRIN medium it is in (`body_merging_obj`, upstream's) and, Python-specific, an RK4 GRIN step's state (`grin_state`). |
 | `core/ray_lineage.py` | `RayLineage`: the parent/child index over all segments, with queries for ancestors, children, leaves, and export to a standard graph library. |
-| `core/simulator.py` | `Simulator`: the queue loop, and the four places in it where a new segment is created from an old one. A new ray is queued only above a floor (`new_ray_floor`; by default the smaller of `1e-6` and the scene's threshold), a safety net for objects that do not drop their own dim rays (`C-CORE-03`). Each interaction adds one to a ray's `depth`, and the rays it spawns inherit it; past the scene's `max_ray_depth` (the JavaScript simulator's `maxRayDepth`, no limit by default) the ray is drawn up to the object it meets and ends there. |
+| `core/simulator.py` | `Simulator`: the queue loop, and the four places in it where a new segment is created from an old one. A new ray is queued only above a floor (`new_ray_floor`; by default the smaller of `1e-6` and the scene's threshold), a safety net for objects that do not drop their own dim rays (`C-CORE-03`). Each interaction adds one to a ray's `depth`, and the rays it spawns inherit it; past the scene's `max_ray_depth` (the JavaScript simulator's `maxRayDepth`, no limit by default) the ray is drawn up to the object it meets and ends there. A ray's GRIN medium and step state go with it to the objects' intersection tests and through each interaction (upstream mutates the ray in place); an object that knows the incident segment's index better after the interaction sets `incident_medium_index` (a GRIN step cut short at the boundary), and an object's in-place step can name its interaction (`'grin'`) instead of `'reflect'` (`C-GRIN-04`). |
 | `core/geometry.py` | Shared geometric helpers used by the objects. |
 
 ## What it produces
@@ -89,6 +89,7 @@ checks it.
 | `C-CORE-02` | **Relies** on it. A detector never ends a ray — light passes through and is counted — and the engine must not treat a detector crossing as a termination. |
 | `C-CORE-03` | **Owns** it. The floor under which a new ray is not queued never cuts finer than the scene's threshold asks, and can be set per run. |
 | `C-CORE-04` | **Owns** it, with `core_scene_objects`' `Glass`. A ray an object absorbs as undefined is counted, recorded (`undefined_behavior_events`), flagged on its segment and warned; a ray meeting a glass outline at a smooth or shallow vertex (normals within 30°) is traced on with the bisector normal (`KW-CORE-06`). |
+| `C-GRIN-04` | **Carries** it. The GRIN medium and an RK4 step's state reach the glass's intersection test and its incident handling, and the incident segment's index set after a cut-short step is the one the lineage keeps. |
 | `C-LINEAGE-01` | **Owns** it. The lineage is a proper family tree: one parent per segment, no loops, and a parent is always registered before any child of it can exist. A segment is registered before the object it meets is asked for its children, so this holds without a separate check, whatever the queue's order. |
 
 ## How it is shipped

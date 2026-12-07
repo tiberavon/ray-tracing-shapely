@@ -126,7 +126,7 @@ from __future__ import annotations
 import copy
 import math
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from ..analysis import scene_file as sf
 from ..core.key_path import get_by_key_path, set_by_key_path
@@ -206,6 +206,8 @@ class SceneEditor:
         self._trace_note: Optional[str] = None
         self.sculpt: Optional[SculptSession] = None
         self.browse: Optional[Dict[str, Any]] = None
+        #: A molded part's wall map and cooling wall, drawn as the wall layer when set.
+        self.walls: Optional[Tuple[Any, Any]] = None
         self.center = MousePoint(0.0, 0.0)
         if path is not None:
             self.scene = self._read(path)
@@ -322,6 +324,9 @@ class SceneEditor:
                             object_label_font_size=f"{11 * px:.6g}px", point_radius=5 * px)
         if self.sculpt is not None:
             self._draw_sculpt(renderer, px)
+        if self.walls is not None:
+            from ..analysis.wall_layer import draw_wall_layer  # noqa: PLC0415
+            draw_wall_layer(renderer, self.walls[0], self.walls[1], pixel=px)
         from ..analysis.axis_layer import draw_axis_layer  # noqa: PLC0415
         draw_axis_layer(renderer, self.scene, pixel=px)
         return renderer.to_string()

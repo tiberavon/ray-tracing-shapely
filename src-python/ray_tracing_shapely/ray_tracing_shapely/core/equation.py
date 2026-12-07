@@ -340,75 +340,70 @@ def _evaluate_latex_impl(latex: str, additional_context: Dict[str, Any] = None) 
     preprocessed = preprocess_latex(latex)
 
     try:
-        # Combine default context with additional context
         context = DEFAULT_CONTEXT.copy()
         if additional_context:
             context.update(additional_context)
-
-        # Parse the expression using parse_expr with implicit multiplication support
-        # Create symbols for common variables
-        locals_dict = {
-            't': sp.Symbol('t'),
-            'x': sp.Symbol('x'),
-            'y': sp.Symbol('y'),
-            'z': sp.Symbol('z'),
-            'r': sp.Symbol('r'),
-            'theta': sp.Symbol('theta'),
-            'phi': sp.Symbol('phi'),
-        }
-        locals_dict.update(context)
-
-        # Use parse_expr with transformations for implicit multiplication
-        # This allows expressions like "2t" to be interpreted as "2*t"
-        transformations = standard_transformations + (implicit_multiplication_application, convert_xor)
-        expr = parse_expr(preprocessed, local_dict=locals_dict, transformations=transformations)
-
-        # Get the free symbols (variables) in the expression
-        symbols = expr.free_symbols
-
-        # Filter out known constants (they shouldn't be treated as variables)
-        constant_names = {'pi', 'e', 'E', 'PI'}
-        symbols = {s for s in symbols if s.name not in constant_names}
-
-        # Create a lambdified function
-        # Convert SymPy expression to a numerical function
-        if symbols:
-            # Sort symbols by name for consistent parameter order
-            sorted_symbols = sorted(symbols, key=lambda s: s.name)
-
-            # Lambdify the expression with math module for better performance
-            # Create custom namespace with our custom functions
-            # Use sech_numeric for lambdify (numeric evaluation)
-            custom_namespace = {
-                'sech': sech_numeric,  # Use numeric version for lambdify
-                'pi': math.pi,
-                'e': math.e,
-                'E': math.e,
-                'PI': math.pi,
-            }
-
-            func = sp.lambdify(sorted_symbols, expr, modules=[custom_namespace, 'math'])
-
-            # Create a wrapper that accepts keyword arguments
-            def wrapper(**kwargs):
-                # Extract values for each symbol in the correct order
-                args = []
-                for sym in sorted_symbols:
-                    if sym.name not in kwargs:
-                        raise ValueError(f"Missing required variable: {sym.name}")
-                    args.append(kwargs[sym.name])
-
-                return func(*args)
-
-            return wrapper
-        else:
-            # Expression has no variables, just return the constant value
-            value = float(expr.evalf(subs={sp.Symbol(k): v for k, v in context.items() if isinstance(v, (int, float))}))
-            return lambda **_kwargs: value
-
+        return sympy_to_function(latex_to_sympy(latex, additional_context), context)
     except Exception as e:
         # If parsing fails, try to provide helpful error message
         raise ValueError(f"Failed to parse expression '{latex}' (preprocessed: '{preprocessed}'): {str(e)}")
+
+
+# =====================================================================
+# PYTHON-SPECIFIC: the parse and the lambdify of _evaluate_latex_impl, apart,
+# so a caller can differentiate the expression in between (BaseGrinGlass's
+# gradient: upstream differentiates with math.js, this port with SymPy).
+# =====================================================================
+def latex_to_sympy(latex: str, additional_context: Dict[str, Any] = None) -> "sp.Expr":
+    """A LaTeX expression as a SymPy expression, parsed as `evaluate_latex` parses it."""
+    preprocessed = preprocess_latex(latex)
+    context = DEFAULT_CONTEXT.copy()
+    if additional_context:
+        context.update(additional_context)
+    locals_dict = {
+        't': sp.Symbol('t'),
+        'x': sp.Symbol('x'),
+        'y': sp.Symbol('y'),
+        'z': sp.Symbol('z'),
+        'r': sp.Symbol('r'),
+        'theta': sp.Symbol('theta'),
+        'phi': sp.Symbol('phi'),
+    }
+    locals_dict.update(context)
+    # parse_expr with transformations for implicit multiplication ("2t" is 2*t)
+    transformations = standard_transformations + (implicit_multiplication_application, convert_xor)
+    return parse_expr(preprocessed, local_dict=locals_dict, transformations=transformations)
+
+
+def sympy_to_function(expr: "sp.Expr", context: Dict[str, Any] = None) -> Callable:
+    """A SymPy expression as a function of keyword arguments, one per free symbol (extra ones ignored)."""
+    context = context if context is not None else DEFAULT_CONTEXT
+    # Filter out known constants (they shouldn't be treated as variables)
+    constant_names = {'pi', 'e', 'E', 'PI'}
+    symbols = {s for s in expr.free_symbols if s.name not in constant_names}
+    if not symbols:
+        value = float(expr.evalf(subs={sp.Symbol(k): v for k, v in context.items() if isinstance(v, (int, float))}))
+        return lambda **_kwargs: value
+    # Sort symbols by name for consistent parameter order
+    sorted_symbols = sorted(symbols, key=lambda s: s.name)
+    custom_namespace = {
+        'sech': sech_numeric,  # Use numeric version for lambdify
+        'pi': math.pi,
+        'e': math.e,
+        'E': math.e,
+        'PI': math.pi,
+    }
+    func = sp.lambdify(sorted_symbols, expr, modules=[custom_namespace, 'math'])
+
+    def wrapper(**kwargs):
+        args = []
+        for sym in sorted_symbols:
+            if sym.name not in kwargs:
+                raise ValueError(f"Missing required variable: {sym.name}")
+            args.append(kwargs[sym.name])
+        return func(*args)
+
+    return wrapper
 
 
 def evaluate_latex(latex: str, additional_context: Dict[str, Any] = None) -> Callable:

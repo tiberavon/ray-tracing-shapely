@@ -167,6 +167,14 @@ RUNS.mkdir(exist_ok=True)
 - **The last cell names the notebook's kind** for the documentation
   (`-> tag: how-to`). *Our own.*
 
+### A stream's notebooks carry its number
+
+A notebook written for a roadmap stream starts its name with the stream's
+number and an underscore (`33_` for stream 33), then its own name. Its generator is `_gen_<stream>_<name>_nb.py` and its save
+folder `_<stream>_<name>_runs/`. A stream's notebooks then sort together and
+say where they come from. Notebooks from before stream 33 keep their names.
+*Our own.*
+
 ### The notebook is the source
 
 The notebook is what is edited and reviewed, as in nbdev. A notebook may be

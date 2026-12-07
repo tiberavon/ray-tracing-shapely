@@ -20,6 +20,7 @@ architecture/00_component_map
 architecture/01_ports
 architecture/03_alphabet
 architecture/02_conventions
+architecture/04_references
 ```
 
 ```{toctree}

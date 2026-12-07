@@ -25,10 +25,50 @@ On top of that sit layers the original simulator does not have:
 - **Ray lineage as a graph** — parent/child tracking, structural path
   signatures, bidirectional tracing that connects a forward tree from the
   sources to a backward tree from the detector.
-- **Nonimaging design** — CPC-family concentrators (DTIRC, angle transformer,
-  RXI) and Miñano–Benítez Simultaneous Multiple Surface profile construction
-  (RR / RX / XR / RXI), on a reusable plane-curve toolbox. Surfaces are built from
-  optical requirements, not from vertices typed in by hand.
+- **Nonimaging design** — surfaces built from optical requirements, not from
+  vertices typed in by hand, on a reusable plane-curve toolbox, following
+  Chaves's *Introduction to Nonimaging Optics*:
+  - CPC-family concentrators (DTIRC, angle transformer, RXI);
+  - Miñano–Benítez Simultaneous Multiple Surface (SMS) construction (RR, RX,
+    XR, XX, RXI) to points, planes or any sampled wavefront, with thin-edge
+    lenses and the optical path length adjustment for asymmetric designs;
+  - optics for a prescribed intensity or irradiance;
+  - aplanatic optics (the RX, RR, XR and XX from one marcher);
+  - Köhler integrators, whose output keeps its shape when the source moves or
+    changes: channelled lenses and mirrors, the shell mixer, two-plate
+    channels, and a solar Köhler concentrator.
+
+  A Köhler optic is checked for what it is for: each channel's share against
+  its étendue, the crosstalk, and whether the pattern keeps its shape as the
+  source moves.
+- **Manufacturability** — whether a design can be moulded, and what moulding
+  does to its light, measured on the design, following Schaub et al.'s
+  *Molded Optics* and Mäkinen's cost model in the *Handbook of Plastic
+  Optics*. Every number carries its source and says whether it is cited or
+  assumed:
+  - the moulded materials and tolerances as tables, and the physical scale of
+    a design;
+  - the cooling wall, the cycle time as a band, and the cost of moulding,
+    coating and tooling;
+  - the design-for-moulding rules, checked against the traced clear aperture;
+  - tolerances, shrink, sink, water uptake and heat as optical errors, each
+    re-traced, with a Monte Carlo and its yield into the cost;
+  - stray light path by path, in 2D and in 3D: ghosts, a flange's TIR path,
+    finishes (AR, black, ground), a rough face's Harvey scatter and the bulk's
+    haze;
+  - making a part thinner (dead glass cut away, a split assembly, periodic
+    Köhler channels), and a face exported as an even asphere, checked between
+    its points.
+- **GRIN and the étendue of a sheet** — gradient-index glasses in the 2D scene,
+  stepped by the original simulator's Euler step or by RK4, with the optical
+  path read from the lineage; skew rays of a revolved GRIN part traced in its
+  section; the étendue of a sheet of rays; intensity laws for a uniformly lit
+  plane, and the field of a polygonal source.
+- **Symmetry and misalignment** — a symmetry axis in the scene, with elements
+  attached to it by an offset, a decenter and a tilt, and exported together as
+  one revolved assembly. A misalignment is measured against the axis: the net
+  flux across it, the étendue's sensitivity, and tolerance sweeps of how much
+  light is collected and where it goes.
 - **Lenses and aspheres** — labelled singlets, LED collimators (a TIR lens and
   a Fresnel lens) and exact even aspheres as glass edges, with the
   coefficients in Zemax's and Optiland's order. A lens face measured by a
@@ -229,6 +269,43 @@ The code is documented in two layers, both shipped with the package:
 Docstrings cite both, so a question that starts in the code has somewhere to
 go.
 
+## References
+
+The design methods are those of these books, and the tests check the library
+against their worked examples. The code cites them by chapter, section,
+equation and figure.
+
+- Julio Chaves, *Introduction to Nonimaging Optics*, 2nd ed. CRC Press, 2015.
+  [doi:10.1201/b18785](https://doi.org/10.1201/b18785). The étendue and flow
+  lines, the SMS method, prescribed-output optics, aplanatic and Köhler optics.
+- Roland Winston, Juan C. Miñano and Pablo Benítez, *Nonimaging Optics*.
+  Elsevier Academic Press, 2005.
+  [doi:10.1016/B978-0-12-759751-5.X5000-3](https://doi.org/10.1016/B978-0-12-759751-5.X5000-3).
+- Ángel García-Botella, Roland Winston and Lun Jiang, *Field Theory of
+  Nonimaging Optics*. CRC Press, 2024.
+  [doi:10.1201/9780367551605](https://doi.org/10.1201/9780367551605). The
+  vector flux and its flow lines.
+- Roy Henderson and Karl Schulmeister, *Laser Safety*. Institute of Physics
+  Publishing, 2004. The worked examples the laser-safety routines are checked
+  against.
+
+The eye-safety layer implements these standards, and two elements are drawn
+from patents:
+
+- IEC 60825-1:2001 (edition 1.2), *Safety of laser products – Part 1*, as
+  Henderson and Schulmeister present it.
+- IEC 62471:2006, *Photobiological safety of lamps and lamp systems*.
+- Directive 2006/25/EC (artificial optical radiation), and the European
+  Commission's *Non-binding guide to good practice for implementing Directive
+  2006/25/EC*, 2011, [doi:10.2767/74218](https://doi.org/10.2767/74218), whose
+  worked examples the lamp assessments are checked against.
+- ANSI/IES TM-25-13, the ray file format a measured LED is read from.
+- US 7,762,697 B2 (the TIR collimator) and US 7,255,467 B2 (a headlamp
+  projector unit, a test case of the 3D bridge).
+
+`dev_doc/architecture/04_references.md` gives the full entries and the short
+forms the code uses.
+
 ## Citing
 
 If you use this software, please cite **both** this project and the Ray Optics
@@ -254,8 +331,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 370 source files, **37 are translations** of
-that project — the ray-tracing engine and its scene objects — and **333
+Of this distribution's 423 source files, **39 are translations** of
+that project — the ray-tracing engine and its scene objects — and **384
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

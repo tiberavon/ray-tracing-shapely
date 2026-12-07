@@ -431,7 +431,8 @@ class BaseGlass(BaseSceneObj):
         n1: float,
         surface_merging_objs: List['BaseGlass'],
         body_merging_obj: Optional['BaseGlass'] = None,
-        verbose: int = 0
+        verbose: int = 0,
+        reflect_scale: float = 1.0
     ) -> Optional[SimulationReturn]:
         """
         Perform refraction calculation at the glass surface.
@@ -450,6 +451,8 @@ class BaseGlass(BaseSceneObj):
             n1: The effective refractive index ratio (before surface merging).
             surface_merging_objs: Glass objects to be merged with current object.
             body_merging_obj: The GRIN glass object for body merging (if any).
+            reflect_scale: PYTHON-SPECIFIC: the Fresnel reflectances times this (an AR-coated
+                edge, ``Glass.edge_finish``); 1 for a bare surface.
 
         Returns:
             Optional[SimulationReturn]: The return value depends on the situation:
@@ -605,7 +608,7 @@ class BaseGlass(BaseSceneObj):
                 ray.p2 = geometry.point(refl_x, refl_y)
 
             if body_merging_obj:
-                ray.bodyMergingObj = body_merging_obj
+                ray.body_merging_obj = body_merging_obj
 
             # =====================================================================
             # PYTHON-SPECIFIC FEATURE: TIR Tracking
@@ -630,8 +633,9 @@ class BaseGlass(BaseSceneObj):
             # reflection off: all the light is refracted. A glass class with
             # defaults of its own and no such key reflects, as upstream's.
             if getattr(self, 'partialReflect', True):
-                R_s = ((n1 * cos1 - cos2) / (n1 * cos1 + cos2)) ** 2
-                R_p = ((n1 * cos2 - cos1) / (n1 * cos2 + cos1)) ** 2
+                # PYTHON-SPECIFIC: reflect_scale lowers both for an AR-coated edge.
+                R_s = reflect_scale * ((n1 * cos1 - cos2) / (n1 * cos1 + cos2)) ** 2
+                R_p = reflect_scale * ((n1 * cos2 - cos1) / (n1 * cos2 + cos1)) ** 2
             else:
                 R_s = 0.0
                 R_p = 0.0
@@ -705,7 +709,7 @@ class BaseGlass(BaseSceneObj):
             ray2.interaction_type = 'reflect'
 
             if body_merging_obj:
-                ray2.bodyMergingObj = body_merging_obj
+                ray2.body_merging_obj = body_merging_obj
 
             # Check if reflected ray is bright enough to keep
             # =====================================================================
@@ -805,8 +809,10 @@ class BaseGlass(BaseSceneObj):
                 ray3.is_grazing_result__transm = True
                 ray.caused_grazing__transm = True
 
-            if body_merging_obj:
-                ray3.bodyMergingObj = body_merging_obj
+            # Upstream refracts the ray in place: it keeps its body merging object, as on_ray_enter /
+            # on_ray_exit left it (``body_merging_obj``, the one before, goes to the reflected rays).
+            if getattr(ray, 'body_merging_obj', None) is not None:
+                ray3.body_merging_obj = ray.body_merging_obj
 
             # Check if refracted ray is bright enough to continue
             # =====================================================================

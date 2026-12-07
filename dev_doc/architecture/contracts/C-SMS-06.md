@@ -35,7 +35,8 @@ ray there, which sets S_A.
   SMS normal and the normal of the curve through the top points alone
   (each point's curve: the exact quartic through it and its four nearest
   neighbours). It is bracketed around the guess (w1's ray run the same
-  thickness) and bisected to 1e-12.
+  thickness) and bisected to 1e-12. A beta under 1e-12 rad at the guess
+  (`BETA_ZERO`) is zero: the guess is kept.
 - **Symmetric fronts:** S_B = S_A exactly, beta zero, and the chain its own
   mirror image.
 - **A tilted beam** (±5° about a tilt of 1°, 3° or 6°): at S_B = S_A the SMS

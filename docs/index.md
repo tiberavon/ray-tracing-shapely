@@ -32,7 +32,7 @@ the promises that can be checked.
 :::{grid-item-card} Explanation
 :link: explanation/index
 :link-type: doc
-Why the code is shaped the way it is — thirty-six concepts, each a screen
+Why the code is shaped the way it is — thirty-eight concepts, each a screen
 or two, each cited from the code that realises it.
 :::
 ::::

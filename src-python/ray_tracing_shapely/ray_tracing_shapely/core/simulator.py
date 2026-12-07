@@ -642,6 +642,10 @@ class Simulator:
                     # =====================================================================
                     output_ray_geom.tir_count = getattr(ray, 'tir_count', 0)
                     output_ray_geom.is_tir_result = False  # Will be set by refract() if TIR occurs
+                    # The GRIN medium the ray is in (upstream's ray.bodyMergingObj, kept on the ray
+                    # object it mutates), and PYTHON-SPECIFIC an RK4 GRIN step's state (BaseGrinGlass).
+                    output_ray_geom.body_merging_obj = ray.body_merging_obj
+                    output_ray_geom.grin_state = ray.grin_state
 
                     # =====================================================================
                     # PYTHON-SPECIFIC FEATURE: Grazing Incidence Tracking - propagate flags
@@ -679,7 +683,7 @@ class Simulator:
                     if self.record_surface_hits:
                         incident_segment = self.ray_segments[segment_index]
                         for _hit_attr in ('hit_surface_uuid', 'hit_point',
-                                          'hit_normal', 'incident_angle'):
+                                          'hit_normal', 'incident_angle', 'hit_edge_index'):
                             if hasattr(output_ray_geom, _hit_attr):
                                 setattr(incident_segment, _hit_attr,
                                         getattr(output_ray_geom, _hit_attr))
@@ -689,6 +693,12 @@ class Simulator:
                     # glass resolved is marked on the segment and counted apart.
                     if isinstance(result, dict) and result.get('isUndefinedBehavior'):
                         self._declare_object_undefined(obj, incident_point, result, segment_index)
+                    # PYTHON-SPECIFIC (P-RAY-LINEAGE): an object that knows the incident segment's
+                    # index better than when the segment began (a GRIN step cut short at the
+                    # boundary: its optical path over its chord) sets it.
+                    _incident_index = getattr(output_ray_geom, 'incident_medium_index', None)
+                    if _incident_index is not None:
+                        self.ray_segments[segment_index].medium_index = _incident_index
                     _kink = getattr(output_ray_geom, 'hit_vertex_kink_deg', None)
                     if _kink is not None:
                         self.ray_segments[segment_index].hit_vertex_kink_deg = _kink
@@ -781,8 +791,9 @@ class Simulator:
                                 # PYTHON-SPECIFIC: Set lineage for TIR
                                 new_ray.interaction_type = 'tir'
                             else:
-                                # In-place modification without TIR (e.g., mirror reflection)
-                                new_ray.interaction_type = 'reflect'
+                                # In-place modification without TIR (e.g., mirror reflection; a GRIN
+                                # glass's step says 'grin')
+                                new_ray.interaction_type = getattr(output_ray_geom, 'interaction_type', None) or 'reflect'
                             # PYTHON-SPECIFIC: Propagate medium_index (P-RAY-LINEAGE) -- in-place
                             # mutation (mirrors, TIR) never crosses a medium boundary, so
                             # this always falls back to output_ray_geom's already-propagated
@@ -837,6 +848,9 @@ class Simulator:
         ray_geom.brightness_s = ray.brightness_s
         ray_geom.brightness_p = ray.brightness_p
         ray_geom.wavelength = ray.wavelength
+        # The GRIN medium the ray is in, and PYTHON-SPECIFIC an RK4 GRIN step's state (BaseGrinGlass)
+        ray_geom.body_merging_obj = ray.body_merging_obj
+        ray_geom.grin_state = ray.grin_state
 
         # First pass: find all intersections
         all_intersections = []
@@ -1040,6 +1054,9 @@ class Simulator:
             # Copy additional properties if present
             if hasattr(ray_data, 'gap'):
                 ray.gap = ray_data.gap
+            # The GRIN medium the ray is in, and PYTHON-SPECIFIC an RK4 GRIN step's state
+            ray.body_merging_obj = getattr(ray_data, 'body_merging_obj', None)
+            ray.grin_state = getattr(ray_data, 'grin_state', None)
             if hasattr(ray_data, 'isNew'):
                 ray.is_new = ray_data.isNew
             # The emitter's tags (PYTHON-SPECIFIC: source tracking), which every

@@ -13,9 +13,9 @@ Simulation project:
     doi:10.5281/zenodo.6386611
     Licensed under the Apache License, Version 2.0
 
-37 of this distribution's 370
+39 of this distribution's 423
 source files are translations of that work, each carrying both
-copyright notices in its own header. The remaining 333 were
+copyright notices in its own header. The remaining 384 were
 written for this project and carry only this project's notice.
 
 The translated files are:
@@ -39,7 +39,9 @@ The translated files are:
     ray_tracing_shapely/core/scene_objs/blocker/blocker.py
     ray_tracing_shapely/core/scene_objs/circle_obj_mixin.py
     ray_tracing_shapely/core/scene_objs/glass/__init__.py
+    ray_tracing_shapely/core/scene_objs/glass/circle_grin_glass.py
     ray_tracing_shapely/core/scene_objs/glass/glass.py
+    ray_tracing_shapely/core/scene_objs/glass/grin_glass.py
     ray_tracing_shapely/core/scene_objs/glass/ideal_lens.py
     ray_tracing_shapely/core/scene_objs/glass/spherical_lens.py
     ray_tracing_shapely/core/scene_objs/light_source/__init__.py

@@ -35,6 +35,11 @@ if TYPE_CHECKING:
     from ...geometry import Point
     from ...scene import Scene
 
+def _pxy(p):
+    """A point (a Point or a dict) as a pair."""
+    return (p.x, p.y) if hasattr(p, 'x') else (p['x'], p['y'])
+
+
 class Glass(BaseGlass):
     """
     Glass of arbitrary shape consisting of line segments, circular arcs, and
@@ -648,21 +653,160 @@ class Glass(BaseGlass):
                 'undefinedReason': incident_data.get('vertex_reason', 'incident on an edge point'),
             }
 
+        # PYTHON-SPECIFIC: with hit records on, the edge hit (the path entry it starts at), so a
+        # path's faces can be named (functional labels, finishes)
+        if getattr(ray, 'record_surface_hits', False):
+            ray.hit_edge_index = incident_data.get('edge_index')
+
         # PYTHON-SPECIFIC (KW-CORE-06): a vertex hit resolved by its probes is traced, and marked
         if incident_data.get('vertex_kink_deg') is not None:
             ray.hit_vertex_kink_deg = incident_data['vertex_kink_deg']
 
+        # PYTHON-SPECIFIC: scatter in the glass's bulk (``bulk_scatter``, e.g. haze): a segment that
+        # ends on the boundary from inside loses its share, re-emitted as rays of its own.
+        bulk = getattr(self, 'bulk_scatter', None)
+        extra = bulk.emit(self, ray, incident_point) if (bulk is not None and incident_type == 1) else []
+        result = self._face_interaction(ray, ray_index, incident_point, incident_data, incident_type, n1,
+                                        surface_merging_objs, verbose)
+        return self._with_extra_rays(result, ray, extra)
+
+    def _face_interaction(self, ray, ray_index, incident_point, incident_data, incident_type, n1,
+                          surface_merging_objs, verbose):
+        """What the edge does with the ray: its coating or finish, else refraction (upstream's)."""
         # PYTHON-SPECIFIC: a mirror-coated edge reflects, from either side, at its exact
         # normal, with no Fresnel split and no refraction: the glass handles its own
         # coating, so no separate mirror object lies on the edge (one would tie with it).
         if incident_type in (1, -1) and self.edge_reflects(incident_data.get('edge_index')):
             return self._reflect_at(ray, incident_point, incident_data['normal'])
 
+        # PYTHON-SPECIFIC: a surface finish on the edge (``edge_finish``): black paint absorbs,
+        # a ground face scatters, an AR coating lowers the Fresnel reflection; a finish object
+        # (one with a ``scatter`` method, e.g. a Harvey scatterer) does what it does.
+        finish = self.edge_finish(incident_data.get('edge_index')) if incident_type in (1, -1) else None
+        if finish == 'black':
+            self._record_hit(ray, incident_point, incident_data['normal'])
+            return {'newRays': [], 'isAbsorbed': True}
+        if finish == 'ground':
+            return self._scatter_at(ray, incident_point, incident_data['normal'], n1)
+        if finish is not None and not isinstance(finish, str):
+            return finish.scatter(self, ray, ray_index, incident_point, incident_data['normal'], n1,
+                                  surface_merging_objs, verbose=verbose)
+
         body_merging_obj = ray.body_merging_obj if hasattr(ray, 'body_merging_obj') else None
         return self.refract(
             ray, ray_index, incident_point, incident_data['normal'],
-            n1, surface_merging_objs, body_merging_obj, verbose=verbose
+            n1, surface_merging_objs, body_merging_obj, verbose=verbose,
+            reflect_scale=self.AR_REFLECT_SCALE if finish == 'ar' else 1.0
         )
+
+    @staticmethod
+    def _with_extra_rays(result, ray, extra):
+        """PYTHON-SPECIFIC: ``result`` with ``extra`` rays added. A ray changed in place (``None``: a
+        TIR, a coated edge) goes on as a new ray of its own beside them."""
+        if not extra:
+            return result
+        if result is None:
+            on = geometry.line(geometry.point(*_pxy(ray.p1)), geometry.point(*_pxy(ray.p2)))
+            for attr in ('brightness_s', 'brightness_p', 'wavelength', 'medium_index', 'gap',
+                         'body_merging_obj', 'is_tir_result', 'tir_count'):
+                if hasattr(ray, attr):
+                    setattr(on, attr, getattr(ray, attr))
+            on.interaction_type = 'tir' if getattr(ray, 'is_tir_result', False) else 'reflect'
+            return {'newRays': [on] + list(extra)}
+        result.setdefault('newRays', [])
+        result['newRays'] = list(result['newRays']) + list(extra)
+        return result
+
+    # =====================================================================================
+    # PYTHON-SPECIFIC: surface finishes. An edge can be AR-coated, painted black or ground
+    # (roughened), as a moulded part's faces are to control stray light (Schaub et al., Molded
+    # Optics, section 3.5.6). The finish is the glass's own, keyed by the path entry its edge
+    # starts at, as a mirror coating is; it is not written to a scene file.
+    # =====================================================================================
+
+    #: The finishes an edge can have by name; a finish object with a ``scatter`` method is also one
+    #: (``optical_elements/manufacturing/finishes.py``).
+    FINISHES = ('ar', 'black', 'ground')
+
+    #: An AR coating's reflectance over the bare surface's: Schaub section 3.5.6.1 models a visible AR
+    #: coating as 99 % transmission against 96 % uncoated, 1 % reflected against 4 %.
+    AR_REFLECT_SCALE = 0.25
+
+    #: Rays a ground face scatters into, on each side.
+    GROUND_RAYS = 9
+
+    def edge_finish(self, edge_index: Optional[int]) -> Any:
+        """PYTHON-SPECIFIC: the finish of the edge starting at path entry ``edge_index``
+        (``'ar'``, ``'black'``, ``'ground'``, or an object with a ``scatter`` method, such as
+        ``optical_elements.manufacturing.finishes.HarveyFinish``), or None for a bare polished edge."""
+        finishes = getattr(self, 'edge_finishes', None)
+        if not finishes or edge_index is None:
+            return None
+        return finishes.get(edge_index)
+
+    def _record_hit(self, ray: 'Ray', incident_point: Union['Point', Dict[str, float]],
+                    normal: Union['Point', Dict[str, float]]) -> None:
+        """PYTHON-SPECIFIC: record the hit on the ray, as the other interactions do."""
+        if not getattr(ray, 'record_surface_hits', False):
+            return
+        px = incident_point['x'] if isinstance(incident_point, dict) else incident_point.x
+        py = incident_point['y'] if isinstance(incident_point, dict) else incident_point.y
+        nx = normal['x'] if isinstance(normal, dict) else normal.x
+        ny = normal['y'] if isinstance(normal, dict) else normal.y
+        p1x = ray.p1['x'] if isinstance(ray.p1, dict) else ray.p1.x
+        p1y = ray.p1['y'] if isinstance(ray.p1, dict) else ray.p1.y
+        dx, dy = px - p1x, py - p1y
+        nlen, dlen = math.hypot(nx, ny), math.hypot(dx, dy)
+        ray.hit_surface_uuid = self._uuid
+        ray.hit_point = {'x': px, 'y': py}
+        ray.hit_normal = {'x': nx / nlen, 'y': ny / nlen}
+        ray.incident_angle = (math.acos(max(-1.0, min(1.0, abs(dx * nx + dy * ny) / (nlen * dlen))))
+                              if dlen > 0 else 0.0)
+
+    def _scatter_at(self, ray: 'Ray', incident_point: Union['Point', Dict[str, float]],
+                    normal: Union['Point', Dict[str, float]], n1: float) -> Dict[str, Any]:
+        """PYTHON-SPECIFIC: a ground (roughened) face. The share that crosses is an isotropic
+        diffuser's estimate [assumed]: (1 - R0) of it from the lower index, (1 - R0) / n² from
+        the higher, R0 the normal Fresnel reflectance of the index ratio n. It is scattered,
+        Lambertian, into ``GROUND_RAYS`` directions at equal angles with cosine weights. The rest
+        goes back as one ray along the face's normal [assumed]: scattered back as a fan, it would
+        meet the face again and branch without end."""
+        self._record_hit(ray, incident_point, normal)
+        px = incident_point['x'] if isinstance(incident_point, dict) else incident_point.x
+        py = incident_point['y'] if isinstance(incident_point, dict) else incident_point.y
+        nx = normal['x'] if isinstance(normal, dict) else normal.x
+        ny = normal['y'] if isinstance(normal, dict) else normal.y
+        p1x = ray.p1['x'] if isinstance(ray.p1, dict) else ray.p1.x
+        p1y = ray.p1['y'] if isinstance(ray.p1, dict) else ray.p1.y
+        nlen = math.hypot(nx, ny)
+        nx, ny = nx / nlen, ny / nlen
+        if (px - p1x) * nx + (py - p1y) * ny < 0:          # n along the ray: towards the far side
+            nx, ny = -nx, -ny
+        r0 = ((n1 - 1.0) / (n1 + 1.0)) ** 2
+        crossing = (1.0 - r0) / (n1 * n1 if n1 > 1.0 else 1.0)
+        k = self.GROUND_RAYS
+        angles = [(j + 0.5) / k * math.pi - math.pi / 2.0 for j in range(k)]
+        weights = [math.cos(a) for a in angles]
+        total = sum(weights)
+        medium = getattr(ray, 'medium_index', 1.0)
+        threshold = self.scene.get_min_brightness_threshold()
+        new_rays = []
+        for side, share, index, fan in ((1.0, crossing, medium / n1, zip(angles, weights)),
+                                        (-1.0, 1.0 - crossing, medium, [(0.0, total)])):
+            bx, by = side * nx, side * ny
+            for a, w in fan:
+                c, s = math.cos(a), math.sin(a)
+                dx, dy = bx * c - by * s, bx * s + by * c
+                out = geometry.line(geometry.point(px, py), geometry.point(px + dx, py + dy))
+                out.brightness_s = ray.brightness_s * share * w / total
+                out.brightness_p = ray.brightness_p * share * w / total
+                out.wavelength = ray.wavelength
+                out.medium_index = index
+                out.gap = True
+                out.interaction_type = 'scatter'
+                if out.brightness_s + out.brightness_p > threshold:
+                    new_rays.append(out)
+        return {'newRays': new_rays, 'isAbsorbed': True}
 
     def edge_reflects(self, edge_index: Optional[int]) -> bool:
         """PYTHON-SPECIFIC: whether the edge starting at path index ``edge_index`` is

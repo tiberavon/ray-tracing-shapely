@@ -51,7 +51,11 @@ spline is (a single polynomial through all of them strays from a surface
 this curved).
 
 A front is a point (`Front.point`) or a flat wavefront (`Front.plane`,
-through Q with the light's direction d), in the medium of its index.
+through Q with the light's direction d), in the medium of its index; or,
+on either side, the eikonal of one of those after a refracting curve
+(`Front.eikonal`, a `RefractedEikonal`): the wavefront inside a glass whose
+outer face is already designed, which is how the two faces of an air gap
+cut through an optic are solved between the outer faces it keeps.
 ===============================================================================
 """
 
@@ -64,7 +68,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 
 from .nonimaging_geometry import rfr
-from .sms_chain import PlaneTarget, PointTarget, SMSPoint, _orient_toward_travel, sms_chain_step
+from .sms_chain import EikonalTarget, PlaneTarget, PointTarget, SMSPoint, _orient_toward_travel, sms_chain_step
 
 Point = Tuple[float, float]
 
@@ -100,6 +104,14 @@ class Front:
         return cls("target", (0.0, 0.0), float(target.n), None, target)
 
     @classmethod
+    def eikonal(cls, eikonal, n: float) -> "Front":
+        """A front known by its eikonal after a refracting curve (a ``sms_chain.RefractedEikonal``, or any
+        callable P -> (optical path, unit direction at P, ...)), in the medium of index n behind the curve.
+        As an input front, the light comes from it along the eikonal's direction; as an output front, the
+        eikonal is that of the output traced back (light is reversible), and the light goes to it."""
+        return cls("eikonal", (0.0, 0.0), float(n), None, EikonalTarget(eikonal, n))
+
+    @classmethod
     def point(cls, G: Point, n: float = 1.0) -> "Front":
         return cls("point", (float(G[0]), float(G[1])), float(n))
 
@@ -114,13 +126,15 @@ class Front:
     def path_from(self, P: Point) -> float:
         """The optical path of the light from this (input) front to P."""
         self._input()
+        if self.kind == "eikonal":
+            return self.target.path(P)
         if self.kind == "point":
             return self.n * math.dist(self.at, P)
         return self.n * _dot((P[0] - self.at[0], P[1] - self.at[1]), self.d)
 
     def path_to(self, P: Point) -> float:
         """The optical path of the light from P to this (output) front."""
-        if self.kind == "target":
+        if self.kind in ("target", "eikonal"):
             return self.target.path(P)
         if self.kind == "point":
             return self.n * math.dist(self.at, P)
@@ -129,24 +143,29 @@ class Front:
     def source_in(self, P: Point) -> Point:
         """A point the light arriving at P from this (input) front comes from."""
         self._input()
+        if self.kind == "eikonal":
+            d = self.target.direction(P)                 # back toward the source
+            return (P[0] + d[0], P[1] + d[1])
         return self.at if self.kind == "point" else (P[0] - self.d[0], P[1] - self.d[1])
 
     def source_out(self, P: Point) -> Point:
         """A point the light traced back from this (output) front to P comes from."""
-        if self.kind == "target":
+        if self.kind in ("target", "eikonal"):
             d = self.target.direction(P)
             return (P[0] + d[0], P[1] + d[1])
         return self.at if self.kind == "point" else (P[0] + self.d[0], P[1] + self.d[1])
 
     def forward(self):
         """The target of light going to this (output) front."""
-        if self.kind == "target":
+        if self.kind in ("target", "eikonal"):
             return self.target
         return PointTarget(self.at, self.n) if self.kind == "point" else PlaneTarget(self.at, self.d, self.n)
 
     def backward(self):
         """The target of light traced back to this (input) front."""
         self._input()
+        if self.kind == "eikonal":
+            return self.target
         if self.kind == "point":
             return PointTarget(self.at, self.n)
         return PlaneTarget(self.at, (-self.d[0], -self.d[1]), self.n)
@@ -282,6 +301,8 @@ def symmetric_guess(w: Front, r: Front, p0: SMSPoint, n2: float, thickness: floa
     straight to r: S_A from a thickness, and the starting guess for S_B."""
     if w.kind == "point":
         d = _nrm((p0.p[0] - w.at[0], p0.p[1] - w.at[1]))
+    elif w.kind == "eikonal":
+        d = w.target.eikonal(p0.p)[1]
     else:
         d = w.d
     nn = _orient_toward_travel(p0.n, d)
@@ -290,6 +311,12 @@ def symmetric_guess(w: Front, r: Front, p0: SMSPoint, n2: float, thickness: floa
         raise PathAdjustError("symmetric_guess: total internal reflection at P0")
     B = (p0.p[0] + thickness * t[0], p0.p[1] + thickness * t[1])
     return w.path_from(p0.p) + n2 * thickness + r.path_to(B)
+
+
+#: A beta (radians) this small at the guess is zero: the chain's own rounding. Bracketing from it would find
+#: whichever root is nearest in the search, not the guess (a symmetric gap's chain, 1e-14 at the guess, gave
+#: a second root 0.0017 away).
+BETA_ZERO = 1e-12
 
 
 def adjust_path_lengths(w1: Front, w2: Front, r1: Front, r2: Front, p0: SMSPoint, n2: float, thickness: float,
@@ -325,7 +352,7 @@ def adjust_path_lengths(w1: Front, w2: Front, r1: Front, r2: Front, p0: SMSPoint
                               "each side: a thicker or thinner lens, or fewer steps")
     h = 0.01 * n2 * thickness
     lo = hi = None
-    if abs(b0) < 1e-15:
+    if abs(b0) < BETA_ZERO:
         lo = hi = guess
     else:
         for k in range(1, search + 1):
@@ -368,4 +395,4 @@ def chain_at(w1: Front, w2: Front, r1: Front, r2: Front, p0: SMSPoint, n2: float
                          mismatch_deg={"top": _mismatch(list(top)), "bottom": _mismatch(list(bottom))})
 
 
-__all__ = ["AdjustedChain", "Front", "PathAdjustError", "adjust_path_lengths", "chain_at", "symmetric_guess"]
+__all__ = ["BETA_ZERO", "AdjustedChain", "Front", "PathAdjustError", "adjust_path_lengths", "chain_at", "symmetric_guess"]

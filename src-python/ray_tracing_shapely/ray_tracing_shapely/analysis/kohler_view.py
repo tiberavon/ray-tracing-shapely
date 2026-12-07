@@ -45,7 +45,7 @@ lit point of the exit lenticulation sees the whole entrance lenticulation
 lit, and so radiates with the source's radiance toward the whole receiver.
 On R1R2 a channel's irradiance is then the field of a Lambertian segment,
 the lit part of its exit lenticulation, and outside R1R2 it is zero
-(Winston, Field Theory §3.4):
+(Field Theory §3.4):
 
     E(x) = L* sum_k J_lit(k)(x) . N   on R1R2,   0 outside.
 

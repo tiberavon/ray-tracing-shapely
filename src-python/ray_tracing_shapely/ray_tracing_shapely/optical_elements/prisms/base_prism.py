@@ -309,6 +309,80 @@ class BasePrism(PlacedMixin, CurvedGlass):
         label = self.get_functional_label(span.index)
         return label is not None and mechanisms.get(label[0]) is Mechanism.REFLECT
 
+    #: The kinds of event a design path names (a ray's ``interaction_type`` at a face).
+    PATH_KINDS = ("refract", "reflect", "tir", "scatter")
+
+    def design_paths(self) -> Tuple[Tuple[Tuple[str, str], ...], ...]:
+        """
+        The face sequences light is designed to take through the element, each a tuple of
+        (functional label, kind), kind one of ``PATH_KINDS``: a singlet's
+        (("S1", "refract"), ("S2", "refract")). Any other sequence that reaches a target is
+        stray light. A class declares its own (``_design_paths``); an element built from a
+        profile is given its source's with ``set_design_paths``. Empty if none is declared.
+        """
+        return tuple(tuple(step) for step in getattr(self, "_design_paths", ()))
+
+    def set_design_paths(self, paths: Any) -> None:
+        """
+        Declare the design paths (see ``design_paths``) on this instance.
+
+        Raises:
+            ValueError: A label the element does not have, or an unknown kind.
+        """
+        labels = {lab[0] for sp in self.spans if (lab := self.get_functional_label(sp.index))}
+        out = []
+        for path in paths:
+            steps = tuple((str(label), str(kind)) for label, kind in path)
+            for label, kind in steps:
+                if label not in labels:
+                    raise ValueError(f"design path {steps}: no edge labelled {label!r}; the labels: "
+                                     f"{', '.join(sorted(labels))}")
+                if kind not in self.PATH_KINDS:
+                    raise ValueError(f"design path {steps}: kind {kind!r} is not one of {', '.join(self.PATH_KINDS)}")
+            out.append(steps)
+        self._design_paths = tuple(out)
+
+    def edge_label(self, edge_index: Optional[int]) -> Optional[str]:
+        """
+        The functional short label of the edge that starts at path entry ``edge_index`` (a
+        ray's ``hit_edge_index``), or None.
+        """
+        if edge_index is None:
+            return None
+        span = next((sp for sp in self.spans if edge_index in sp.path_indices[:-1]), None)
+        label = self.get_functional_label(span.index) if span is not None else None
+        return label[0] if label else None
+
+    def set_finish(self, label: str, finish: Optional[str]) -> List[int]:
+        """
+        Give every edge with functional label ``label`` a surface finish: ``"ar"`` (AR-coated),
+        ``"black"`` (painted black: absorbs), ``"ground"`` (roughened: scatters), a finish object
+        (``manufacturing.finishes.HarveyFinish``: a rough face's Harvey scatter), or None (bare,
+        polished). See ``Glass.edge_finish``. The finish is not written to a scene file.
+
+        Returns:
+            The path entries the finish was set on.
+
+        Raises:
+            ValueError: An unknown finish, or no edge with that label.
+        """
+        if finish is not None and not hasattr(finish, "scatter") and finish not in self.FINISHES:
+            raise ValueError(f"finish {finish!r} is not one of {', '.join(self.FINISHES)}, a finish object "
+                             f"(one with a scatter method, e.g. manufacturing.finishes.HarveyFinish) or None")
+        starts = [sp.path_indices[0] for sp in self.spans
+                  if (self.get_functional_label(sp.index) or (None,))[0] == label]
+        if not starts:
+            labels = sorted({lab[0] for sp in self.spans if (lab := self.get_functional_label(sp.index))})
+            raise ValueError(f"no edge labelled {label!r}; the labels: {', '.join(labels)}")
+        finishes = dict(getattr(self, "edge_finishes", None) or {})
+        for i in starts:
+            if finish is None:
+                finishes.pop(i, None)
+            else:
+                finishes[i] = finish
+        self.edge_finishes = finishes
+        return starts
+
     def get_edge_role(self, edge_index: int) -> Optional[Any]:
         """
         Return the Role tag for an edge, if its _edge_roles entry supplied one.

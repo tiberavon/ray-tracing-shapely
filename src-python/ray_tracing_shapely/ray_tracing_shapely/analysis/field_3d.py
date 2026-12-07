@@ -206,6 +206,63 @@ def disk_flow_line(radius: float, start: XY, step: float = 0.01, max_length: flo
     return DiskFlowLine(pts, length, "length")
 
 
+# --- the Lambertian polygon ---------------------------------------------------------------------
+
+
+def polygon_vector_flux(vertices: Any, points: Any, n: float = 1.0) -> np.ndarray:
+    """**J** of a flat Lambertian polygon at ``points``, in units of the basic radiance L* as the disk's:
+    J = (n² / 2) Σᵢ αᵢ ĝᵢ (Field Theory of Nonimaging Optics, eq. 3.32), αᵢ the angle side i subtends at
+    the point, ĝᵢ the unit normal to the plane through the point and side i.
+
+    The polygon emits to one side: the side its vertices turn counter-clockwise when seen from, the
+    right-hand normal of their order. **J** there points away from the source (its component along that
+    normal is the irradiance on a plane parallel to the source, positive); behind the source and in its
+    plane it is 0. A point on a side or a vertex is singular (NaN).
+
+    Args:
+        vertices: (k, 3), k ≥ 3, the polygon's corners in order, coplanar (to 1e-9 of its size).
+        points: (3,) or (m, 3).
+        n: The index of the medium.
+
+    Returns:
+        (3,) or (m, 3), as ``points``.
+
+    Raises:
+        Field3DError: Fewer than 3 vertices, vertices not coplanar or of zero area, n not positive, or
+            points not 3D.
+    """
+    n = _positive(n, "n")
+    V = np.asarray(vertices, dtype=float)
+    if V.ndim != 2 or V.shape[1] != 3 or len(V) < 3:
+        raise Field3DError(f"vertices is (k, 3) with k >= 3, got shape {V.shape}")
+    P = np.asarray(points, dtype=float)
+    single = P.ndim == 1
+    P = np.atleast_2d(P)
+    if P.shape[1] != 3:
+        raise Field3DError(f"points are 3D, got shape {np.asarray(points).shape}")
+    W = np.roll(V, -1, axis=0)
+    newell = 0.5 * np.cross(V, W).sum(axis=0)                     # area times the right-hand normal
+    area = float(np.linalg.norm(newell))
+    size = float(np.ptp(V, axis=0).max())
+    if not area > 1e-12 * size * size:
+        raise Field3DError("the polygon has no area")
+    normal = newell / area
+    if np.abs((V - V[0]) @ normal).max() > 1e-9 * size:
+        raise Field3DError("the vertices are not coplanar")
+    R = V[None, :, :] - P[:, None, :]                              # (m, k, 3)
+    Rn = np.roll(R, -1, axis=1)
+    c = np.cross(R, Rn)                                            # (m, k, 3)
+    cn = np.linalg.norm(c, axis=2)
+    alpha = np.arctan2(cn, np.einsum("mkj,mkj->mk", R, Rn))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        g = c / cn[:, :, None]
+        J = 0.5 * n * n * np.einsum("mk,mkj->mj", alpha, g)
+    height = (P - V[0]) @ normal
+    J = np.sign(J @ normal)[:, None] * J                          # away from the source
+    J = np.where((height <= 0.0)[:, None], 0.0, J)
+    return J[0] if single else J
+
+
 # --- the trough: the 2D étendue over p3 ----------------------------------------------------------
 
 

@@ -48,6 +48,6 @@ shows where. Nothing traced in 2D would show it.
 **Checked by.** `test_invariants_3d.py`: an extruded prism lit by a
 Lambertian die, the Example 9.1 RR lens revolved, and a rotational CPC of
 20°, each to 1e-12. Witness: the rotational CPC's transmission falls from
-0.9 to 0.1 over about 2.7°, against Welford and Winston's 2.5° (Nonimaging
-Optics §4.7.3). The trough, exact in 2D for every ray (`C-SYM-07`), is a
+0.9 to 0.1 over about 2.7°, against the 2.5° of Winston, Miñano and Benítez
+(*Nonimaging Optics*, §4.7.3, Fig. 4.19). The trough, exact in 2D for every ray (`C-SYM-07`), is a
 step.

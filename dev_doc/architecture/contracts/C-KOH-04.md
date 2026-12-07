@@ -29,7 +29,7 @@ be compared.
 lenticulation sees the whole entrance lenticulation lit, so it radiates with
 the source's radiance toward the whole receiver. On R1R2 a channel's
 irradiance is the field of a Lambertian segment, the lit part of its exit
-lenticulation; outside R1R2 it is 0 (Winston, Field Theory §3.4):
+lenticulation; outside R1R2 it is 0 (Field Theory §3.4):
 E(x) = L* Σ_k J_lit(k)(x)·N. The lit part is each source end mapped by the
 ray through the middle of the entrance lenticulation onto the exit one, the
 two clipped to the lenticulation's ends (`lit_part`). L* is the source's

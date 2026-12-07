@@ -126,6 +126,10 @@ class SingletLens(BasePrism):
     _vertex_roles: ClassVar[List[Tuple[str, str]]] = []
     _apex_vertex_index: ClassVar[Optional[int]] = None
 
+    #: Light is designed to refract at the front face and at the back face (``design_paths``).
+    _design_paths: ClassVar[Tuple[Tuple[Tuple[str, str], ...], ...]] = (
+        (("S1", "refract"), ("S2", "refract")),)
+
     def __init__(
         self,
         scene: 'Scene',

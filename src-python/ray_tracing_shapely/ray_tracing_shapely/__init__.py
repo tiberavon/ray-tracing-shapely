@@ -30,12 +30,26 @@ Quick start:
     from ray_tracing_shapely.core.simulator import Simulator
 """
 
-__version__ = "0.4.5"
+__version__ = "0.4.6"
 
 # Convenience imports for common usage
 from .core.scene import Scene
 from .core.simulator import Simulator
 from .core.ray import Ray
+
+
+# The GRIN glasses' default stepper, 'rk4', lives outside core (optical_elements/grin_steppers.py):
+# registered here, and imported on the first step taken (importing optical_elements costs about
+# half a second, which a scene with no GRIN glass need not pay).
+def _rk4_on_first_use(*args, **kwargs):
+    from .optical_elements import grin_steppers
+    grin_steppers.register()
+    return grin_steppers.rk4_step(*args, **kwargs)
+
+
+from .core.scene_objs.base_grin_glass import BaseGrinGlass as _BaseGrinGlass  # noqa: E402
+
+_BaseGrinGlass.register_stepper('rk4', _rk4_on_first_use)
 
 __all__ = [
     'Scene',

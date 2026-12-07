@@ -34,9 +34,21 @@ so a collapsed lens is not exact even at a zone's middle. Instead:
 - **each facet** is a straight line through its zone's valley, tilted so that
   the ray of F through the facet's middle leaves along the axis (a fixed
   point: the middle moves as the tilt changes). Rays through the rest of the
-  facet leave within a small angle, which shrinks with the zone width;
+  facet leave within a small angle, which shrinks with the zone width. With
+  ``facets="conic"`` (grooves facing F) each facet is exact instead: the
+  points where |P - F| - n x is the value at the zone's valley, a hyperbola
+  of focus F like the cap (K = -n^2, R = (n - 1) times its vertex's
+  distance), so every ray of F leaves along the axis, whatever the width;
 - **each riser** rises from the valley at the zone's inner radius, leaning
-  outwards by ``riser_draft_deg`` (0: parallel to the axis).
+  outwards by ``riser_draft_deg`` (0: parallel to the axis);
+- **tips and troughs**, with ``tip_radius`` > 0, are rounded as a mould's
+  tool leaves them: each corner between a riser and a facet becomes a
+  circular arc of that radius, tangent to both. The light that meets an arc
+  is not sent along the axis: a moulded Fresnel lens loses it (Mäkinen §8.10).
+  Where an edge is too short for both its corners' arcs (an inner riser of
+  many zones), their radius shrinks to fit (``design["tip_radius_reduced"]``
+  names them). The corner between the cap and the first riser, and the
+  rim's, are left sharp.
 
 Conventions are the light's, as TIRCollimator's: the axis is +x rotated by
 ``rotation`` degrees, and ``position`` is F. ``focal_distance`` runs from F to
@@ -48,6 +60,8 @@ Edges (labels; the lower half repeats them, mirrored):
     CAP         the central cap                  refract
     F1 .. Fm    facets, inner to outer           refract
     R1 .. Rm    risers, inner to outer           refract (stray light, kept as glass)
+    T1 .. Tm    rounded tips (riser k to facet k)  refract (stray light), with tip_radius
+    V1 .. Vm-1  rounded troughs (facet k to riser k+1)  refract (stray light), with tip_radius
     RIM         the outer edge                   (none: absorbing in 3D)
 ===============================================================================
 """
@@ -70,6 +84,24 @@ if TYPE_CHECKING:
 XY = Tuple[float, float]
 
 
+def _arc_middle(p: XY, m: XY, q: XY) -> XY:
+    """The middle of the arc from p through m to q: its point on the chord's bisector, on m's side."""
+    ax, ay = q[0] - p[0], q[1] - p[1]
+    bx, by = m[0] - p[0], m[1] - p[1]
+    d = 2.0 * (ax * by - ay * bx)
+    if abs(d) < 1e-300:
+        return m
+    a2, b2 = ax * ax + ay * ay, bx * bx + by * by
+    cx, cy = p[0] + (by * a2 - ay * b2) / d, p[1] + (ax * b2 - bx * a2) / d
+    radius = math.hypot(p[0] - cx, p[1] - cy)
+    hx, hy = 0.5 * (p[0] + q[0]) - cx, 0.5 * (p[1] + q[1]) - cy
+    h = math.hypot(hx, hy)
+    if h < 1e-300:
+        return m
+    side = 1.0 if (m[0] - cx) * hx + (m[1] - cy) * hy > 0.0 else -1.0
+    return (cx + side * radius * hx / h, cy + side * radius * hy / h)
+
+
 class FresnelLens(BasePrism):
     """A straight-facet Fresnel collimator for a point source F.
 
@@ -83,6 +115,8 @@ class FresnelLens(BasePrism):
         grooves: ``"entrance"`` (the grooved face towards F) or ``"exit"``
             (the flat face towards F).
         riser_draft_deg: Risers lean outwards by this angle from the axis.
+        tip_radius: The radius the tips and troughs are rounded to (0: sharp).
+        facets: ``"flat"`` (straight facets) or ``"conic"`` (exact, grooves facing F only).
         cap: ``"exact"`` or ``"conic"``; only matters for ``grooves="exit"``,
             whose exact cap is a spline (``"entrance"``'s exact cap is a conic).
         points: Spline points for an exact ``"exit"`` cap.
@@ -114,6 +148,8 @@ class FresnelLens(BasePrism):
         thickness: float = 1.0,
         grooves: str = "entrance",
         riser_draft_deg: float = 0.0,
+        tip_radius: float = 0.0,
+        facets: str = "flat",
         cap: str = "exact",
         points: int = 17,
         n: float = 1.49,
@@ -122,6 +158,12 @@ class FresnelLens(BasePrism):
     ) -> None:
         if grooves not in ("entrance", "exit"):
             raise ValueError(f"grooves must be 'entrance' or 'exit', got {grooves!r}")
+        if facets not in ("flat", "conic"):
+            raise ValueError(f"facets must be 'flat' or 'conic', got {facets!r}")
+        if facets == "conic" and grooves != "entrance":
+            raise ValueError("conic facets need grooves='entrance' (the grooved face towards F)")
+        self.facet_shape = facets
+        self._facet_vertex: Dict[str, float] = {}
         if cap not in ("exact", "conic"):
             raise ValueError(f"cap must be 'exact' or 'conic', got {cap!r}")
         if zones < 2:
@@ -132,6 +174,9 @@ class FresnelLens(BasePrism):
                 raise ValueError(f"{name} must be positive, got {value}")
         if not 0.0 <= riser_draft_deg < 45.0:
             raise ValueError(f"riser_draft_deg must lie in [0, 45), got {riser_draft_deg}")
+        if not tip_radius >= 0.0:
+            raise ValueError(f"tip_radius must not be negative, got {tip_radius}")
+        self.tip_radius = float(tip_radius)
         self.focal_distance = float(focal_distance)
         self.semi_diameter = float(semi_diameter)
         self.zones = int(zones)
@@ -142,7 +187,7 @@ class FresnelLens(BasePrism):
         self.points = int(points)
         self.design: Dict[str, Any] = {}
         self._n_design = float(n)
-        labels = ["FLAT", "CAP", "RIM"] + [f"{p}{k}" for k in range(1, zones) for p in ("F", "R")]
+        labels = ["FLAT", "CAP", "RIM"] + [f"{p}{k}" for k in range(1, zones) for p in ("F", "R", "T", "V")]
         self._edge_mechanisms = {lab: (None if lab == "RIM" else Mechanism.REFRACT) for lab in labels}
         super().__init__(scene, size=2.0 * semi_diameter, position=position, rotation=rotation, n=n)
 
@@ -247,6 +292,8 @@ class FresnelLens(BasePrism):
                 if math.dist(new_mid, mid) < 1e-13 * self.semi_diameter:
                     break
                 mid = new_mid
+            if self.facet_shape == "conic":
+                top = self._conic_top(outer, start, riser, k)
             if sense * (top[0] - valley_x) <= 0.0 or top[1] < start[1]:  # a guard: a collimator's
                 raise ValueError(f"FresnelLens: facet {k} does not rise from its valley.")  # facets rise
             facets.append((top, outer))
@@ -296,21 +343,124 @@ class FresnelLens(BasePrism):
             entries.append((rim_corner, None, rim_role))
         else:
             # Counter-clockwise: the grooved face downwards, the flat face upwards.
-            entries += [(p, None, role) for p, role in self._upper_inwards(upper, rim_corner)]
+            entries += [(p, self._facet_desc(role[0]), role) for p, role in self._upper_inwards(upper, rim_corner)]
             entries.append((cap_edge, cap_desc, cap_role))
-            entries += [(low(p), None, role) for p, role in upper]
+            entries += [(low(p), self._facet_desc(role[0]), role) for p, role in upper]
             entries.append((low(rim_corner), None, rim_role))
             entries.append(((flat_x, -self.semi_diameter), None, flat_role))
             entries.append(((flat_x, self.semi_diameter), None, rim_role))
-        self._edge_roles = [role for _, _, role in entries]
+        rounded = self._rounded(entries) if self.tip_radius > 0.0 else [(p, d, r, False) for p, d, r in entries]
+        self._edge_roles = [role for _, _, role, arc in rounded if not arc]
         path = []
-        for p, desc, _ in entries:
+        for p, desc, _, arc in rounded:
             x, y = self._world(p)
-            entry: Dict[str, Any] = {"x": x, "y": y, "arc": False}
+            entry: Dict[str, Any] = {"x": x, "y": y, "arc": arc}
             if desc is not None:
                 entry["curve"] = desc
             path.append(entry)
         return path
+
+    def _conic_x(self, label: str, y: float) -> float:
+        """The conic facet ``label``'s x at height y (local coordinates)."""
+        xv = self._facet_vertex[label]
+        big_r, k = (self._n_design - 1.0) * xv, -self._n_design ** 2
+        return xv + y * y / (big_r * (1.0 + math.sqrt(1.0 - (1.0 + k) * y * y / (big_r * big_r))))
+
+    def _conic_top(self, outer: XY, start: XY, riser: XY, k: int) -> XY:
+        """The exact facet through the valley ``outer``, and where the riser from ``start`` meets it."""
+        n = self._n_design
+        c = math.hypot(*outer) - n * outer[0]
+        label = f"F{k}"
+        self._facet_vertex[label] = c / (1.0 - n)
+
+        def gap(u: float) -> float:
+            p = (start[0] + u * riser[0], start[1] + u * riser[1])
+            return p[0] - self._conic_x(label, p[1])
+
+        lo, hi = 0.0, 1e-3 * self.semi_diameter
+        while gap(hi) * gap(lo) > 0.0 and hi < 10.0 * self.semi_diameter:
+            hi *= 2.0
+        if gap(hi) * gap(lo) > 0.0:
+            raise ValueError(f"FresnelLens: riser {k} does not meet its conic facet.")
+        for _ in range(200):
+            mid = 0.5 * (lo + hi)
+            if gap(lo) * gap(mid) <= 0.0:
+                hi = mid
+            else:
+                lo = mid
+        u = 0.5 * (lo + hi)
+        y = start[1] + u * riser[1]
+        return (self._conic_x(label, y), y)
+
+    def _facet_desc(self, label: str) -> Optional[Dict[str, Any]]:
+        """A conic facet's curve descriptor (world coordinates), or None for a straight one."""
+        if label not in self._facet_vertex:
+            return None
+        xv = self._facet_vertex[label]
+        return {"type": "conic", "vertex": list(self._world((xv, 0.0))), "axis": list(self._world_vec((1.0, 0.0))),
+                "radius": (self._n_design - 1.0) * xv, "conic": -self._n_design ** 2}
+
+    def _rounded(self, entries: List[Tuple[XY, Optional[Dict[str, Any]], Tuple[str, str, Role]]]
+                 ) -> List[Tuple[XY, Optional[Dict[str, Any]], Tuple[str, str, Role], bool]]:
+        """The outline with each tip (a riser and its facet) and trough (a facet and the next riser)
+        rounded to ``tip_radius``: the corner replaced by an arc's start, a point it passes through
+        (flagged ``arc``) and its end, tangent to both edges."""
+        r = self.tip_radius
+        m = len(entries)
+
+        def kind(a: str, b: str) -> Optional[Tuple[str, str, Role]]:
+            pair = {a, b}
+            for k in range(1, self.zones):
+                if pair == {f"R{k}", f"F{k}"}:
+                    return (f"T{k}", f"Tip {k}", Role.WALL)
+                if pair == {f"F{k}", f"R{k + 1}"}:
+                    return (f"V{k}", f"Trough {k}", Role.WALL)
+            return None
+
+        geo = {}
+        for i in range(m):
+            role = kind(entries[i - 1][2][0], entries[i][2][0])
+            if role is None:
+                continue
+            p, v, q = entries[i - 1][0], entries[i][0], entries[(i + 1) % m][0]
+            a = unit((p[0] - v[0], p[1] - v[1]))
+            b = unit((q[0] - v[0], q[1] - v[1]))
+            half = 0.5 * math.acos(max(-1.0, min(1.0, a[0] * b[0] + a[1] * b[1])))
+            if half < 1e-9 or math.pi / 2 - half < 1e-12:
+                continue                                    # no corner to round
+            geo[i] = (v, a, b, half, role)
+        # each edge must hold both its trims: where it cannot, its corners' radius shrinks to fit
+        fit = {i: 1.0 for i in geo}
+        for i in range(m):
+            j = (i + 1) % m
+            trim = sum(r / math.tan(geo[k][3]) for k in (i, j) if k in geo)
+            length = math.dist(entries[i][0], entries[j][0])
+            if trim > 0.0 and trim > 0.98 * length:
+                for k in (i, j):
+                    if k in geo:
+                        fit[k] = min(fit[k], 0.98 * length / trim)
+        self.design["tip_radius_reduced"] = sorted(geo[k][4][0] for k in geo if fit[k] < 1.0)
+        corners = {}
+        for i, (v, a, b, half, role) in geo.items():
+            rr = r * fit[i]
+            t = rr / math.tan(half)
+            bis = unit((a[0] + b[0], a[1] + b[1]))
+            c = (v[0] + bis[0] * rr / math.sin(half), v[1] + bis[1] * rr / math.sin(half))
+            t1, t2 = (v[0] + a[0] * t, v[1] + a[1] * t), (v[0] + b[0] * t, v[1] + b[1] * t)
+            before, after = entries[i - 1][2][0], entries[i][2][0]
+            if before in self._facet_vertex:                # the arc's ends on the conic facet itself
+                t1 = (self._conic_x(before, t1[1]), t1[1])
+            if after in self._facet_vertex:
+                t2 = (self._conic_x(after, t2[1]), t2[1])
+            corners[i] = (t1, _arc_middle(t1, (c[0] - bis[0] * rr, c[1] - bis[1] * rr), t2), t2, t, role)
+        out = []
+        for i, (p, desc, role) in enumerate(entries):
+            if i not in corners:
+                out.append((p, desc, role, False))
+                continue
+            t1, mid, t2, _, arc_role = corners[i]
+            out += [(t1, None, arc_role, False), (mid, None, arc_role, True), (t2, desc, role, False)]
+        return out
 
     @staticmethod
     def _upper_inwards(upper: List[Tuple[XY, Tuple[str, str, Role]]],

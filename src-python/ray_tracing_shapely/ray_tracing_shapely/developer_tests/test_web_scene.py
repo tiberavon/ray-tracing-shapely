@@ -50,7 +50,7 @@ WEB = {
          "irradMap": True, "binSize": 5},
         {"type": "Mirror", "p1": {"x": 648.6, "y": 235.6}, "p2": {"x": 670.6, "y": 236.0}},
         {"type": "TextLabel", "x": 0, "y": 0, "text": "a note"},
-        {"type": "CircleGrinGlass", "p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}},
+        {"type": "ParamGrinGlass", "p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}},
     ],
     "width": 1500, "height": 800, "rayModeDensity": 10, "lengthScale": 2, "colorMode": "linear",
     "origin": {"x": -964.5, "y": -265.0}, "scale": 2.5, "randomSeed": "0", "maxRayDepth": 50,
@@ -67,7 +67,7 @@ def test_a_web_scene_is_read_with_its_settings_and_what_was_left_out_listed():
     assert scene.get_object_by_name("AngleSource1").emisAngle == 20
     assert (scene.ray_mode_density, scene.length_scale, scene.color_mode, scene.max_ray_depth, scene.name) == \
         (10, 2, "linear", 50, "default")
-    assert [(x["index"], x["type"]) for x in report["skipped"]] == [(3, "TextLabel"), (4, "CircleGrinGlass")]
+    assert [(x["index"], x["type"]) for x in report["skipped"]] == [(3, "TextLabel"), (4, "ParamGrinGlass")]
     assert report["ignored_settings"] == ["randomSeed"]       # the view's keys are not reported
 
 

@@ -17,19 +17,68 @@ limitations under the License.
 
 import math
 import sympy as sp
-from typing import Dict, Any, Optional
+from typing import Any, Callable, Dict, Optional
 
 # Handle both relative imports (when used as a module) and absolute imports (when run as script)
 if __name__ == "__main__":
     from ray_tracing_shapely.core.scene_objs.base_glass import BaseGlass
     from ray_tracing_shapely.core import geometry
-    from ray_tracing_shapely.core.equation import evaluate_latex
+    from ray_tracing_shapely.core.equation import latex_to_sympy, sympy_to_function
     from ray_tracing_shapely.core.constants import GREEN_WAVELENGTH
 else:
     from .base_glass import BaseGlass
     from .. import geometry
-    from ..equation import evaluate_latex
+    from ..equation import latex_to_sympy, sympy_to_function
     from ..constants import GREEN_WAVELENGTH
+
+_X, _Y = sp.Symbol('x'), sp.Symbol('y')
+
+
+def _xy(p):
+    """A point (a Point, a dict or a pair) as a pair of floats."""
+    if hasattr(p, 'x'):
+        return (p.x, p.y)
+    if isinstance(p, dict):
+        return (p['x'], p['y'])
+    return (p[0], p[1])
+
+
+def _pt(p):
+    """A point as a geometry Point."""
+    return p if hasattr(p, 'x') else geometry.point(*_xy(p))
+
+
+def _sign(v):
+    """JavaScript's Math.sign (0 at 0)."""
+    return 1 if v > 0 else (-1 if v < 0 else 0)
+
+
+def _wavelength(ray):
+    """``ray.wavelength || GREEN_WAVELENGTH``."""
+    return getattr(ray, 'wavelength', None) or GREEN_WAVELENGTH
+
+
+def euler_step(pos, tan, h, n_fn, grad_fn):
+    """Upstream's step (BaseGrinGlass.step), in the stepper interface.
+
+    The tangent t turns by h (∇n − (∇n·t) t) / n, both evaluated at ``pos``, and the point moves h
+    along the new tangent (not renormalized, as upstream's). The step's optical path is n(pos) times
+    its length.
+
+    PYTHON-SPECIFIC: the stepper interface, stepper(pos, tan, h, n_fn, grad_fn) -> (pos_new, tan_new,
+    opl), with n_fn(x, y) the index and grad_fn(x, y) its gradient; other steppers are registered by
+    name (`BaseGrinGlass.register_stepper`).
+    """
+    x, y = pos
+    tx, ty = tan
+    n = n_fn(x, y)
+    nx, ny = grad_fn(x, y)
+    tx_new = tx + h * (nx * (1 - tx ** 2) - ny * tx * ty) / n
+    ty_new = ty + h * (ny * (1 - ty ** 2) - nx * tx * ty) / n
+    x_new = x + h * tx_new
+    y_new = y + h * ty_new
+    opl = n * h * (tx_new * tx_new + ty_new * ty_new) ** 0.5
+    return (x_new, y_new), (tx_new, ty_new), opl
 
 
 class BaseGrinGlass(BaseGlass):
@@ -59,13 +108,14 @@ class BaseGrinGlass(BaseGlass):
         fn_alpha: Evaluatable function for α(x,y,λ).
 
     Notes:
-        - Ray trajectories in GRIN media are computed using Euler's method
+        - Ray trajectories in GRIN media are computed by a stepper selected by ``method``:
+          'rk4' (PYTHON-SPECIFIC, the default) or 'euler' (upstream's)
         - Supports body merging: overlapping GRIN glasses combine multiplicatively
         - Uses symbolic differentiation via SymPy for computing gradients
         - Based on: https://doi.org/10.1007/BFb0012092 (sections 11.1 and 11.2)
 
     Body Merging:
-        When multiple GRIN glasses overlap, a temporary "bodyMergingObj" is attached
+        When multiple GRIN glasses overlap, a temporary "body_merging_obj" is attached
         to each ray. This object stores the combined refractive index function and
         its derivatives for the overlapping region. The functions are combined as:
         - Refractive index: multiplied (n_combined = n1 * n2 * ...)
@@ -115,7 +165,7 @@ class BaseGrinGlass(BaseGlass):
         if self.type != 'ParamGrinGlass':
             obj_bar.create_tuple(
                 'Coordinate Origin',
-                f'({self.origin.x},{self.origin.y})',
+                '({},{})'.format(*_xy(self.origin)),
                 lambda obj, value: self._update_origin(obj, value)
             )
 
@@ -212,39 +262,34 @@ class BaseGrinGlass(BaseGlass):
         Returns:
             The refractive index at the point.
         """
-        if hasattr(point, 'x'):
-            x, y = point.x, point.y
-        else:
-            x, y = point['x'], point['y']
-
-        wavelength = ray.wavelength if hasattr(ray, 'wavelength') else GREEN_WAVELENGTH
-        return self.fn_p(x=x, y=y, z=wavelength)
+        x, y = _xy(point)
+        return self.fn_p(x=x, y=y, z=_wavelength(ray))
 
     def on_ray_enter(self, ray):
         """
         Handle the event when a ray enters the GRIN glass.
 
-        Updates the ray's bodyMergingObj to include this glass's refractive index.
+        Updates the ray's body_merging_obj to include this glass's refractive index.
 
         Args:
             ray: The ray that enters the glass.
         """
-        if not hasattr(ray, 'bodyMergingObj') or ray.bodyMergingObj is None:
-            ray.bodyMergingObj = self.init_ref_index(ray)
-        ray.bodyMergingObj = self.mult_ref_index(ray.bodyMergingObj)
+        if not getattr(ray, 'body_merging_obj', None):
+            ray.body_merging_obj = self.init_ref_index(ray)
+        ray.body_merging_obj = self.mult_ref_index(ray.body_merging_obj)
 
     def on_ray_exit(self, ray):
         """
         Handle the event when a ray exits the GRIN glass.
 
-        Updates the ray's bodyMergingObj to remove this glass's refractive index.
+        Updates the ray's body_merging_obj to remove this glass's refractive index.
 
         Args:
             ray: The ray that exits the glass.
         """
-        if not hasattr(ray, 'bodyMergingObj') or ray.bodyMergingObj is None:
-            ray.bodyMergingObj = self.init_ref_index(ray)
-        ray.bodyMergingObj = self.dev_ref_index(ray.bodyMergingObj)
+        if not getattr(ray, 'body_merging_obj', None):
+            ray.body_merging_obj = self.init_ref_index(ray)
+        ray.body_merging_obj = self.dev_ref_index(ray.body_merging_obj)
 
     # Utility Methods
 
@@ -259,36 +304,26 @@ class BaseGrinGlass(BaseGlass):
         """
         self.error = None
         try:
-            # Parse the refractive index function
-            # Replace \lambda with z (wavelength variable)
-            ref_index_str = self.refIndexFn.replace("\\lambda", "z")
-
-            # Parse LaTeX to SymPy expression
-            x_sym, y_sym, z_sym = sp.symbols('x y z')
-            p_expr = sp.sympify(ref_index_str, locals={'x': x_sym, 'y': y_sym, 'z': z_sym})
-
+            # PYTHON-SPECIFIC: upstream parses the LaTeX with tex-math-parser, differentiates with
+            # math.js and evaluates `shiftOrigin` of the LaTeX strings; here one SymPy expression is
+            # parsed (as `evaluate_latex` parses), differentiated, and moved to absolute coordinates
+            # by substitution, which no function name's letters (\exp, \max) can upset.
+            p_expr = latex_to_sympy(self.refIndexFn.replace("\\lambda", "(z)").replace("\\log", "\\ln"))
             self.p = str(p_expr)
-
-            # Compute derivatives
-            p_der_x_expr = sp.diff(p_expr, x_sym)
-            p_der_y_expr = sp.diff(p_expr, y_sym)
-
+            p_der_x_expr = sp.diff(p_expr, _X)
+            p_der_y_expr = sp.diff(p_expr, _Y)
             self.p_der_x = str(p_der_x_expr)
             self.p_der_y = str(p_der_y_expr)
-
-            # Convert to LaTeX (and clean up {+ patterns that evaluateLatex can't handle)
             self.p_der_x_tex = sp.latex(p_der_x_expr).replace("{+", "{")
             self.p_der_y_tex = sp.latex(p_der_y_expr).replace("{+", "{")
 
-            # Create evaluatable functions with origin shift
-            self.fn_p = evaluate_latex(self.shift_origin(ref_index_str))
-            self.fn_p_der_x = evaluate_latex(self.shift_origin(self.p_der_x_tex))
-            self.fn_p_der_y = evaluate_latex(self.shift_origin(self.p_der_y_tex))
+            self._p_abs = self._shifted(p_expr)
+            self.fn_p = sympy_to_function(self._p_abs)
+            self.fn_p_der_x = sympy_to_function(self._shifted(p_der_x_expr))
+            self.fn_p_der_y = sympy_to_function(self._shifted(p_der_y_expr))
 
-            # Parse absorption function
-            absorption_str = self.absorptionFn.replace("\\lambda", "z")
-            self.fn_alpha = evaluate_latex(self.shift_origin(absorption_str))
-
+            self._alpha_abs = self._shifted(latex_to_sympy(self.absorptionFn.replace("\\lambda", "(z)")))
+            self.fn_alpha = sympy_to_function(self._alpha_abs)
         except Exception as e:
             # Clear functions on error
             self.fn_p = None
@@ -296,6 +331,11 @@ class BaseGrinGlass(BaseGlass):
             self.fn_p_der_y = None
             self.fn_alpha = None
             self.error = str(e)
+
+    def _shifted(self, expr):
+        """PYTHON-SPECIFIC: ``expr`` in (x, y) relative to `origin`, as a function of absolute (x, y)."""
+        ox, oy = _xy(self.origin)
+        return expr.subs({_X: _X - ox, _Y: _Y - oy}, simultaneous=True)
 
     def shift_origin(self, equation: str) -> str:
         """
@@ -307,16 +347,26 @@ class BaseGrinGlass(BaseGlass):
         Returns:
             The equation with shifted coordinates.
         """
-        # Get origin coordinates (handle both dict and point)
-        if hasattr(self.origin, 'x'):
-            origin_x, origin_y = self.origin.x, self.origin.y
-        else:
-            origin_x, origin_y = self.origin['x'], self.origin['y']
+        ox, oy = _xy(self.origin)
+        # Protect `\exp` and `\max` so their `x` is not replaced; restore them after.
+        return (equation
+                .replace("\\exp", "\\EXP")
+                .replace("\\max", "\\MAX")
+                .replace("x", f"(x-{ox})")
+                .replace("\\EXP", "\\exp")
+                .replace("\\MAX", "\\max")
+                .replace("y", f"(y-{oy})"))
 
-        # Replace x and y with (x - origin.x) and (y - origin.y)
-        result = equation.replace("x", f"(x-{origin_x})")
-        result = result.replace("y", f"(y-{origin_y})")
-        return result
+    def _merged(self, p_expr, alpha_expr) -> Dict[str, Any]:
+        """PYTHON-SPECIFIC: a symbolic body merging object from its (absolute) n and α expressions."""
+        return {
+            'p': p_expr,
+            'fn_p': sympy_to_function(p_expr),
+            'fn_p_der_x': sympy_to_function(sp.diff(p_expr, _X)),
+            'fn_p_der_y': sympy_to_function(sp.diff(p_expr, _Y)),
+            'alpha': alpha_expr,
+            'fn_alpha': sympy_to_function(alpha_expr),
+        }
 
     def mult_ref_index(self, body_merging_obj: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -331,67 +381,34 @@ class BaseGrinGlass(BaseGlass):
         Returns:
             A new body merging object for the overlapping region.
         """
-        if hasattr(self.scene, 'symbolic_body_merging') and self.scene.symbolic_body_merging:
-            # Symbolic mode: use SymPy for exact symbolic computation
-            x_sym, y_sym, z_sym = sp.symbols('x y z')
+        if getattr(self.scene, 'symbolic_body_merging', False):
+            # Symbolic mode: the product differentiated exactly (upstream simplifies it with math.js;
+            # PYTHON-SPECIFIC: the SymPy expressions are kept, not strings).
+            return self._merged(sp.sympify(body_merging_obj['p']) * self._p_abs,
+                                sp.sympify(body_merging_obj['alpha']) + self._alpha_abs)
+        # Numerical mode: compose functions directly
+        fn_p, fn_p_der_x, fn_p_der_y = self.fn_p, self.fn_p_der_x, self.fn_p_der_y
+        new_fn_p = body_merging_obj['fn_p']
+        new_fn_p_der_x = body_merging_obj['fn_p_der_x']
+        new_fn_p_der_y = body_merging_obj['fn_p_der_y']
 
-            # Multiply refractive indices symbolically
-            p_existing = sp.sympify(body_merging_obj['p'], locals={'x': x_sym, 'y': y_sym, 'z': z_sym})
-            p_this = sp.sympify(self.shift_origin(self.p), locals={'x': x_sym, 'y': y_sym, 'z': z_sym})
-            mul_p_expr = sp.simplify(p_existing * p_this)
-            mul_p = str(mul_p_expr)
+        def mul_fn_p(**kwargs):
+            return fn_p(**kwargs) * new_fn_p(**kwargs)
 
-            # Create evaluatable functions
-            mul_fn_p = evaluate_latex(sp.latex(mul_p_expr))
-            mul_fn_p_der_x = evaluate_latex(sp.latex(sp.diff(mul_p_expr, x_sym)))
-            mul_fn_p_der_y = evaluate_latex(sp.latex(sp.diff(mul_p_expr, y_sym)))
+        # Product rule: (f * g)' = f * g' + f' * g
+        def mul_fn_p_der_x(**kwargs):
+            return fn_p(**kwargs) * new_fn_p_der_x(**kwargs) + fn_p_der_x(**kwargs) * new_fn_p(**kwargs)
 
-            # Add absorption
-            shifted_absorption = self.shift_origin(self.absorptionFn.replace('\\lambda', 'z'))
-            sum_alpha = f"\\left({body_merging_obj['alpha']}\\right) + \\left({shifted_absorption}\\right)"
-            sum_fn_alpha = evaluate_latex(sum_alpha)
+        def mul_fn_p_der_y(**kwargs):
+            return fn_p(**kwargs) * new_fn_p_der_y(**kwargs) + fn_p_der_y(**kwargs) * new_fn_p(**kwargs)
 
-            return {
-                'p': mul_p,
-                'fn_p': mul_fn_p,
-                'fn_p_der_x': mul_fn_p_der_x,
-                'fn_p_der_y': mul_fn_p_der_y,
-                'alpha': sum_alpha,
-                'fn_alpha': sum_fn_alpha
-            }
-        else:
-            # Numerical mode: compose functions directly
-            fn_p = self.fn_p
-            fn_p_der_x = self.fn_p_der_x
-            fn_p_der_y = self.fn_p_der_y
-            new_fn_p = body_merging_obj['fn_p']
-            new_fn_p_der_x = body_merging_obj['fn_p_der_x']
-            new_fn_p_der_y = body_merging_obj['fn_p_der_y']
+        fn_alpha, new_fn_alpha = self.fn_alpha, body_merging_obj['fn_alpha']
 
-            # Product: (f * g)
-            def mul_fn_p(**kwargs):
-                return fn_p(**kwargs) * new_fn_p(**kwargs)
+        def sum_fn_alpha(**kwargs):
+            return fn_alpha(**kwargs) + new_fn_alpha(**kwargs)
 
-            # Product rule: (f * g)' = f' * g + f * g'
-            def mul_fn_p_der_x(**kwargs):
-                return fn_p(**kwargs) * new_fn_p_der_x(**kwargs) + fn_p_der_x(**kwargs) * new_fn_p(**kwargs)
-
-            def mul_fn_p_der_y(**kwargs):
-                return fn_p(**kwargs) * new_fn_p_der_y(**kwargs) + fn_p_der_y(**kwargs) * new_fn_p(**kwargs)
-
-            # Sum of absorption
-            fn_alpha = self.fn_alpha
-            new_fn_alpha = body_merging_obj['fn_alpha']
-
-            def sum_fn_alpha(**kwargs):
-                return fn_alpha(**kwargs) + new_fn_alpha(**kwargs)
-
-            return {
-                'fn_p': mul_fn_p,
-                'fn_p_der_x': mul_fn_p_der_x,
-                'fn_p_der_y': mul_fn_p_der_y,
-                'fn_alpha': sum_fn_alpha
-            }
+        return {'fn_p': mul_fn_p, 'fn_p_der_x': mul_fn_p_der_x, 'fn_p_der_y': mul_fn_p_der_y,
+                'fn_alpha': sum_fn_alpha}
 
     def dev_ref_index(self, body_merging_obj: Dict[str, Any]) -> Dict[str, Any]:
         """
@@ -406,69 +423,33 @@ class BaseGrinGlass(BaseGlass):
         Returns:
             A new body merging object with this glass removed.
         """
-        if hasattr(self.scene, 'symbolic_body_merging') and self.scene.symbolic_body_merging:
-            # Symbolic mode: use SymPy for exact symbolic computation
-            x_sym, y_sym, z_sym = sp.symbols('x y z')
+        if getattr(self.scene, 'symbolic_body_merging', False):
+            return self._merged(sp.sympify(body_merging_obj['p']) / self._p_abs,
+                                sp.sympify(body_merging_obj['alpha']) - self._alpha_abs)
+        fn_p, fn_p_der_x, fn_p_der_y = self.fn_p, self.fn_p_der_x, self.fn_p_der_y
+        new_fn_p = body_merging_obj['fn_p']
+        new_fn_p_der_x = body_merging_obj['fn_p_der_x']
+        new_fn_p_der_y = body_merging_obj['fn_p_der_y']
 
-            # Divide refractive indices symbolically
-            p_existing = sp.sympify(body_merging_obj['p'], locals={'x': x_sym, 'y': y_sym, 'z': z_sym})
-            p_this = sp.sympify(self.shift_origin(self.p), locals={'x': x_sym, 'y': y_sym, 'z': z_sym})
-            dev_p_expr = sp.simplify(p_existing / p_this)
-            dev_p = str(dev_p_expr)
+        def dev_fn_p(**kwargs):
+            return new_fn_p(**kwargs) / fn_p(**kwargs)
 
-            # Create evaluatable functions
-            dev_fn_p = evaluate_latex(sp.latex(dev_p_expr))
-            dev_fn_p_der_x = evaluate_latex(sp.latex(sp.diff(dev_p_expr, x_sym)))
-            dev_fn_p_der_y = evaluate_latex(sp.latex(sp.diff(dev_p_expr, y_sym)))
+        # Quotient rule: (g / f)' = g' / f - g f' / f²
+        def dev_fn_p_der_x(**kwargs):
+            f_val = fn_p(**kwargs)
+            return new_fn_p_der_x(**kwargs) / f_val - new_fn_p(**kwargs) * fn_p_der_x(**kwargs) / (f_val ** 2)
 
-            # Subtract absorption
-            shifted_absorption = self.shift_origin(self.absorptionFn.replace('\\lambda', 'z'))
-            diff_alpha = f"\\left({body_merging_obj['alpha']}\\right) - \\left({shifted_absorption}\\right)"
-            diff_fn_alpha = evaluate_latex(diff_alpha)
+        def dev_fn_p_der_y(**kwargs):
+            f_val = fn_p(**kwargs)
+            return new_fn_p_der_y(**kwargs) / f_val - new_fn_p(**kwargs) * fn_p_der_y(**kwargs) / (f_val ** 2)
 
-            return {
-                'p': dev_p,
-                'fn_p': dev_fn_p,
-                'fn_p_der_x': dev_fn_p_der_x,
-                'fn_p_der_y': dev_fn_p_der_y,
-                'alpha': diff_alpha,
-                'fn_alpha': diff_fn_alpha
-            }
-        else:
-            # Numerical mode: compose functions directly
-            fn_p = self.fn_p
-            fn_p_der_x = self.fn_p_der_x
-            fn_p_der_y = self.fn_p_der_y
-            new_fn_p = body_merging_obj['fn_p']
-            new_fn_p_der_x = body_merging_obj['fn_p_der_x']
-            new_fn_p_der_y = body_merging_obj['fn_p_der_y']
+        fn_alpha, new_fn_alpha = self.fn_alpha, body_merging_obj['fn_alpha']
 
-            # Quotient: (g / f)
-            def dev_fn_p(**kwargs):
-                return new_fn_p(**kwargs) / fn_p(**kwargs)
+        def diff_fn_alpha(**kwargs):
+            return new_fn_alpha(**kwargs) - fn_alpha(**kwargs)
 
-            # Quotient rule: (g / f)' = (g' * f - g * f') / f^2
-            def dev_fn_p_der_x(**kwargs):
-                f_val = fn_p(**kwargs)
-                return new_fn_p_der_x(**kwargs) / f_val - new_fn_p(**kwargs) * fn_p_der_x(**kwargs) / (f_val ** 2)
-
-            def dev_fn_p_der_y(**kwargs):
-                f_val = fn_p(**kwargs)
-                return new_fn_p_der_y(**kwargs) / f_val - new_fn_p(**kwargs) * fn_p_der_y(**kwargs) / (f_val ** 2)
-
-            # Difference of absorption
-            fn_alpha = self.fn_alpha
-            new_fn_alpha = body_merging_obj['fn_alpha']
-
-            def diff_fn_alpha(**kwargs):
-                return new_fn_alpha(**kwargs) - fn_alpha(**kwargs)
-
-            return {
-                'fn_p': dev_fn_p,
-                'fn_p_der_x': dev_fn_p_der_x,
-                'fn_p_der_y': dev_fn_p_der_y,
-                'fn_alpha': diff_fn_alpha
-            }
+        return {'fn_p': dev_fn_p, 'fn_p_der_x': dev_fn_p_der_x, 'fn_p_der_y': dev_fn_p_der_y,
+                'fn_alpha': diff_fn_alpha}
 
     def init_ref_index(self, ray) -> Dict[str, Any]:
         """
@@ -483,36 +464,31 @@ class BaseGrinGlass(BaseGlass):
             A body merging object representing the combined refractive index at ray.p1.
         """
         obj_tmp = None
-
-        # Find all GRIN glasses that contain this point
+        p1 = _pt(ray.p1)
         for obj in self.scene.optical_objs:
-            if isinstance(obj, BaseGrinGlass):
-                if obj.is_on_boundary(ray.p1) or obj.is_inside_glass(ray.p1):
-                    if obj_tmp is None:
-                        # First GRIN glass found
-                        obj_tmp = {
-                            'p': obj.shift_origin(obj.p),
-                            'fn_p': obj.fn_p,
-                            'fn_p_der_x': obj.fn_p_der_x,
-                            'fn_p_der_y': obj.fn_p_der_y,
-                            'alpha': obj.shift_origin(obj.absorptionFn.replace("\\lambda", "z")),
-                            'fn_alpha': obj.fn_alpha
-                        }
-                    else:
-                        # Merge with existing GRIN glasses
-                        obj_tmp = obj.mult_ref_index(obj_tmp)
+            if isinstance(obj, BaseGrinGlass) and (obj.is_on_boundary(p1) or obj.is_inside_glass(p1)):
+                if obj_tmp is None:
+                    obj_tmp = {
+                        'p': obj._p_abs,
+                        'fn_p': obj.fn_p,
+                        'fn_p_der_x': obj.fn_p_der_x,
+                        'fn_p_der_y': obj.fn_p_der_y,
+                        'alpha': obj._alpha_abs,
+                        'fn_alpha': obj.fn_alpha
+                    }
+                else:
+                    obj_tmp = obj.mult_ref_index(obj_tmp)
 
         if obj_tmp is None:
-            # No GRIN glass found - return identity (n=1, α=0)
+            # No GRIN glass found - identity (n=1, α=0)
             obj_tmp = {
-                'p': '1',
+                'p': sp.Integer(1),
                 'fn_p': lambda **kwargs: 1.0,
                 'fn_p_der_x': lambda **kwargs: 0.0,
                 'fn_p_der_y': lambda **kwargs: 0.0,
-                'alpha': '0',
+                'alpha': sp.Integer(0),
                 'fn_alpha': lambda **kwargs: 0.0
             }
-
         return obj_tmp
 
     def step(self, p1, p2, ray):
@@ -520,54 +496,249 @@ class BaseGrinGlass(BaseGlass):
         Compute the next point in the ray trajectory using Euler's method.
 
         This implements equation 11.1 from https://doi.org/10.1007/BFb0012092
-        The ray trajectory equation in GRIN media is:
-            d²r/ds² = ∇n / n
-        where s is arc length and n is the refractive index.
+        (sections 11.1 and 11.2): the tangent is the chord p1 -> p2's, the step
+        `euler_step` from p2.
 
         Args:
             p1: The previous point on the ray path.
             p2: The current point on the ray path.
-            ray: The ray object (contains bodyMergingObj with refractive index info).
+            ray: The ray object (its body_merging_obj holds the refractive index).
 
         Returns:
             The next point on the ray path.
         """
-        # Calculate arc length parameterization derivatives
-        length = geometry.distance(p1, p2)
+        length = geometry.distance(_pt(p1), _pt(p2))
+        x, y = _xy(p2)
+        x1, y1 = _xy(p1)
+        x_der_s_prev = (x - x1) / length
+        # Math.sign: 0 for a horizontal chord
+        y_der_s_prev = _sign(y - y1) * math.sqrt(max(0.0, 1 - x_der_s_prev ** 2))
 
-        if hasattr(p2, 'x'):
-            x, y = p2.x, p2.y
-            p1_x, p1_y = p1.x, p1.y
-        else:
-            x, y = p2['x'], p2['y']
-            p1_x, p1_y = p1['x'], p1['y']
+        n_fn, grad_fn = self._fns(ray)
+        (x_new, y_new), _, _ = euler_step((x, y), (x_der_s_prev, y_der_s_prev), self.stepSize, n_fn, grad_fn)
 
-        x_der_s_prev = (x - p1_x) / length
-        y_der_s_prev = math.copysign(1, y - p1_y) * math.sqrt(1 - x_der_s_prev ** 2)
-
-        wavelength = ray.wavelength if hasattr(ray, 'wavelength') else GREEN_WAVELENGTH
-
-        # Get refractive index and its derivatives
-        n = ray.bodyMergingObj['fn_p'](x=x, y=y, z=wavelength)
-        n_der_x = ray.bodyMergingObj['fn_p_der_x'](x=x, y=y, z=wavelength)
-        n_der_y = ray.bodyMergingObj['fn_p_der_y'](x=x, y=y, z=wavelength)
-
-        # Euler's method for ray trajectory equation
-        x_der_s = x_der_s_prev + self.stepSize * (n_der_x * (1 - x_der_s_prev ** 2) - n_der_y * x_der_s_prev * y_der_s_prev) / n
-        y_der_s = y_der_s_prev + self.stepSize * (n_der_y * (1 - y_der_s_prev ** 2) - n_der_x * x_der_s_prev * y_der_s_prev) / n
-
-        # Next position
-        x_new = x + self.stepSize * x_der_s
-        y_new = y + self.stepSize * y_der_s
-
-        # Apply absorption
-        alpha = ray.bodyMergingObj['fn_alpha'](x=x, y=y, z=wavelength)
+        # Absorption
+        alpha = ray.body_merging_obj['fn_alpha'](x=x, y=y, z=_wavelength(ray))
         absorption = math.exp(-alpha * self.stepSize)
-
         ray.brightness_s *= absorption
         ray.brightness_p *= absorption
 
         return geometry.point(x_new, y_new)
+
+    # =====================================================================================
+    # PYTHON-SPECIFIC: the stepper (``method``). Upstream steps by Euler from the incident point
+    # along the chord just travelled; a glass here selects its stepper by name: 'euler', that step
+    # (`euler_step`), or one registered from outside core ('rk4' by default,
+    # optical_elements/grin_steppers.py). An RK4 ray carries its state (``ray.grin_state``): the
+    # point it left, the exact point a step on (the segment's end, so the segment is the chord of
+    # the curve), the tangents at both and the step's optical path. Its segments' medium_index is
+    # that optical path over the chord, so the lineage's optical path is the integral's; its exit is
+    # found on the curve, and it refracts along the curve's tangent there.
+    # =====================================================================================
+
+    #: Steppers by name: stepper(pos, tan, h, n_fn, grad_fn) -> (pos_new, tan_new, opl).
+    steppers: Dict[str, Callable] = {'euler': euler_step}
+
+    @classmethod
+    def register_stepper(cls, name: str, fn: Callable) -> None:
+        """Make ``fn`` (the stepper interface) selectable as ``method=name`` on every GRIN glass."""
+        BaseGrinGlass.steppers[name] = fn
+
+    @property
+    def method(self) -> str:
+        """The stepper: 'rk4' (the default) or 'euler' (upstream's), or another registered one."""
+        return self.__dict__.get('_method', 'rk4')
+
+    @method.setter
+    def method(self, name: str) -> None:
+        if name not in BaseGrinGlass.steppers:
+            raise ValueError(f"no GRIN stepper {name!r}: the registered ones are "
+                             f"{sorted(BaseGrinGlass.steppers)}")
+        self.__dict__['_method'] = name
+
+    def _fns(self, ray):
+        """n(x, y) and ∇n(x, y) of the medium the ray is in (its body merging object)."""
+        bmo = ray.body_merging_obj
+        z = _wavelength(ray)
+        fn_p, fn_x, fn_y = bmo['fn_p'], bmo['fn_p_der_x'], bmo['fn_p_der_y']
+        return ((lambda X, Y: fn_p(x=X, y=Y, z=z)),
+                (lambda X, Y: (fn_x(x=X, y=Y, z=z), fn_y(x=X, y=Y, z=z))))
+
+    def _take(self, ray, pos, tan, h=None) -> Dict[str, Any]:
+        """One step of the glass's stepper from ``pos`` along ``tan``: the ray's new state."""
+        n_fn, grad_fn = self._fns(ray)
+        new, t1, opl = BaseGrinGlass.steppers[self.method](pos, tan, self.stepSize if h is None else h,
+                                                           n_fn, grad_fn)
+        return {'origin': pos, 'next': (float(new[0]), float(new[1])), 't0': tan,
+                't1': (float(t1[0]), float(t1[1])), 'opl': float(opl), 'exit': None}
+
+    def _launch(self, ray, state) -> None:
+        """Set the ray on the step ``state``: its segment is the chord, its index the mean along it."""
+        ray.p1 = {'x': state['origin'][0], 'y': state['origin'][1]}
+        ray.p2 = {'x': state['next'][0], 'y': state['next'][1]}
+        ray.grin_state = state
+        chord = math.dist(state['origin'], state['next'])
+        if chord > 0:
+            ray.medium_index = state['opl'] / chord
+
+    def _absorb(self, ray, a, b, length) -> None:
+        """Absorption over a step from a to b of arc length ``length`` (Simpson's rule)."""
+        fn_alpha = ray.body_merging_obj['fn_alpha']
+        z = _wavelength(ray)
+        mid = (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]))
+        alpha = (fn_alpha(x=a[0], y=a[1], z=z) + 4 * fn_alpha(x=mid[0], y=mid[1], z=z)
+                 + fn_alpha(x=b[0], y=b[1], z=z)) / 6
+        absorption = math.exp(-alpha * length)
+        ray.brightness_s *= absorption
+        ray.brightness_p *= absorption
+
+    @staticmethod
+    def _state_of(ray, p1, p2=None):
+        """The ray's state if it is the step from p1 (to p2, or toward p2: the simulator lengthens the
+        ray for its intersection tests), else None."""
+        state = getattr(ray, 'grin_state', None)
+        if state is None or state['origin'] != _xy(p1):
+            return None
+        if p2 is not None and state['next'] != _xy(p2):
+            (ax, ay), (bx, by) = state['origin'], state['next']
+            cx, cy = _xy(p2)
+            u, v = (bx - ax, by - ay), (cx - ax, cy - ay)
+            norms = math.hypot(*u) * math.hypot(*v)
+            if not (norms > 0 and u[0] * v[0] + u[1] * v[1] > 0 and abs(u[0] * v[1] - u[1] * v[0]) <= 1e-9 * norms):
+                return None
+        return state
+
+    def _grin_intersects(self, ray):
+        """The step's end for a ray from inside or on the boundary, or None (the shape's intersection then).
+
+        'euler' and a ray with no state: upstream's straight step of stepSize along the ray. Else the
+        state's next point, or where the curve leaves the glass.
+        """
+        p1 = _pt(ray.p1)
+        if not (self.is_inside_glass(p1) or self.is_on_boundary(p1)):
+            return None
+        state = None if self.method == 'euler' else self._state_of(ray, ray.p1, ray.p2)
+        if state is None:
+            p2 = _pt(ray.p2)
+            length = geometry.distance(p1, p2)
+            x = p1.x + (self.stepSize / length) * (p2.x - p1.x)
+            y = p1.y + (self.stepSize / length) * (p2.y - p1.y)
+            intersection_point = geometry.point(x, y)
+            return intersection_point if self.is_inside_glass(intersection_point) else None
+        nxt = geometry.point(*state['next'])
+        if self.is_inside_glass(nxt):
+            return nxt
+        found = self._exit_on_curve(ray, state)
+        if found is None:
+            return None
+        state['exit'] = found
+        return geometry.point(*found['next'])
+
+    def _exit_on_curve(self, ray, state):
+        """The step that ends on the boundary (regula falsi, Illinois, on its length), or None."""
+        h_full = self.stepSize
+        g_full = self._side(geometry.point(*state['next']))
+        if g_full <= 0.0:
+            return dict(state, h=h_full)
+        lo, g_lo = h_full, g_full
+        while lo > 1e-9 * h_full:
+            lo *= 0.5
+            trial = self._take(ray, state['origin'], state['t0'], lo)
+            g_lo = self._side(geometry.point(*trial['next']))
+            if g_lo < 0.0:
+                break
+        if not g_lo < 0.0:
+            return None
+        hi, g_hi = h_full, g_full
+        side = 0
+        best = None
+        for _ in range(100):
+            h = (lo * g_hi - hi * g_lo) / (g_hi - g_lo)
+            trial = self._take(ray, state['origin'], state['t0'], h)
+            g = self._side(geometry.point(*trial['next']))
+            best = dict(trial, h=h)
+            if abs(g) < 1e-13 * max(1.0, h_full) or hi - lo < 1e-15 * h_full:
+                break
+            if g < 0.0:
+                lo, g_lo = h, g
+                if side == -1:
+                    g_hi *= 0.5
+                side = -1
+            else:
+                hi, g_hi = h, g
+                if side == 1:
+                    g_lo *= 0.5
+                side = 1
+        return best
+
+    def _grin_step(self, ray, incident_point) -> None:
+        """A step inside the glass (upstream's else branch): the ray moves on from ``incident_point``."""
+        if getattr(ray, 'body_merging_obj', None) is None:
+            ray.body_merging_obj = self.init_ref_index(ray)  # Initialize the body merging object of the ray
+        ray.interaction_type = 'grin'
+        if self.method == 'euler':
+            next_point = self.step(ray.p1, incident_point, ray)
+            x, y = _xy(incident_point)
+            ray.medium_index = ray.body_merging_obj['fn_p'](x=x, y=y, z=_wavelength(ray))
+            ray.p1 = incident_point
+            ray.p2 = next_point
+            return
+        here = _xy(incident_point)
+        state = self._state_of(ray, ray.p1, incident_point)
+        if state is not None:
+            self._absorb(ray, state['origin'], here, self.stepSize)
+            tan = state['t1']
+        else:
+            start = _xy(ray.p1)
+            length = math.dist(start, here)
+            self._absorb(ray, start, here, length)
+            tan = ((here[0] - start[0]) / length, (here[1] - start[1]) / length)
+        self._launch(ray, self._take(ray, here, tan))
+
+    def _grin_exit_state(self, ray, incident_point):
+        """The RK4 exit the ray arrives at (its state's), or None."""
+        if self.method == 'euler':
+            return None
+        state = self._state_of(ray, ray.p1)
+        if state is None or state.get('exit') is None or state['exit']['next'] != _xy(incident_point):
+            return None
+        return state['exit']
+
+    def _grin_arrive(self, ray, exit_state, incident_point) -> None:
+        """An RK4 ray at the boundary it left the glass by: its last segment's index and absorption,
+        and the curve's tangent as its direction (for refract)."""
+        here = _xy(incident_point)
+        chord = math.dist(exit_state['origin'], here)
+        if chord > 0:
+            ray.incident_medium_index = exit_state['opl'] / chord
+        self._absorb(ray, exit_state['origin'], here, exit_state['h'])
+        tx, ty = exit_state['t1']
+        ray.p1 = geometry.point(here[0] - tx, here[1] - ty)
+        ray.p2 = geometry.point(*here)
+
+    def _grin_start(self, result, ray, incident_type, saved_body_merging_obj):
+        """RK4 rays going into the glass from its boundary take their first step from there."""
+        if self.method == 'euler' or incident_type not in (1, -1):
+            return result
+        if result is None:
+            rays = [ray] if incident_type == 1 else []                       # TIR, inside
+        else:
+            kind = 'refract' if incident_type == -1 else 'reflect'
+            rays = [r for r in result.get('newRays', []) if getattr(r, 'interaction_type', None) == kind]
+        for r in rays:
+            if incident_type == 1 and saved_body_merging_obj is None:
+                r.body_merging_obj = None
+            if getattr(r, 'body_merging_obj', None) is None:
+                r.body_merging_obj = self.init_ref_index(r)
+            start, toward = _xy(r.p1), _xy(r.p2)
+            length = math.dist(start, toward)
+            tan = ((toward[0] - start[0]) / length, (toward[1] - start[1]) / length)
+            self._launch(r, self._take(r, start, tan))
+        return result
+
+    def _side(self, point) -> float:
+        """PYTHON-SPECIFIC: negative inside the glass, positive outside, zero on the boundary."""
+        raise NotImplementedError("Subclasses must implement _side()")
 
     # Abstract methods (to be implemented in subclasses)
 
@@ -606,177 +777,3 @@ class BaseGrinGlass(BaseGlass):
             True if the point is on the boundary, False otherwise.
         """
         raise NotImplementedError("Subclasses must implement is_on_boundary()")
-
-
-# Example usage
-if __name__ == "__main__":
-    # Example GRIN glass with quadratic refractive index profile
-    class CircleGrinGlass(BaseGrinGlass):
-        type = 'circle_grin_glass'
-        serializable_defaults = {
-            'refIndexFn': '1 + 0.1 * (x^2 + y^2)',  # Quadratic profile
-            'absorptionFn': '0',  # No absorption
-            'origin': {'x': 0, 'y': 0},
-            'stepSize': 0.1,
-            'intersectTol': 0.001,
-            'radius': 5.0
-        }
-        is_optical = True
-
-        def __init__(self, scene, json_obj=None):
-            # Set defaults before calling super().__init__()
-            if not hasattr(self, 'radius'):
-                self.radius = 5.0
-            super().__init__(scene, json_obj)
-
-        def is_outside_glass(self, point):
-            # Get point coordinates
-            if hasattr(point, 'x'):
-                px, py = point.x, point.y
-            else:
-                px, py = point['x'], point['y']
-
-            # Get origin coordinates
-            if hasattr(self.origin, 'x'):
-                ox, oy = self.origin.x, self.origin.y
-            else:
-                ox, oy = self.origin['x'], self.origin['y']
-
-            dx, dy = px - ox, py - oy
-            return dx**2 + dy**2 > self.radius**2
-
-        def is_inside_glass(self, point):
-            # Get point coordinates
-            if hasattr(point, 'x'):
-                px, py = point.x, point.y
-            else:
-                px, py = point['x'], point['y']
-
-            # Get origin coordinates
-            if hasattr(self.origin, 'x'):
-                ox, oy = self.origin.x, self.origin.y
-            else:
-                ox, oy = self.origin['x'], self.origin['y']
-
-            dx, dy = px - ox, py - oy
-            return dx**2 + dy**2 < self.radius**2
-
-        def is_on_boundary(self, point):
-            # Get point coordinates
-            if hasattr(point, 'x'):
-                px, py = point.x, point.y
-            else:
-                px, py = point['x'], point['y']
-
-            # Get origin coordinates
-            if hasattr(self.origin, 'x'):
-                ox, oy = self.origin.x, self.origin.y
-            else:
-                ox, oy = self.origin['x'], self.origin['y']
-
-            dx, dy = px - ox, py - oy
-            dist_sq = dx**2 + dy**2
-            return abs(dist_sq - self.radius**2) < self.intersectTol
-
-    # Mock scene
-    class MockScene:
-        def __init__(self):
-            self.error = None
-            self.color_mode = 'default'
-            self.symbolic_body_merging = False
-            self.optical_objs = []
-            self.length_scale = 1.0
-
-    # Mock ray
-    class MockRay:
-        def __init__(self):
-            self.wavelength = GREEN_WAVELENGTH
-            self.brightness_s = 1.0
-            self.brightness_p = 1.0
-            self.p1 = geometry.point(0, 0)
-            self.p2 = geometry.point(1, 0)
-            self.bodyMergingObj = None
-
-    scene = MockScene()
-    grin = CircleGrinGlass(scene)
-    scene.optical_objs.append(grin)
-
-    print("GRIN Glass Test:")
-    print(f"  Refractive index function: {grin.refIndexFn}")
-    print(f"  Absorption function: {grin.absorptionFn}")
-
-    # Handle origin as either dict or point
-    if hasattr(grin.origin, 'x'):
-        print(f"  Origin: ({grin.origin.x}, {grin.origin.y})")
-    else:
-        print(f"  Origin: ({grin.origin['x']}, {grin.origin['y']})")
-
-    print(f"  Step size: {grin.stepSize}")
-    print(f"  Radius: {grin.radius}")
-
-    if grin.error:
-        print(f"  Error during initialization: {grin.error}")
-    else:
-        print("  Functions initialized successfully")
-
-        # Test refractive index at various points
-        print("\nRefractive index at various points:")
-        ray = MockRay()
-        for r in [0, 1, 2, 3]:
-            point = geometry.point(r, 0)
-            n = grin.get_ref_index_at(point, ray)
-            print(f"  n({r}, 0) = {n:.4f}")
-
-        # Test derivatives
-        print("\nDerivatives at (1, 0):")
-        x, y = 1.0, 0.0
-        n_der_x = grin.fn_p_der_x(x=x, y=y, z=GREEN_WAVELENGTH)
-        n_der_y = grin.fn_p_der_y(x=x, y=y, z=GREEN_WAVELENGTH)
-        print(f"  dn/dx = {n_der_x:.4f}")
-        print(f"  dn/dy = {n_der_y:.4f}")
-
-        # Test ray stepping
-        print("\nRay trajectory test:")
-        ray = MockRay()
-        ray.bodyMergingObj = grin.init_ref_index(ray)
-
-        p1 = geometry.point(0, 0)
-        p2 = geometry.point(0.1, 0)
-
-        print(f"  Starting at ({p1.x:.2f}, {p1.y:.2f})")
-        for i in range(5):
-            p_next = grin.step(p1, p2, ray)
-            print(f"  Step {i+1}: ({p2.x:.4f}, {p2.y:.4f})")
-            p1, p2 = p2, p_next
-
-        # Test ray stepping with angled ray 
-        print("\nRay trajectory test (angled ray):")
-        ray = MockRay()
-        ray.bodyMergingObj = grin.init_ref_index(ray)
-
-        p1 = geometry.point(0, 0)
-        p2 = geometry.point(0.1, 0.1)  # Diagonal direction
-
-        print(f"  Starting at ({p1.x:.2f}, {p1.y:.2f}), direction: ({p2.x:.2f}, {p2.y:.2f})")
-        for i in range(10):  # More steps to see curvature
-            p_next = grin.step(p1, p2, ray)
-            print(f"  Step {i+1}: ({p2.x:.4f}, {p2.y:.4f})")
-            p1, p2 = p2, p_next
-
-        # Test ray stepping with angled and offset ray to see bending
-        # we expect The x-coordinate is increasing (from 0.1000 to 0.1087), 
-        # so the ray is bending to the right (positive x direction).
-        print("\nRay trajectory test (angled ray):")
-        ray = MockRay()
-        ray.bodyMergingObj = grin.init_ref_index(ray)
-
-        p1 = geometry.point(0.1, 0) # offset x 
-        p2 = geometry.point(0.1, 0.1)  # y parallel direction
-
-        print(f"  Starting at ({p1.x:.2f}, {p1.y:.2f}), direction: ({p2.x:.2f}, {p2.y:.2f})")
-        for i in range(10):  # More steps to see curvature
-            p_next = grin.step(p1, p2, ray)
-            print(f"  Step {i+1}: ({p2.x:.4f}, {p2.y:.4f})")
-            p1, p2 = p2, p_next       
-
-    print("\nBaseGrinGlass test completed successfully!")

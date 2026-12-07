@@ -18,5 +18,7 @@ limitations under the License.
 from .ideal_lens import IdealLens
 from .glass import Glass
 from .spherical_lens import SphericalLens
+from .grin_glass import GrinGlass
+from .circle_grin_glass import CircleGrinGlass
 
-__all__ = ['IdealLens', 'Glass', 'SphericalLens']
+__all__ = ['IdealLens', 'Glass', 'SphericalLens', 'GrinGlass', 'CircleGrinGlass']

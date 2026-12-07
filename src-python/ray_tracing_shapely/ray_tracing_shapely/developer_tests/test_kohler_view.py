@@ -16,7 +16,7 @@ limitations under the License.
 
 ===============================================================================
 What a Köhler lens is for, measured (Chaves section 12.1-12.2, Fig. 12.17;
-Winston, Field Theory section 3.4), `C-KOH-03` and `C-KOH-04`
+Field Theory section 3.4), `C-KOH-03` and `C-KOH-04`
 ===============================================================================
 - the report: each channel of Example 12.1's lens takes the share of the
   light its étendue gives it, and keeps most of it;

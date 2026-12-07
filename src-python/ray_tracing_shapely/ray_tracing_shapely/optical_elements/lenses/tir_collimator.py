@@ -136,6 +136,12 @@ class TIRCollimator(BasePrism):
     _vertex_roles: ClassVar[List[Tuple[str, str]]] = []
     _apex_vertex_index: ClassVar[Optional[int]] = None
 
+    #: Light is designed to take two paths (``design_paths``): through the central lens, 12b then 12a;
+    #: and through the ring, 22b, a total internal reflection at 22c, then 22a.
+    _design_paths: ClassVar[Tuple[Tuple[Tuple[str, str], ...], ...]] = (
+        (("12b", "refract"), ("12a", "refract")),
+        (("22b", "refract"), ("22c", "tir"), ("22a", "refract")))
+
     def __init__(
         self,
         scene: 'Scene',

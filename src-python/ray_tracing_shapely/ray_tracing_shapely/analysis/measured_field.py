@@ -191,11 +191,13 @@ def _random_sources(scene: Any) -> List[Any]:
     return [o for o in getattr(scene, "objs", []) if getattr(o, "random", False) is True]
 
 
-def _trace(scene: Any, seed: int, max_rays: int) -> Tuple[List[Tuple[XY, XY, float]], Dict[str, float]]:
-    """One trace of a fresh copy of the scene, the global random seeded (and restored after)."""
+def _trace(scene: Any, seed: int, max_rays: int,
+           copy_scene: bool = True) -> Tuple[List[Tuple[XY, XY, float]], Dict[str, float]]:
+    """One trace of a fresh copy of the scene (or of the scene itself, ``copy_scene=False``, for a scene built
+    for this trace alone), the global random seeded (and restored after)."""
     from ..core.simulator import Simulator  # noqa: PLC0415
     from . import scene_file as sf  # noqa: PLC0415
-    copy = sf.scene_from_dict(sf.scene_to_dict(scene))
+    copy = sf.scene_from_dict(sf.scene_to_dict(scene)) if copy_scene else scene
     copy.min_brightness_exp = MIN_BRIGHTNESS_EXP          # every ray traced: none dropped for being dim
     state = random.getstate()
     try:
@@ -312,14 +314,16 @@ def analytic_on(grid: Grid, field_fn: Callable[[XY], Tuple[float, float]], sub: 
 
 
 def crossing_profile(scene: Any, a: XY, b: XY, bins: int, seed: int = 1,
-                     max_rays: int = 2_000_000) -> Tuple[np.ndarray, np.ndarray]:
+                     max_rays: int = 2_000_000, *, copy_scene: bool = True) -> Tuple[np.ndarray, np.ndarray]:
     """The irradiance on the segment ``a``–``b`` counted from the rays crossing it, the detector's way:
     per bin, the signed power crossing it (positive across its left normal) over the bin's length.
+    ``copy_scene=False`` traces the scene itself (one built for this trace, whose elements a scene file
+    need not hold).
 
     Returns:
         (centres along the segment from ``a``, irradiance), each (bins,).
     """
-    segs, _ = _trace(scene, seed, max_rays)
+    segs, _ = _trace(scene, seed, max_rays, copy_scene)
     ux, uy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(ux, uy)
     nx_, ny_ = -uy / length, ux / length

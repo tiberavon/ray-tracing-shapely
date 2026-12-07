@@ -76,6 +76,7 @@ class Scene:
         self.simulate_colors = False
         self.show_ray_arrows = False   # Display direction arrows on rays
         self._max_ray_depth = math.inf  # interactions a ray may have (upstream's maxRayDepth)
+        self.symbolic_body_merging = False  # overlapping GRIN glasses merged symbolically (upstream's symbolicBodyMerging)
         # Upstream's editing settings (Scene.js), read by core.mouse.Mouse:
         self.scale = 1.0               # screen pixels per scene unit, for click extents
         self.grid_size = 20.0          # the grid's spacing, in scene units
@@ -329,6 +330,12 @@ class Scene:
         Args:
             obj: The scene object to add
         """
+        # PYTHON-SPECIFIC (KW-CORE-07): an object belongs to the scene it is added to. An object reads its
+        # scene's settings while it traces (the brightness threshold, length_scale, color_mode, the random
+        # numbers), so one built in another scene would trace with that scene's settings, not these.
+        # Upstream builds every object in the scene it is added to, so it never meets this.
+        if hasattr(obj, 'scene'):
+            obj.scene = self
         self.objs.append(obj)
         if hasattr(obj, 'is_optical') and obj.is_optical:
             self.optical_objs.append(obj)

@@ -17,13 +17,13 @@ limitations under the License.
 
 import math
 from typing import Optional, Dict, Any
-import sys
-import os
 
-# Add parent directory to path for imports
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from geometry import geometry
-from constants import MIN_RAY_SEGMENT_LENGTH_SQUARED
+if __name__ == "__main__":
+    from ray_tracing_shapely.core import geometry
+    from ray_tracing_shapely.core.constants import MIN_RAY_SEGMENT_LENGTH_SQUARED
+else:
+    from .. import geometry
+    from ..constants import MIN_RAY_SEGMENT_LENGTH_SQUARED
 
 
 class CircleObjMixin:
@@ -91,6 +91,8 @@ class CircleObjMixin:
         """
         # Use center of circle as default rotation center if none is provided
         rotation_center = center if center is not None else self.get_default_center()
+        if isinstance(rotation_center, dict):
+            rotation_center = geometry.point(rotation_center['x'], rotation_center['y'])
 
         # Calculate differences from rotation center for both points
         diff_p1_x = self.p1['x'] - rotation_center.x
@@ -122,6 +124,8 @@ class CircleObjMixin:
         """
         # Use center of circle as default scaling center if none is provided
         scaling_center = center if center is not None else self.get_default_center()
+        if isinstance(scaling_center, dict):
+            scaling_center = geometry.point(scaling_center['x'], scaling_center['y'])
 
         # Calculate differences from scaling center for both points
         diff_p1_x = self.p1['x'] - scaling_center.x
@@ -371,8 +375,8 @@ class CircleObjMixin:
             Point object representing the intersection, or None if there is no intersection.
         """
         # Convert dict points to Point objects
-        ray_p1 = geometry.point(ray.p1['x'], ray.p1['y'])
-        ray_p2 = geometry.point(ray.p2['x'], ray.p2['y'])
+        ray_p1 = ray.p1 if hasattr(ray.p1, 'x') else geometry.point(ray.p1['x'], ray.p1['y'])
+        ray_p2 = ray.p2 if hasattr(ray.p2, 'x') else geometry.point(ray.p2['x'], ray.p2['y'])
         circle_center = geometry.point(self.p1['x'], self.p1['y'])
         circle_point = geometry.point(self.p2['x'], self.p2['y'])
 
@@ -394,7 +398,7 @@ class CircleObjMixin:
                 # Check if intersection is far enough from ray start
                 # (to avoid numerical issues with very small segments)
                 dist_sq = geometry.distance_squared(rp_temp[i], ray_p1)
-                min_dist_sq = MIN_RAY_SEGMENT_LENGTH_SQUARED * self.scene.lengthScale * self.scene.lengthScale
+                min_dist_sq = MIN_RAY_SEGMENT_LENGTH_SQUARED * self.scene.length_scale * self.scene.length_scale
 
                 rp_exist[i] = is_on_ray and dist_sq > min_dist_sq
                 rp_lensq[i] = dist_sq
@@ -413,8 +417,7 @@ class CircleObjMixin:
 
 # Example usage
 if __name__ == "__main__":
-    # Add parent directory to path for BaseSceneObj import
-    from base_scene_obj import BaseSceneObj
+    from ray_tracing_shapely.core.scene_objs.base_scene_obj import BaseSceneObj
 
     # Example class combining CircleObjMixin with BaseSceneObj
     class CircleObject(CircleObjMixin, BaseSceneObj):

@@ -1,0 +1,177 @@
+# References
+
+The books whose methods this library implements, the standards its eye-safety
+layer implements, and the patents two of its elements are drawn from. The
+tests check the library against the books' and the guides' worked examples. The code, its
+docstrings and these pages cite them in a short form. This page gives each
+short form's full reference.
+
+## Books
+
+### Chaves
+
+Julio Chaves, *Introduction to Nonimaging Optics*, 2nd ed. CRC Press, Boca
+Raton, 2015. ISBN 978-1-4822-0673-9.
+[doi:10.1201/b18785](https://doi.org/10.1201/b18785)
+
+Cited as **Chaves** with a chapter, section, equation, figure or example:
+"Chaves §9.4, eq. 9.35, Fig. 9.40", "Chaves Example 12.1". This is the book
+behind most of `nonimaging_design` and `analysis_field`:
+
+| Chapters | What the library takes from them |
+|---|---|
+| 3–5 | Two-dimensional concentrators, the étendue, the Winston–Welford design method, the vector flux and flow lines (`analysis_field`; the CPC, CEC and trumpet) |
+| 9 | The Miñano–Benítez SMS method: the RR, RX, XR, XX and RXI, thin-edge lenses, the optical path length adjustment |
+| 10 | Wavefronts for a prescribed intensity or irradiance |
+| 11 | Aplanatic (infinitesimal-étendue) optics |
+| 12 | Köhler optics: channels, integrator lenses, the shell mixer |
+| 17 | Symmetry |
+| 21 | Plane curves: the construction primitives |
+
+### Winston, Miñano and Benítez
+
+Roland Winston, Juan C. Miñano and Pablo Benítez, with contributions by Narkis
+Shatz and John C. Bortz, *Nonimaging Optics*. Elsevier Academic Press,
+Amsterdam, 2005. ISBN 978-0-12-759751-5.
+[doi:10.1016/B978-0-12-759751-5.X5000-3](https://doi.org/10.1016/B978-0-12-759751-5.X5000-3)
+
+Cited as **Winston, Miñano and Benítez** with a chapter or section: the
+transmission-angle curves of a 3D CPC (§4.7.3), which the bridge's 3D tests
+compare with, and chapter 8, the SMS method described through phase space,
+beside Chaves's chapter 9.
+
+### Field Theory
+
+Ángel García-Botella, Roland Winston and Lun Jiang, *Field Theory of
+Nonimaging Optics*. CRC Press, Boca Raton, 2024. ISBN 978-0-367-54344-0.
+[doi:10.1201/9780367551605](https://doi.org/10.1201/9780367551605)
+
+Cited as **Field Theory** with a section or figure: "Field Theory §3.4". The
+vector flux, the flux tubes across a surface, and the irradiance of a
+Lambertian strip (`analysis_field`, `kohler_view`).
+
+### Henderson and Schulmeister
+
+Roy Henderson and Karl Schulmeister, *Laser Safety*. Institute of Physics
+Publishing, Bristol, 2004. ISBN 0-7503-0859-X.
+
+Cited as **Henderson & Schulmeister** with an equation or section: "Henderson &
+Schulmeister eq. (3.10)". The worked laser-safety examples that the eye-safety
+layer's IEC 60825-1 routines are checked against.
+
+### Schaub
+
+Michael Schaub, Jim Schwiegerling, Eric Fest, Alan Symmons and R. Hamilton
+Shepard, *Molded Optics: Design and Manufacture*. CRC Press (Series in Optics
+and Optoelectronics), Boca Raton, 2011. ISBN 978-1-4398-3256-1.
+
+Cited as **Schaub** with a chapter, section, table, equation or figure:
+"Schaub Table 4.1", "Schaub §4.4", "Schaub eq. 3.26". The book behind
+`optical_elements.manufacturing`: the materials and tolerances of moulded
+optics today, and the rest of the table below as that component grows.
+
+| Chapters | What the library is to take from them |
+|---|---|
+| 1 | The even-asphere form a face is exported in (eq. 1.6); tolerancing as sensitivity, then Monte Carlo, then simulated output; the minimum zone width and the dead zones of diamond-turned microstructure |
+| 3 | Stray light: path order, critical and illuminated surfaces, ghosts and flange TIR, the Harvey model and the total integrated scatter of a rough surface (eq. 3.24–3.28) |
+| 4 | The materials (Table 4.1) and the standard tolerances (Table 4.2) of moulded plastic optics; cycle time as the cost driver; the design rules on thickness, edge thickness, edge break, flow and planar faces |
+| 5 | The index drop of moulded glass and its tolerances (Table 5.5), as data |
+| 7 | Metrology: two profiler traces, along and across the gate; run-out |
+
+The chapters are transcribed in the private repository only (`KD9`).
+
+### Handbook of Plastic Optics
+
+Stefan Bäumer (ed.), *Handbook of Plastic Optics*, 2nd edition. Wiley-VCH,
+Weinheim, 2010. ISBN 978-3-527-40940-2; online edition
+doi:10.1002/9783527635443.
+
+A book of chapters by different authors. Cited by the chapter's author with
+its equation, table or section: "Mäkinen eq. 8.5", "Mäkinen Table 8.1"
+(Ch. 8), "Pfeffer Table 2.3" (Ch. 2), "Bauer §3.2.2" (Ch. 3), "Minami
+Table 5.15" (Ch. 5). Where Schaub gives moulding as rules and a cycle datum,
+Mäkinen's chapter gives it as a cost model whose worked examples come with all
+their inputs, so the library's cost estimate can be checked against them.
+
+| Chapter | Author | What the library is to take from it |
+|---|---|---|
+| 2 Optomechanics of plastic optical components | Michael Pfeffer | Thermal properties of the optical plastics (Table 2.2: conductivity, specific heat, expansion, dn/dT); typical tolerances in four grades, from low cost to extremely tight, with the diameter-to-thickness ratio each grade allows (Table 2.3); the clear aperture at most 90 % of the diameter; the shapes that are hard to mould |
+| 3 Tooling for injection moulded optics | Thomas Bauer | The gate at least three-quarters of the edge thickness (§3.2.2); the number of cavities against volume (§3.2.7); shrinkage of 0.2–1 % (§3.2.8) |
+| 5 Optical plastics | Koji Minami | Commercial grades' properties (Tables 5.5–5.15), a cross-check of Schaub Table 4.1 |
+| 8 Cost modelling of injection-moulded plastic optics | Jukka-Tapani Mäkinen | The cost model: tooling (eq. 8.1), the slab cooling time (eq. 8.2, which Mäkinen takes from Beiter, Cardinal and Ishii, 1995), tool repair, machine, labour, indirect, material and coating costs (eq. 8.4–8.9); the worked examples with their inputs (Tables 8.1–8.4), yield against cost (§8.9), and a Fresnel lens's ring count against cost and transmission (§8.10) |
+
+The chapters are transcribed in the private repository only (`KD9`).
+
+## Standards and regulation
+
+### IEC 60825-1
+
+IEC 60825-1:2001, *Safety of laser products – Part 1: Equipment
+classification, requirements and user's guide*, edition 1.2. International
+Electrotechnical Commission, Geneva, 2001.
+
+Cited as **IEC 60825-1** (`iec60825_1`). The laser routines take their limits
+as Henderson & Schulmeister present them, which is this edition. Later
+editions (2007, 2014) supersede it, and the routines do not follow them.
+
+### IEC 62471
+
+IEC 62471:2006, *Photobiological safety of lamps and lamp systems*, first
+edition. International Electrotechnical Commission, Geneva, 2006. Prepared as
+CIE S 009:2002 by the International Commission on Illumination.
+
+Cited as **IEC 62471** (`iec62471`): the exposure limits, hazard weightings and
+risk groups of lamps and LEDs.
+
+### Directive 2006/25/EC and its guide
+
+Directive 2006/25/EC of the European Parliament and of the Council of 5 April
+2006 on the minimum health and safety requirements regarding the exposure of
+workers to risks arising from physical agents (artificial optical radiation).
+*Official Journal of the European Union* L 114, 27.4.2006, p. 38.
+
+European Commission, *Non-binding guide to good practice for implementing
+Directive 2006/25/EC (Artificial optical radiation)*. Publications Office of
+the European Union, Luxembourg, 2011. ISBN 978-92-79-16046-2.
+[doi:10.2767/74218](https://doi.org/10.2767/74218)
+
+Cited as **Directive 2006/25/EC** (its Annex I limits) and **the 2006/25/EC
+guide**: the guide's worked examples (Appendix D) are what the eye-safety
+layer's lamp assessments are checked against.
+
+### IES TM-25
+
+ANSI/IES TM-25-13, *Ray File Format for the Description of the Emission
+Property of Light Sources*. Illuminating Engineering Society, New York, 2013.
+
+Cited as **IES TM-25** (`sources/rayfile.py`). The reader was written from a
+rayfile, not from the standard's text, so it reads only the binary layout
+(version 2013) it has been checked against and refuses any other.
+
+## Patents
+
+### US 7,762,697 B2
+
+Takayuki Yagi (Koito Manufacturing Co., Ltd.), *Vehicle lamp*. US Patent
+7,762,697 B2, granted 27 July 2010.
+
+`TIRCollimator` is its FIG. 3: a convex lens surrounded by a lens that takes
+the rest of the LED's light in through one face, reflects it by total internal
+reflection at a second and sends it out through a third.
+
+### US 7,255,467 B2
+
+Hiroyuki Ishida and Masashi Tatsukawa (Koito Manufacturing Co., Ltd.),
+*Vehicular headlamp and light emission module*. US Patent 7,255,467 B2,
+granted 14 August 2007.
+
+The projector unit of its FIG. 2 (an LED under a dome, an ellipsoidal
+reflector and a lens) is a test case of the 3D bridge: its parts are
+exported, rebuilt and revolved, the reflector as a cut conic sheet
+(`C-BRIDGE-12`, `C-BRIDGE-15`).
+
+## Software
+
+The ray-tracing engine began as a translation of Ray Optics Simulation. How to
+cite it, and which files are translated, is in `CITATION.cff` and
+`NOTICE.txt`, which are generated from the code.

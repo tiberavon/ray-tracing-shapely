@@ -294,7 +294,7 @@ class PatternSweep:
 
 def pattern_sweep(make_scene: Callable[[Any], Any], values: Sequence[Any], receiver: Sequence[Sequence[float]],
                   bins: int = 20, seeds: Sequence[int] = (1, 2, 3), reference: int = 0,
-                  max_rays: int = 2_000_000) -> PatternSweep:
+                  max_rays: int = 2_000_000, *, copy_scene: bool = True) -> PatternSweep:
     """The irradiance pattern on ``receiver`` for each scene ``make_scene(value)``, each normalised to its
     own mean: whether the pattern keeps its **shape** when the source moves (or is another die), not
     only its power and centroid (`tolerance_sweep`). Counted across the receiver's left normal
@@ -307,6 +307,9 @@ def pattern_sweep(make_scene: Callable[[Any], Any], values: Sequence[Any], recei
         bins: Bins along the receiver.
         seeds: One trace per seed, at least two (the noise).
         reference: The index of the row the others are compared against (the centred source).
+        copy_scene: Trace a copy made through the scene file (the default), or, False, each scene as built,
+            built again for each seed (a random beam keeps the numbers it drew; its elements need not be ones
+            a scene file holds: a glass rebuilt from a profile).
 
     Raises:
         ValueError: No values, fewer than two seeds, a reference outside the rows, or a scene whose
@@ -326,8 +329,10 @@ def pattern_sweep(make_scene: Callable[[Any], Any], values: Sequence[Any], recei
     for v in values:
         scene = make_scene(v)
         profiles, powers, centres = [], [], None
-        for sd in seeds:
-            centres, e = crossing_profile(scene, a, b, bins, seed=sd, max_rays=max_rays)
+        for j, sd in enumerate(seeds):
+            if not copy_scene and j > 0:
+                scene = make_scene(v)                    # a traced scene's random beam would repeat its rays
+            centres, e = crossing_profile(scene, a, b, bins, seed=sd, max_rays=max_rays, copy_scene=copy_scene)
             mean = float(np.mean(e))
             if not mean > 0:
                 raise ValueError(f"value {v!r}, seed {sd}: no light crossed the receiver")

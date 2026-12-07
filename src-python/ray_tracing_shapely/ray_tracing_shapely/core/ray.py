@@ -72,6 +72,7 @@ class Ray:
             'reflect' = Fresnel reflection or mirror reflection
             'refract' = Snell's law refraction
             'tir' = total internal reflection
+            'grin' = a step through a GRIN glass
 
     Optical Path Length Attribute (PYTHON-SPECIFIC FEATURE, P-RAY-LINEAGE
     -- dev_doc/architecture/components/core_simulator.md):
@@ -113,7 +114,9 @@ class Ray:
         self.wavelength: Optional[float] = wavelength
         self.gap: bool = False
         self.is_new: bool = True
-        self.body_merging_obj: Optional[Any] = None  # Reserved for Phase 2.5 surface merging
+        self.body_merging_obj: Optional[Any] = None  # the GRIN medium the ray is in (upstream's bodyMergingObj)
+        # PYTHON-SPECIFIC: an RK4 GRIN step's state (BaseGrinGlass), carried with the ray
+        self.grin_state: Optional[Dict[str, Any]] = None
         self.depth: int = 0  # interactions so far (upstream's ray depth; Scene.max_ray_depth)
         # =====================================================================
         # PYTHON-SPECIFIC FEATURE: TIR (Total Internal Reflection) Tracking
@@ -166,7 +169,7 @@ class Ray:
         # =====================================================================
         self.uuid: str = str(_uuid_mod.uuid4())   # Unique ID for this ray segment
         self.parent_uuid: Optional[str] = None     # UUID of the parent ray (None for source rays)
-        self.interaction_type: str = 'source'      # 'source', 'reflect', 'refract', 'tir'
+        self.interaction_type: str = 'source'      # 'source', 'reflect', 'refract', 'tir', 'grin' (a step in a GRIN glass)
 
         # =====================================================================
         # PYTHON-SPECIFIC FEATURE: Surface Hit Records (Step B, opt-in)
@@ -187,6 +190,8 @@ class Ray:
         self.hit_point: Optional[Dict[str, float]] = None    # {'x', 'y'} intersection
         self.hit_normal: Optional[Dict[str, float]] = None   # {'x', 'y'} unit normal
         self.incident_angle: Optional[float] = None   # radians, [0, pi/2]
+        # the path entry a glass edge starts at, for a glass hit (its span: Glass.edge_finish, functional labels)
+        self.hit_edge_index: Optional[int] = None
 
         # =====================================================================
         # PYTHON-SPECIFIC FEATURE: Optical Path Length (P-RAY-LINEAGE)
@@ -215,6 +220,7 @@ class Ray:
         new_ray.gap = self.gap
         new_ray.is_new = self.is_new
         new_ray.body_merging_obj = self.body_merging_obj
+        new_ray.grin_state = self.grin_state
         new_ray.depth = self.depth
         # PYTHON-SPECIFIC: Copy TIR tracking attributes
         new_ray.is_tir_result = self.is_tir_result

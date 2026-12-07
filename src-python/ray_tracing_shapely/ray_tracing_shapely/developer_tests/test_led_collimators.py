@@ -249,10 +249,53 @@ def test_a_conic_exit_cap_and_the_refusals():
         _fresnel(riser_draft_deg=45.0)(Scene())
 
 
+def test_conic_facets_are_exact_across_each_facet():
+    # Exact facets (grooves towards F): every ray of F through a facet leaves along the axis, not only
+    # the one through its middle, and the coarse zones are as exact as the fine ones.
+    make = _fresnel(grooves="entrance", facets="conic", zones=3)
+    lens = make(Scene())
+    assert glass_to_polygon(lens).is_valid
+    width = 15.0 / 3
+    exact = 0
+    for k in (1, 2):
+        for y in _span(k * width + 0.3, (k + 1) * width - 0.3, 6):
+            r = _exit(make, math.degrees(math.atan2(y, 20.5 + 0.25 * y)))
+            if r is not None and abs(r[0]) < 1.0:                   # a riser's shadow excluded
+                assert abs(r[0]) < 1e-6
+                exact += 1
+    assert exact >= 6
+
+
+def test_rounded_tips_and_troughs():
+    sharp = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0)(Scene())
+    round_ = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0, tip_radius=0.05)(Scene())
+    labels = [round_.get_functional_label(sp.index)[0] for sp in round_.spans]
+    assert labels.count("T1") == 2 and labels.count("V3") == 2 and "V4" not in labels
+    assert len(round_.spans) == len(sharp.spans) + 2 * (4 + 3)        # four tips, three troughs, both halves
+    assert sum(1 for e in round_.path if e["arc"]) == 14
+    assert glass_to_polygon(round_).is_valid
+    assert abs(glass_to_polygon(round_).area - glass_to_polygon(sharp).area) < 0.05
+    assert round_.design["tip_radius_reduced"] == []
+    # an arc's ends lie on its two edges' lines, at the tangent distance
+    for i, e in enumerate(round_.path):
+        if e["arc"]:
+            p, q = round_.path[i - 1], round_.path[i + 1]
+            assert 0.0 < math.dist((p["x"], p["y"]), (q["x"], q["y"])) < 0.1
+    tight = _fresnel(grooves="entrance", facets="conic", zones=40, tip_radius=0.05)(Scene())
+    assert tight.design["tip_radius_reduced"] and glass_to_polygon(tight).is_valid
+    with pytest.raises(ValueError, match="tip_radius"):
+        _fresnel(tip_radius=-1.0)(Scene())
+    with pytest.raises(ValueError, match="conic facets need"):
+        _fresnel(grooves="exit", facets="conic")(Scene())
+    with pytest.raises(ValueError, match="facets"):
+        _fresnel(facets="curved")(Scene())
+
+
 # --- profile.json ----------------------------------------------------------------------
 
-@pytest.mark.parametrize("make", [_tir(rotation=20.0), _fresnel(grooves="exit", zones=6)],
-                         ids=["tir", "fresnel"])
+@pytest.mark.parametrize("make", [_tir(rotation=20.0), _fresnel(grooves="exit", zones=6),
+                                  _fresnel(facets="conic", zones=6, tip_radius=0.05, riser_draft_deg=2.0)],
+                         ids=["tir", "fresnel", "fresnel-moulded"])
 @pytest.mark.parametrize("kind", ["revolve", "free"])
 def test_both_collimators_round_trip_through_a_profile(make, kind):
     element = make(Scene())
@@ -262,8 +305,8 @@ def test_both_collimators_round_trip_through_a_profile(make, kind):
     def corners(el):
         return sorted((round(e["x"], 9), round(e["y"], 9)) for e in el.path)
     assert corners(back) == corners(element)
-    names = {back.get_functional_label(i)[0] for i in range(len(back.path))}
-    assert names == {element.get_functional_label(i)[0] for i in range(len(element.path))}
+    names = {back.get_functional_label(sp.index)[0] for sp in back.spans}
+    assert names == {element.get_functional_label(sp.index)[0] for sp in element.spans}
 
 
 def test_section_faces_are_in_the_canonical_frame_wherever_the_collimator_is():

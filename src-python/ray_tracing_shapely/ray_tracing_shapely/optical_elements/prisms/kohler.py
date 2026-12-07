@@ -159,6 +159,9 @@ class KohlerChannel:
         step_top: On an existing optic, where the top oval ends past P2 along the ray from E: its
             distance from E less [E, P2] (eq. 12.1's residual over the index of air). 0 otherwise.
         step_bottom: Likewise the bottom oval's end past Q2 along the ray from P.
+        image_q: Where the top lenticulation images the emitter's middle, when not at Q (a periodic
+            channel's, `periodic_channel`); image_p likewise where the bottom one images its object, when
+            not P.
     """
     p1: Point
     p2: Point
@@ -172,6 +175,8 @@ class KohlerChannel:
     bottom: Tuple[SMSPoint, ...]
     step_top: float = 0.0
     step_bottom: float = 0.0
+    image_q: Optional[Point] = None
+    image_p: Optional[Point] = None
 
     @property
     def etendue(self) -> float:
@@ -183,6 +188,7 @@ class KohlerChannel:
         return {"p1": list(self.p1), "p2": list(self.p2), "q1": list(self.q1), "q2": list(self.q2),
                 "u1": self.u1, "u2": self.u2, "u3": self.u3, "residual": self.residual,
                 "step_top": self.step_top, "step_bottom": self.step_bottom,
+                **({"image_q": list(self.image_q), "image_p": list(self.image_p)} if self.image_q is not None else {}),
                 "top": [[list(q.p), list(q.n)] for q in self.top],
                 "bottom": [[list(q.p), list(q.n)] for q in self.bottom]}
 
@@ -294,10 +300,13 @@ class _Oval:
 
 
 def _ovals(E1: Point, E2: Point, R1: Point, R2: Point, n: float,
-           P1: Point, P2: Point, Q1: Point, Q2: Point) -> Tuple[_Oval, _Oval]:
+           P1: Point, P2: Point, Q1: Point, Q2: Point, image_q: Optional[Point] = None,
+           image_p: Optional[Point] = None) -> Tuple[_Oval, _Oval]:
     """The channel's two lenticulations: E onto Q through P1 (air into the glass), and P onto R
-    through Q1 (the glass into air)."""
+    through Q1 (the glass into air); a periodic channel's onto its own image points."""
     E, R, P, Q = _mid(E1, E2), _mid(R1, R2), _mid(P1, P2), _mid(Q1, Q2)
+    Q = Q if image_q is None else image_q
+    P = P if image_p is None else image_p
     return _Oval(E, 1.0, Q, n, P1, P2), _Oval(P, n, R, 1.0, Q1, Q2)
 
 
@@ -439,6 +448,159 @@ def march_channels(emitter: Segment, receiver: Segment, p1: Point, q1: Point, n:
             break
         channels.append(ch)
     return KohlerMarch(tuple(channels), stopped, detail, sum(c.etendue for c in channels))
+
+
+# --- periodic channels ----------------------------------------------------------------------------
+
+def _closing(f: Any, lo: float = 0.0, hi: float = 1.0, tol: float = 1e-15) -> Optional[float]:
+    """The root of f in [lo, hi] by bisection, or None without a change of sign."""
+    fa, fb = f(lo), f(hi)
+    if fa == 0.0:
+        return lo
+    if fa * fb > 0.0:
+        return None
+    while hi - lo > tol:
+        m = 0.5 * (lo + hi)
+        fm = f(m)
+        if (fm > 0.0) == (fa > 0.0):
+            lo, fa = m, fm
+        else:
+            hi = m
+    return 0.5 * (lo + hi)
+
+
+def _chief(E: Point, P: Point, Q1: Point, e: Point, n: float) -> Point:
+    """Where the chief ray from E through P, refracted at the top base (normal across E1E2), meets the bottom
+    base (the line through Q1 along e)."""
+    across = (-e[1], e[0])
+    v = _nrm(_sub(P, E))
+    t = rfr((-v[0], -v[1]), across if _dot(across, v) > 0 else (-across[0], -across[1]), 1.0, n)
+    if t is None:
+        raise KohlerError(f"the chief ray from E through {P} does not enter the glass")
+    depth = _dot(_sub(P, Q1), across)                   # the bases' distance, P's base above Q's
+    k = depth / -_dot(t, across)
+    return (P[0] + k * t[0], P[1] + k * t[1])
+
+
+def periodic_channel(emitter: Segment, receiver: Segment, p1: Point, q1: Point, pitch: float, n: float = 1.5, *,
+                     direction: int = 1, oval_points: int = 24) -> KohlerChannel:
+    """A channel of a periodic Köhler array: P2 one pitch past P1 along E1E2, every junction on two flat bases
+    (the lines through P1 and Q1 along E1E2), as a microlens array is made. Q2 is where the chief ray from E's
+    middle through P2, refracted at the top base, meets the bottom base: with a finite emitter the bottom
+    array's pitch is the top's spread by the chief rays.
+
+    With its four ends fixed, a lenticulation closes (eq. 12.1, 12.2) for one image point: the top's oval from
+    E's middle through P1 and P2 images it at the point X of Q1Q2 where the optical paths through P1 and P2 are
+    equal; the bottom's, from the point Y of P1P2, through Q1 and Q2, onto R's middle. On the axis of a
+    symmetric layout X and Y are the middles, Chaves's channel; off it they shift. With a finite emitter or
+    receiver they shift by about the channel's distance from the axis over the conjugate's, times the pitch: a
+    channel beside the axis already images outside its partner, whatever the pitch (the book's channels narrow
+    outward instead); with both at infinity (`PeriodicKohlerLens.for_beam`) every channel is the same. The étendues U1, U2, U3 are
+    what the pitch and the bases give: their mismatch is light a channel sends past its partner lenticulation.
+
+    Raises:
+        KohlerError: A pitch that is not positive, or a lenticulation whose image point falls outside its
+            partner (no closing point on it): fewer channels, or another pitch.
+    """
+    E1, E2, R1, R2 = (_pt(p) for p in (*emitter, *receiver))
+    P1, Q1 = _pt(p1), _pt(q1)
+    if not pitch > 0:
+        raise KohlerError(f"the pitch must be positive, got {pitch}")
+    if direction not in (1, -1):
+        raise KohlerError(f"direction is +1 or -1, got {direction!r}")
+    e = _check_layout(E1, E2, R1, R2, n)
+    s_ = direction * pitch
+    P2 = (P1[0] + s_ * e[0], P1[1] + s_ * e[1])
+    E, R = _mid(E1, E2), _mid(R1, R2)
+    d = math.dist
+    Q2 = _chief(E, P2, Q1, e, n)
+
+    def on(A: Point, B: Point, t: float) -> Point:
+        return (A[0] + t * (B[0] - A[0]), A[1] + t * (B[1] - A[1]))
+
+    t = _closing(lambda t: d(E, P1) + n * d(P1, on(Q1, Q2, t)) - d(E, P2) - n * d(P2, on(Q1, Q2, t)))
+    u = _closing(lambda u: n * d(on(P1, P2, u), Q1) + d(Q1, R) - n * d(on(P1, P2, u), Q2) - d(Q2, R))
+    for name, v in (("top", t), ("bottom", u)):
+        if v is None:
+            raise KohlerError(f"the {name} lenticulation of the channel of pitch {pitch:.4g} from P1 = {P1} images "
+                              f"its object outside its partner: fewer channels, or another pitch")
+    X, Y = on(Q1, Q2, t), on(P1, P2, u)
+    _, (U1, U2, U3) = _equations(np.array([*P2, *Q2]), E1, E2, R1, R2, n, P1, Q1, direction)
+    residual = max(abs(d(E, P1) + n * d(P1, X) - d(E, P2) - n * d(P2, X)),
+                   abs(n * d(Y, Q1) + d(Q1, R) - n * d(Y, Q2) - d(Q2, R)))
+    top_oval, bottom_oval = _ovals(E1, E2, R1, R2, n, P1, P2, Q1, Q2, X, Y)
+    return KohlerChannel(P1, P2, Q1, Q2, U1, U2, U3, float(residual), tuple(top_oval.sample(0.0, 1.0, oval_points)),
+                         tuple(bottom_oval.sample(0.0, 1.0, oval_points)), image_q=X, image_p=Y)
+
+
+def periodic_march(emitter: Segment, receiver: Segment, p0: Point, q0: Point, pitch: float, count: int,
+                   n: float = 1.5, *, direction: int = 1, oval_points: int = 24) -> KohlerMarch:
+    """``count`` channels of one pitch, each starting where the last ended (`periodic_channel`)."""
+    if count < 1:
+        raise KohlerError(f"at least one channel, got {count}")
+    channels = [periodic_channel(emitter, receiver, p0, q0, pitch, n, direction=direction, oval_points=oval_points)]
+    while len(channels) < count:
+        last = channels[-1]
+        channels.append(periodic_channel(emitter, receiver, last.p2, last.q2, pitch, n, direction=direction,
+                                         oval_points=oval_points))
+    return KohlerMarch(tuple(channels), "count", f"{count} channels of pitch {pitch:.4g}",
+                       sum(c.etendue for c in channels))
+
+
+def matched_separation(emitter: Segment, receiver: Segment, p0: Point, pitch: float, n: float = 1.5, *,
+                       lo: Optional[float] = None, hi: Optional[float] = None, tol: float = 1e-12) -> float:
+    """The distance between the arrays (P0 to Q0, across E1E2) at which the first channel of the given pitch
+    has U1 = U2: the emitter's light through P1P2 fills Q1Q2 inside the glass, no more (eq. 12.3-12.4). The
+    distance is the one free length of a periodic array, and it grows with the pitch.
+
+    The distances from ``lo`` to ``hi`` (by default a hundredth of the pitch and the distance from P0 to the
+    receiver) are scanned geometrically, and the first change of sign of U2 − U1 among those that give a channel
+    is bisected.
+
+    Raises:
+        KohlerError: No change of sign in the scan.
+    """
+    E1, E2, R1, R2 = (_pt(p) for p in (*emitter, *receiver))
+    P0 = _pt(p0)
+    e = _check_layout(E1, E2, R1, R2, n)
+    across = (-e[1], e[0])
+    to_r = abs(_dot(_sub(P0, _mid(R1, R2)), across))
+    a = 0.01 * pitch if lo is None else lo
+    b = 0.999 * to_r if hi is None else hi
+
+    def gap(d: float) -> Optional[float]:
+        Q0 = (P0[0] - d * across[0], P0[1] - d * across[1])
+        try:
+            c = periodic_channel((E1, E2), (R1, R2), P0, Q0, pitch, n, oval_points=2)
+        except KohlerError:
+            return None
+        return c.u2 - c.u1
+
+    grid = [a * (b / a) ** (k / 64) for k in range(65)]
+    found, prev = None, None
+    for d in grid:                                  # the first sign change among the distances that give a channel
+        g = gap(d)
+        if g is None:
+            prev = None
+            continue
+        if prev is not None and (g > 0) != (prev[1] > 0):
+            found = (prev, (d, g))
+            break
+        prev = (d, g)
+    if found is None:
+        raise KohlerError(f"no distance between {a:.4g} and {b:.4g} gives the first channel of pitch {pitch:.4g} "
+                          f"U1 = U2")
+    (a, ga), (b, _) = found
+    while b - a > tol * max(1.0, b):
+        m = 0.5 * (a + b)
+        gm = gap(m)
+        if gm is None:
+            raise KohlerError(f"no channel of pitch {pitch:.4g} at the distance {m:.6g} between found ones")
+        if (gm > 0) == (ga > 0):
+            a, ga = m, gm
+        else:
+            b = m
+    return 0.5 * (a + b)
 
 
 # --- the lens -------------------------------------------------------------------------------------
@@ -608,8 +770,8 @@ class KohlerLens(BasePrism):
         loc = lambda p: (p[0] - x0, p[1])            # noqa: E731 -- the scene's frame to the lens's
         back = lambda p: (p[0] + x0, p[1])           # noqa: E731
         E1, E2, R1, R2, P0, Q0 = (loc(p) for p in (e1, e2, r1, r2, p0, q0))
-        self.march = march_channels((E1, E2), (R1, R2), P0, Q0, n, guess=guess, min_share=min_share, rim=rim,
-                                    max_channels=max_channels, oval_points=oval_points)
+        self.march = self._march((E1, E2), (R1, R2), P0, Q0, n, guess=guess, min_share=min_share, rim=rim,
+                                 max_channels=max_channels, oval_points=oval_points)
         self.etendue = 2.0 * self.march.etendue
         self.emitter_etendue = 2.0 * math.dist(E1, E2)
         top_right, bottom_right, blends = self._surfaces(E1, E2, R1, R2, oval_points)
@@ -636,6 +798,10 @@ class KohlerLens(BasePrism):
 
     # --- the construction -------------------------------------------------------------------------
 
+    def _march(self, emitter: Segment, receiver: Segment, P0: Point, Q0: Point, n: float, **kw: Any) -> "KohlerMarch":
+        """The right half's channels, in the lens's frame: marched by étendue (`march_channels`)."""
+        return march_channels(emitter, receiver, P0, Q0, n, **kw)
+
     def _surfaces(self, E1: Point, E2: Point, R1: Point, R2: Point,
                   oval_points: int) -> Tuple[List[SMSPoint], List[SMSPoint], List[Dict[str, Any]]]:
         """The right half's top and bottom, from the axis outward: each lenticulation's oval sampled
@@ -643,7 +809,7 @@ class KohlerLens(BasePrism):
         étendue. With w = 0, the exact ovals, the junction points shared."""
         n, w = self.n_lens, self.blend_width
         ch = self.march.channels
-        ovals = [_ovals(E1, E2, R1, R2, n, c.p1, c.p2, c.q1, c.q2) for c in ch]
+        ovals = [_ovals(E1, E2, R1, R2, n, c.p1, c.p2, c.q1, c.q2, c.image_q, c.image_p) for c in ch]
         top: List[SMSPoint] = []
         bottom: List[SMSPoint] = []
         cuts: Dict[Tuple[str, int], Tuple[float, float]] = {}
@@ -1445,5 +1611,75 @@ class KohlerChannelledLens(BasePrism):
                               edge_pairs=(("KT", "KT"), ("KB", "KB")))
 
 
-__all__ = ["KohlerChannel", "KohlerChannelledLens", "KohlerError", "KohlerLens", "KohlerMarch", "kohler_channel",
+#: How far, in the layout's units, `PeriodicKohlerLens.for_beam` puts the emitter and the receiver: at
+#: infinity to about the pitch over this.
+FAR = 1e4
+
+
+class PeriodicKohlerLens(KohlerLens):
+    """
+    A Köhler integrator of periodic channels: ``count`` channels of one ``pitch`` each side of the axis, the
+    microlens array's case (`periodic_channel`). The lens's thickness then scales with the pitch: the distance
+    between the arrays, by default `matched_separation` (the first channel's U1 = U2).
+
+    Args:
+        scene, e1, e2, r1, r2, p0: As `KohlerLens` (P0 the top's point on the axis).
+        pitch: Each channel's width along E1E2.
+        count: Channels each side of the axis.
+        blend_width: As `KohlerLens`: the tool radius at each junction.
+        separation: P0 to Q0, across E1E2; by default matched.
+        n, oval_points, name, partial_reflect: As `KohlerLens`.
+
+    Attributes:
+        As `KohlerLens`'s; and ``pitch``, ``count``, ``separation``, ``mismatch`` (per channel, (U1 − U2) / U1:
+        the share of a channel's light that misses its partner lenticulation inside the glass, when positive).
+    """
+
+    type = 'PeriodicKohlerLens'
+
+    def __init__(self, scene: 'Scene', e1: Point, e2: Point, r1: Point, r2: Point, p0: Point, pitch: float,
+                 count: int, blend_width: float, n: float = 1.5, separation: Optional[float] = None,
+                 oval_points: int = 24, name: Optional[str] = None, partial_reflect: bool = True) -> None:
+        e1, e2, r1, r2, p0 = (_pt(p) for p in (e1, e2, r1, r2, p0))
+        x0 = 0.5 * (e1[0] + e2[0])
+        loc = lambda p: (p[0] - x0, p[1])            # noqa: E731
+        if separation is None:
+            separation = matched_separation((loc(e1), loc(e2)), (loc(r1), loc(r2)), loc(p0), pitch, n)
+        if not separation > 0:
+            raise KohlerError(f"the distance between the arrays must be positive, got {separation}")
+        self.pitch, self.count, self.separation = float(pitch), int(count), float(separation)
+        q0 = (p0[0], p0[1] - self.separation)
+        super().__init__(scene, e1, e2, r1, r2, p0, q0, blend_width, n=n, oval_points=oval_points, name=name,
+                         partial_reflect=partial_reflect)
+        self.mismatch = [(c.u1 - c.u2) / c.u1 for c in self.march.channels]
+
+    @classmethod
+    def for_beam(cls, scene: 'Scene', half_angle_deg: float, p0: Point, pitch: float, count: int, blend_width: float,
+                 n: float = 1.5, *, far: float = FAR, separation: Optional[float] = None, oval_points: int = 24,
+                 name: Optional[str] = None, partial_reflect: bool = True) -> "PeriodicKohlerLens":
+        """The integrator for a beam of half-angle ``half_angle_deg`` (a collimated LED's, the sun's) into the
+        same angles out, the microlens array's case: the emitter and the receiver at ``far`` times the
+        layout's unit, above and below, so every channel is the same, its separation
+        p (1 − s²) / (2 s) with s = sin(half angle) / n (U1 = U2: 2 p sin α = 2 n (√(p² + d²) − d)), to
+        about pitch / far."""
+        if not 0.0 < half_angle_deg < 90.0:
+            raise KohlerError(f"the half-angle is between 0 and 90 degrees, got {half_angle_deg}")
+        w = far * math.tan(math.radians(half_angle_deg))
+        x0, y0 = float(p0[0]), float(p0[1])
+        lens = cls(scene, (x0 - w, y0 + far), (x0 + w, y0 + far), (x0 - w, y0 - far), (x0 + w, y0 - far), p0, pitch,
+                   count, blend_width, n=n, separation=separation, oval_points=oval_points, name=name,
+                   partial_reflect=partial_reflect)
+        lens.half_angle_deg = float(half_angle_deg)
+        return lens
+
+    def _march(self, emitter: Segment, receiver: Segment, P0: Point, Q0: Point, n: float, **kw: Any) -> KohlerMarch:
+        return periodic_march(emitter, receiver, P0, Q0, self.pitch, self.count, n, oval_points=kw["oval_points"])
+
+    def report(self) -> Dict[str, Any]:
+        return super().report() | {"pitch": self.pitch, "count": self.count, "separation": self.separation,
+                                   "mismatch": list(self.mismatch)}
+
+
+__all__ = ["KohlerChannel", "KohlerChannelledLens", "KohlerError", "KohlerLens", "KohlerMarch", "PeriodicKohlerLens",
+           "FAR", "kohler_channel", "matched_separation", "periodic_channel", "periodic_march",
            "march_channels", "march_on_optic", "strings"]
