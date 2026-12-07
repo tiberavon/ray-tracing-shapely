@@ -22,7 +22,8 @@ since: 0.1
 **Assumptions.** The profile declares one of two things.
 
 - An **extrusion** along the fixed axis this bridge uses, with every span a
-  straight line between two points.
+  straight line between two points or a spline (an exact extruded spline
+  face, `C-BRIDGE-19`).
 - A **revolution** about a declared axis, with every span of the
   half-section one of: a circular arc whose centre is on the axis and which
   runs from the axis outward, no further than its sphere's widest point (a
@@ -37,7 +38,7 @@ wall — placed and oriented correctly. Nothing is approximated by flat
 facets.
 
 **Invariants.** Any other symmetry, an extrusion along a different axis, a
-curved span in an extrusion, and in a revolution an arc whose centre is off
+curve other than a line or a spline in an extrusion, and in a revolution an arc whose centre is off
 the axis (it would revolve into a doughnut shape), an arc that does not
 reach the axis (a ring-shaped zone of a sphere: Optiland's closed-solid
 check cannot see its inner rim; a mirror sheet may have one, `C-BRIDGE-12`), an arc reaching past its sphere's widest point, or any curve

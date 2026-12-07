@@ -136,6 +136,7 @@ generator (`optical_elements.generators`); and, for a scale, pint through
 | `C-MFG-11` | **Owns** it. A what-if from numbers keeps the calculator's call and gives its three demonstrations' findings with the corrections: no flange-TIR from the type alone, no PMMA proxy, no regional factors. |
 | `C-MFG-16` | **Owns** it. Each rule names its source, threshold and mark; a threshold changes only by an `Override` in its unit; a rule not checked says why; the clear aperture is traced. |
 | `C-MFG-05` | **Relies** on it (`nonimaging_design` owns it: the export sits beside the scan fit it inverts). A face handed to the toolmaker carries its sag and normal residuals and its best-fit sphere, and is refused above tolerance; the metrology plan's two traces and run-out come with it. |
+| `C-MFG-19` | **Relies** on it (`optiland_scene_bridge` owns it: the fit runs on Optiland's Forbes bases). A free-form face, or a face of revolution, handed over as a Forbes surface carries its sag and normal residuals and is refused above the export's tolerance. |
 | `C-MFG-14` | **Owns** it. A measure in mm needs a `PhysicalScale` from a length of the scene; no default; disagreeing lengths refused. |
 
 ## How it is shipped

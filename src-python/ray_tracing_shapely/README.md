@@ -64,6 +64,12 @@ On top of that sit layers the original simulator does not have:
   path read from the lineage; skew rays of a revolved GRIN part traced in its
   section; the étendue of a sheet of rays; intensity laws for a uniformly lit
   plane, and the field of a polygonal source.
+- **Free-form surfaces and 3D designs** — B-spline height fields
+  (`optical_elements.freeform`), fitted to points and normals, folded or cut
+  where a design needs it, and exported as a NURBS exactly; separable Köhler
+  arrays; the SMS method in 3D (`optical_elements.sms3d`: the thin-edge lens
+  and the lens grown from a seed curve); the XR Köhler concentrator and the
+  SMS 3D Köhler lens. Each is traced in 3D through the Optiland bridge.
 - **Symmetry and misalignment** — a symmetry axis in the scene, with elements
   attached to it by an offset, a decenter and a tilt, and exported together as
   one revolved assembly. A misalignment is measured against the axis: the net
@@ -331,8 +337,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 423 source files, **39 are translations** of
-that project — the ray-tracing engine and its scene objects — and **384
+Of this distribution's 441 source files, **39 are translations** of
+that project — the ray-tracing engine and its scene objects — and **402
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

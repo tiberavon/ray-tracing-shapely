@@ -58,7 +58,8 @@ of a moulded part's form tolerance, Schaub Table 4.2).
   fewer points than the fit; a run-out height not in (0, |R|]; a gate
   direction with no length.
 
-**Not covered.** Forbes polynomials and NURBS (through Optiland); a face
+**Not covered.** Forbes polynomials and NURBS (`C-MFG-19`, `C-FREEFORM-02`,
+through Optiland); a face
 that is not symmetric about its axis is fitted as one (its odd residual is
 in the fit's summary). Whether an export's residual matters to the light
 is the trace's question: on an RR lens's faces it is shown in the export
