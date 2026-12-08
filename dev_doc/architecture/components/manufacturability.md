@@ -49,7 +49,13 @@ alongside efficiency and étendue. Today it holds:
   relaxed (Schaub's "constrain, then relax"); a part moulded in layers, with
   a seam on a reflecting face flagged; Mäkinen's Fresnel trade, a moulded
   Fresnel lens's ring count against its thickness, moulding cost, traced
-  transmission and the module's cost per watt.
+  transmission and the module's cost per watt;
+- the part's drawing as data: drawing.json with each optical
+  face's prescription (plane, sphere, conic, even asphere, Forbes, an exact
+  NURBS net, a table), every tolerance with its source, the full material
+  callout and the scale, the files it names checked by digest; and the
+  review sheet drawn from it for moulders, with the design-for-moulding
+  review on it, nothing dropped.
 
 ## Concepts this component realises
 
@@ -102,6 +108,9 @@ alongside efficiency and étendue. Today it holds:
 | `analysis/process_effect.py` | `process_effect`: a process step's first-order prediction (a central difference) and the re-trace of every amount, side by side, read against the trace noise (the nominal at a second ray density). |
 | `analysis/revolved_tolerance.py` | `fit_faces`, `fitted_glass` (the 2D twin), `optiland_twin` (the sequential twin), `compare_decenter`: a face decenter's image shift in 2D and in Optiland's sequential model. |
 | `analysis/wall_layer.py` | `draw_wall_layer`: a wall map as coloured dots and the cooling wall as its circle, the editor's wall layer. |
+| `optical_elements/manufacturing/drawing_spec.py` | `PartDrawingSpec` (part, profile, scale, material, a `SurfaceCallout` per optical span, tolerances, mechanical, datums, standard, notes, review), written as drawing.json beside profile.json and the faces' data files (`write`), each named by SHA-256; `Prescription` (`plane`, `sphere`, `conic`, `from_export`, `from_forbes`, `from_nurbs`, `table`, `from_line`: a straight span exactly as a plane, cylinder or cone; `from_span_table`: a curved span's exact curve; `for_span`: the simplest that holds), `optical_spans` (an entrance, wall or exit role with a mechanism), `review_of`, `Sourced` (`from_set`, a span's end chosen; `designer`, with a reason), `MaterialCallout`, `PartInfo`, `freeform_profile` (a free-form part: two faces given as NURBS nets or Forbes Q2D fits, trimmed by an outline), `validate_drawing` and `read_drawing` (standard library only), `DRAWING_SCHEMA`. |
+| `optical_elements/manufacturing/review_sheet.py` | `review_sheet` (the discussion drawing for moulders from a drawing spec or drawing.json: the section in mm and the surface table; the tolerance grades side by side and each required rule's verdict; every finding and every rule not checked; the part in 3D when given; a PDF), `surface_table`, `prescription_text`, `tolerance_text`, `render_table_svg` (the table as SVG, no dependency), `rule_verdicts`, `sheet_text`. matplotlib imported when a sheet is drawn. |
+| `optical_elements/manufacturing/read_back.py` | `read_back` (the part a toolmaker would cut from drawing.json: a sphere, conic or asphere placed at its vertex on the axis and signed by the face's sag, a table as a Hermite spline through its points and normals, straight spans exact; each face measured against the design within its prescription's budget, a table between its points too; a `BasePrism` with the design's index, ready to trace), `ReadBack`. |
 | `optical_elements/manufacturing/geometry.py` | `outline_polygon` (valid or refused), `cooling_wall`, `wall_map`, `volume_mass`, `planarity`, `demould`, `gate_edge`, `flow_path_min_wall`. |
 
 ## What it needs from elsewhere
@@ -137,6 +146,13 @@ generator (`optical_elements.generators`); and, for a scale, pint through
 | `C-MFG-16` | **Owns** it. Each rule names its source, threshold and mark; a threshold changes only by an `Override` in its unit; a rule not checked says why; the clear aperture is traced. |
 | `C-MFG-05` | **Relies** on it (`nonimaging_design` owns it: the export sits beside the scan fit it inverts). A face handed to the toolmaker carries its sag and normal residuals and its best-fit sphere, and is refused above tolerance; the metrology plan's two traces and run-out come with it. |
 | `C-MFG-19` | **Relies** on it (`optiland_scene_bridge` owns it: the fit runs on Optiland's Forbes bases). A free-form face, or a face of revolution, handed over as a Forbes surface carries its sag and normal residuals and is refused above the export's tolerance. |
+| `C-DRW-02` | **Owns** it. Every optical span of the profile has a prescription a toolmaker can cut from, and only those; a fit outside its tolerance is refused; a net or table goes to a data file named by its digest. |
+| `C-DRW-03` | **Owns** it. Every tolerance on the drawing names its set and cell (a span's end recorded) or is the designer's with a reason; a bare number is refused. |
+| `C-DRW-04` | **Owns** it. The design-for-moulding review travels with the drawing; the review sheet shows each required rule's verdict, every finding and every rule not checked, with why. |
+| `C-DRW-05` | **Owns** it. The material callout has its type, manufacturer and grade, and the fixed notes. |
+| `C-DRW-06` | **Owns** it. No drawing without a `PhysicalScale`; drawing.json is in mm. |
+| `C-DRW-07` | **Owns** it. A part read back from the drawing's prescriptions is the design within each face's budget, and traces as it; a face the drawing does not place, or one outside its budget, is refused. |
+| `C-DRW-08` | **Owns** it. The drawing spec imports no CAD and not Optiland; drawing.json is checked with the standard library. |
 | `C-MFG-14` | **Owns** it. A measure in mm needs a `PhysicalScale` from a length of the scene; no default; disagreeing lengths refused. |
 
 ## How it is shipped

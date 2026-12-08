@@ -67,6 +67,7 @@ Above the simulator. Turns dimensionless brightness into physical quantity.
 | `web` | `KC7` `KD7` | The flow form and the scene builder as pages served by routes in the kernel's web app, for hosts without notebook widgets (a solveit dialog). |
 | `optiland_scene_bridge` | `KB7` `KC7` `KD3` `KD5` `KD13` | A 2D profile into placed 3D solids, mirrors and plates, and back, aspheres of revolution included; sources and measured LEDs in 3D; the same rays compared in 2D and 3D; irradiance maps; a collimator in Optiland's sequential engine; designed faces exported as Forbes surfaces and traced there with NURBS ones, each hit checked against its face; static 3D pictures. |
 | `optiland_sms_plugin` | `KB7` `KC2` | A profile's spline span as an Optiland sequential surface, differentiable: the `optiland-sms` distribution. |
+| `cad_export` | `KD1` `KC2` | A drawing spec into the part for the toolmaker: the exact solid by OCP, measured against the profile, and its STEP; the FreeCAD document and its drawing: the `ray-tracing-shapely-cad` distribution. |
 | `optiland_nsq_viewer` | `KC7` `KD7` | An NSQ scene into a notebook cell over WebGL. |
 | `optiland_nsq_run_registry` | `KB8` `KA6` `KD4` | One 3D trace's lineage persisted and queryable. |
 

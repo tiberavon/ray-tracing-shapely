@@ -70,6 +70,14 @@ On top of that sit layers the original simulator does not have:
   arrays; the SMS method in 3D (`optical_elements.sms3d`: the thin-edge lens
   and the lens grown from a seed curve); the XR Köhler concentrator and the
   SMS 3D Köhler lens. Each is traced in 3D through the Optiland bridge.
+- **Part drawings** — a part as the toolmaker receives it
+  (`optical_elements.manufacturing`): the drawing spec (`drawing.json`: each
+  optical face's prescription, a sphere, conic, even asphere, Forbes surface,
+  NURBS net or a table of points and normals, with its tolerance and source;
+  the material callout and the physical scale); the review sheet for moulders
+  (the section, the surface table, the tolerance grades and the
+  design-for-moulding review); and the part read back from the drawing's
+  prescriptions alone, measured against the design and traced beside it.
 - **Symmetry and misalignment** — a symmetry axis in the scene, with elements
   attached to it by an offset, a decenter and a tilt, and exported together as
   one revolved assembly. A misalignment is measured against the axis: the net
@@ -294,6 +302,16 @@ equation and figure.
 - Roy Henderson and Karl Schulmeister, *Laser Safety*. Institute of Physics
   Publishing, 2004. The worked examples the laser-safety routines are checked
   against.
+- Michael Schaub, Jim Schwiegerling, Eric Fest, Alan Symmons and R. Hamilton
+  Shepard, *Molded Optics: Design and Manufacture*. CRC Press, 2011. ISBN
+  978-1-4398-3256-1. The materials, tolerances, design rules, stray light and
+  metrology of moulded optics (`optical_elements.manufacturing`,
+  `analysis.stray`).
+- Stefan Bäumer (ed.), *Handbook of Plastic Optics*, 2nd ed. Wiley-VCH, 2010.
+  [doi:10.1002/9783527635443](https://doi.org/10.1002/9783527635443). Chiefly
+  Jukka-Tapani Mäkinen's chapter 8, the cost model of injection-moulded optics
+  whose worked examples the cost routines reproduce, and Koji Minami's chapter
+  5, the properties of optical plastics.
 
 The eye-safety layer implements these standards, and two elements are drawn
 from patents:
@@ -337,8 +355,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 441 source files, **39 are translations** of
-that project — the ray-tracing engine and its scene objects — and **402
+Of this distribution's 447 source files, **39 are translations** of
+that project — the ray-tracing engine and its scene objects — and **408
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

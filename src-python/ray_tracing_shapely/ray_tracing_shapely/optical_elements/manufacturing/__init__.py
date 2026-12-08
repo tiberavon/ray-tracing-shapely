@@ -60,6 +60,17 @@ Modules:
   source, threshold and mark; `measure` (every measure they read, on a
   design), `dfm_check`.
 - report: `manufacturability_report`, the estimate and the rules' findings.
+- drawing_spec: the part drawing as data: `PartDrawingSpec` and
+  drawing.json, each face's `Prescription`, `Sourced` tolerances, the
+  `MaterialCallout`, `validate_drawing`, `read_drawing`, `DRAWING_SCHEMA`
+  (C-DRW-02, -03, -05, -06, -08).
+- review_sheet: the discussion drawing for moulders, from a drawing spec
+  (`review_sheet.review_sheet`, called through the module: section, surface table, tolerance grades, the
+  design-for-moulding review, the part in 3D), `surface_table`,
+  `render_table_svg` (C-DRW-04); matplotlib imported when a sheet is drawn.
+- read_back: `read_back`, the part a toolmaker would cut from drawing.json,
+  face by face from its prescriptions, measured against the design and
+  ready to trace beside it (C-DRW-07).
 - compat: `assess_from_numbers`, a what-if from numbers before any optic
   exists, with the moulding calculator's call.
 """
@@ -70,7 +81,12 @@ from .compat import DEMO_CASES, NumbersAssessment, assess_from_numbers
 from .cost import (INPUTS, MATERIAL_PRICE, CostBand, CostInputs, Moulding, PartCost, capacity, coating_cost, compare,
                    cost_band, cost_inputs, cost_sensitivity, material_price, module_cost, moulding_cost, part_cost,
                    tooling_cost, YieldCost, yield_costs)
+from .drawing_spec import (DRAWING_SCHEMA, DrawingError, MaterialCallout, PartDrawingSpec, PartInfo, Prescription,
+                           Sourced, SurfaceCallout, freeform_profile, optical_spans, read_drawing,
+                           validate_drawing)
 from .estimate import PartEstimate, estimate_part
+from .read_back import ReadBack, read_back
+from .review_sheet import render_table_svg, surface_table
 from .geometry import (CoolingWall, Demould, FaceDraft, FacePlanarity, FlowPath, GateEdge, VolumeMass, WallMap,
                        cooling_wall, demould, flow_path_min_wall, gate_edge, outline_polygon, planarity, volume_mass,
                        wall_map)
@@ -94,7 +110,11 @@ from .perturb import (NOT_TRACED, TRACED_MODES, Face, Perturbation, ToleranceAxi
 from .tolerances import (DISTRIBUTIONS, MODES, MOLDED_GLASS, MOLDED_STANDARD, MOULDED_PRISM_SETS, PLASTIC_GRADES,
                          RECOMMENDED_DISTRIBUTIONS, Tolerance, ToleranceSet, draw, tolerance_set, tolerance_set_names)
 
-__all__ = ["DEMO_CASES", "RULES", "DfmResult", "Feature", "Finding", "ManufacturabilityReport", "Measures",
+__all__ = ["DRAWING_SCHEMA", "DrawingError", "MaterialCallout", "PartDrawingSpec", "PartInfo", "Prescription",
+           "Sourced", "SurfaceCallout", "freeform_profile", "optical_spans", "read_drawing", "validate_drawing",
+           "render_table_svg", "ReadBack", "read_back",
+           "surface_table",
+           "DEMO_CASES", "RULES", "DfmResult", "Feature", "Finding", "ManufacturabilityReport", "Measures",
            "MirrorJunction", "NumbersAssessment", "Rule", "assess_from_numbers", "dfm_check",
            "manufacturability_report", "measure",
            "CYCLE_DATA", "FITTED_THERMAL", "FIXED_TIME_S", "INPUTS", "MATERIAL_PRICE", "PROCESS_BANDS", "Band",
