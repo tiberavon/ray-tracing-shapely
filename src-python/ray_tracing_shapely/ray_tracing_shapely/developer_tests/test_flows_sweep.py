@@ -18,7 +18,6 @@ limitations under the License.
 from __future__ import annotations
 
 import os
-import signal
 import subprocess
 import sys
 import time
@@ -309,7 +308,7 @@ def test_c_flow_04_recover_all_after_the_waiter_died(tmp_path):
         else:
             pytest.fail("chunk 0 was never kept")
     finally:
-        os.kill(waiter.pid, signal.SIGKILL)                       # the session's end, for the waiter
+        waiter.kill()                                             # the session's end, for the waiter
         waiter.wait()
     got = recover_all([tmp_path / "runs"])
     assert got["runs"] == 1 and got["unresolved"] == []

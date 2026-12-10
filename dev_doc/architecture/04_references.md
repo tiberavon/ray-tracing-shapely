@@ -1,7 +1,7 @@
 # References
 
 The books whose methods this library implements, the standards its eye-safety
-layer implements, and the patents two of its elements are drawn from. The
+layer implements, and the patents some of its elements are drawn from. The
 tests check the library against the books' and the guides' worked examples. The code, its
 docstrings and these pages cite them in a short form. This page gives each
 short form's full reference.
@@ -169,6 +169,19 @@ The projector unit of its FIG. 2 (an LED under a dome, an ellipsoidal
 reflector and a lens) is a test case of the 3D bridge: its parts are
 exported, rebuilt and revolved, the reflector as a cut conic sheet
 (`C-BRIDGE-12`, `C-BRIDGE-15`).
+
+### US 8,075,162 B2
+
+Waqidi Falicoff and Julio C. Chaves (Light Prescriptions Innovators, LLC),
+*Zoom luminaire with compact non-imaging lens-mirror optics*. US Patent
+8,075,162 B2, granted 13 December 2011.
+
+`NestedReflector` is its mechanism: a reflector in sections that slide inside
+one another, so that one travel takes the beam from narrow to wide
+(`C-ZOOM-01`, from its description and claims 4, 6 and 10). `cpc_wall` and
+`angle_transformer_wall` calculate walls such as its first embodiment's
+(FIG. 1-4, `C-ZOOM-02`). The patent's own dimensions and lenses are not in
+the library: its sections are given by whoever uses it.
 
 ## Software
 

@@ -38,8 +38,8 @@ On top of that sit layers the original simulator does not have:
     changes: channelled lenses and mirrors, the shell mixer (in 3D, a dome of
     Köhler cells), two-plate channels, periodic lenslet plates that steer a
     beam by a shift, and a solar Köhler concentrator;
-  - zoom luminaires: a reflector in nested sections that slide into one
-    another, and edge-ray walls.
+  - zoom reflectors: mirror sections that slide inside one another to widen
+    or narrow a beam, and walls calculated from the beam's angles.
 
   A Köhler optic is checked for what it is for: each channel's share against
   its étendue, the crosstalk, and whether the pattern keeps its shape as the
@@ -89,12 +89,11 @@ On top of that sit layers the original simulator does not have:
   (the section, the surface table, the tolerance grades and the
   design-for-moulding review); and the part read back from the drawing's
   prescriptions alone, measured against the design and traced beside it.
-- **Design economics** — designs compared on common terms
-  (`analysis.common_setups`, `analysis.design_economics`): the concentrator,
-  finite-source and illuminator setups and the envelope stated once, as rays
-  with their watts; the power a design delivers to its receiver or target,
-  traced, with its noise; and its cost per watt, the moulding estimate over
-  the traced watts. A free-form part's volume and wall are measured from its
+- **Delivered power and cost per watt** — standard setups (receiver, source
+  and size limits) to test any design under the same conditions
+  (`analysis.common_setups`); the power it delivers, traced, with its noise;
+  and the cost of each watt, from the moulding estimate
+  (`analysis.design_economics`). A free-form part's volume and wall are measured from its
   solid (`freeform.measure_plate`) and carried to the estimate.
 - **Symmetry and misalignment** — a symmetry axis in the scene, with elements
   attached to it by an offset, a decenter and a tilt, and exported together as
@@ -348,8 +347,8 @@ from patents:
   2006/25/EC*, 2011, [doi:10.2767/74218](https://doi.org/10.2767/74218), whose
   worked examples the lamp assessments are checked against.
 - ANSI/IES TM-25-13, the ray file format a measured LED is read from.
-- US 7,762,697 B2 (the TIR collimator), US 8,075,162 B2 (the zoom luminaire's
-  nested reflector) and US 7,255,467 B2 (a headlamp projector unit, a test
+- US 7,762,697 B2 (the TIR collimator), US 8,075,162 B2 (the zoom mechanism of
+  the nested reflector) and US 7,255,467 B2 (a headlamp projector unit, a test
   case of the 3D bridge).
 
 `dev_doc/architecture/04_references.md` gives the full entries and the short
