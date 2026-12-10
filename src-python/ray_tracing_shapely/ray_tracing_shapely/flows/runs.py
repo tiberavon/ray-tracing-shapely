@@ -29,7 +29,9 @@ Two things:
   | `crashed` | the record says the run is going on; nothing is working on it: its process is gone and it has no job alive |
   | `uncollected` | its job ended, and no one has polled the run since: the run's record still says it is waiting |
   | `hung` | silent too long, or over its job's budget, while its process or its job is alive and started |
-  | `not_started` | its job is still queued past its start limit: it cannot start (a remote container failing before the procedure runs); waiting on the run cancels it |
+  | `stalled` | its job is running and has reported progress, but not within its stall limit: alive, not advancing (C-FLOW-04); waiting on the run fails it |
+  | `behind` | its job is running far slower than its budget: its share done is under a quarter of the share of its budget spent (C-FLOW-04); it goes on |
+  | `not_started` | its job is still queued past its start limit: it cannot start (a remote container failing before the procedure runs); waiting on the run cancels it. A job waiting for a slot on an admitting executor (C-FLOW-04) is not late: its limit runs from its admission |
   | `never_finished` | the run log has a start and no finish, and the run is not alive |
 
 Only the standard library [KC7]: listing runs needs neither the machine nor
@@ -45,7 +47,7 @@ from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
 
 from . import persistence
-from .executors import Handle, executor_for, pid_alive
+from .executors import Handle, executor_for, hold_admission, pid_alive
 
 #: The ends every flow has (`flow_base.FAILURE_STATES`, repeated here so
 #: that listing needs no state-machine library), and the common own end.
@@ -107,7 +109,17 @@ def list_runs(base_dirs: Optional[Iterable[Path]] = None, *,
         ``finished``, ``age_s`` (since its heartbeat), ``pid``, ``live`` (held by
         this process), ``job`` (executor, id, state, progress, budget, over
         budget) and ``flags``.
+
+    Listing starts nothing: an admitting executor's queued jobs are not admitted
+    by being looked at (`executors.hold_admission`), so a list taken after a
+    restart does not start the jobs of a waiter that is gone (C-FLOW-04).
     """
+    with hold_admission():
+        return _list_runs(base_dirs, staleness_s, now)
+
+
+def _list_runs(base_dirs: Optional[Iterable[Path]], staleness_s: float,
+               now: Optional[float]) -> List[Dict[str, Any]]:
     now = now or time.time()
     dirs = {Path(d).resolve() for d in (base_dirs if base_dirs is not None
                                          else [f.base_dir for f in _LIVE.values()])}
@@ -137,15 +149,28 @@ def list_runs(base_dirs: Optional[Iterable[Path]] = None, *,
                 elif not (job_alive or proc_alive or live):
                     flags.append("crashed")
                 else:
-                    over = bool(job and job.get("budget_s") is not None
-                                and now - job.get("submitted_at", now) > job["budget_s"])
+                    waiting = bool(((js or {}).get("telemetry") or {}).get("waiting_for_slot"))
+                    since = (job or {}).get("admitted_at") or (job or {}).get("submitted_at", now)
+                    over = bool(job and job.get("budget_s") is not None and not waiting
+                                and now - since > job["budget_s"])
                     silent = age is not None and age > staleness_s and not job_alive
                     start_limit = (job or {}).get("start_limit_s")
                     if job_state == "queued":         # not started: never hung, only too long queued
-                        if start_limit is not None and now - job.get("submitted_at", now) > start_limit:
+                        # waiting for a slot (C-FLOW-04) is not "cannot start"
+                        if start_limit is not None and not waiting and now - since > start_limit:
                             flags.append("not_started")
                     elif over or silent:
                         flags.append("hung")
+                    if job_state == "running" and js:
+                        # alive is not advancing (C-FLOW-04): its last progress report against its stall limit
+                        p = js.get("progress") or {}
+                        limit = job.get("stall_limit_s")
+                        if limit is None and job.get("stall_limits_s"):
+                            limit = max((x for x in job["stall_limits_s"] if x is not None), default=None)
+                        if p.get("at") and limit is not None and now - float(p["at"]) > limit:
+                            flags.append("stalled")
+                        if job.get("behind"):
+                            flags.append("behind")
             if run_id in started and run_id not in finished and not (live or proc_alive or job_alive):
                 flags.append("never_finished")
             rows.append({
@@ -163,7 +188,10 @@ def list_runs(base_dirs: Optional[Iterable[Path]] = None, *,
                     "state": job_state, "progress": (js or {}).get("progress"),
                     "budget_s": job.get("budget_s"),
                     "over_budget": bool(job.get("budget_s") is not None
-                                        and now - job.get("submitted_at", now) > job["budget_s"]),
+                                        and not ((js or {}).get("telemetry") or {}).get("waiting_for_slot")
+                                        and now - (job.get("admitted_at") or job.get("submitted_at", now))
+                                        > job["budget_s"]),
+                    "waiting_for_slot": bool(((js or {}).get("telemetry") or {}).get("waiting_for_slot")),
                     "error": (js or {}).get("error"),
                 },
                 "flags": flags,

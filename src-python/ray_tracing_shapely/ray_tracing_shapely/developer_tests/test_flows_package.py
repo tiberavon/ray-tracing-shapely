@@ -90,7 +90,8 @@ def test_the_slicing_flow_does_not_load_the_eye_safety_flows():
 
 def test_flows_imports_nothing_of_ours_but_the_tool_registry():
     # flows sits under every flow (eye safety, sources, the satellite's): it may
-    # reach only the tool registry, and only to register its own tools
+    # reach only the tool registry and the agent contexts, and only from its two
+    # tool modules, to register its own tools and keep the stores they read
     from ray_tracing_shapely.developer_tests.test_architecture_layering import _subpackage_imports
     crossings = {(p.name, imp) for p, imp in _subpackage_imports("flows")}
-    assert crossings <= {("agentic.py", "analysis")}, crossings
+    assert crossings <= {("agentic.py", "analysis"), ("sweep_tools.py", "analysis")}, crossings

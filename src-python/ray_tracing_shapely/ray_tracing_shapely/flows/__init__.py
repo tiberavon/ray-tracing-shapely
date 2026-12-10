@@ -32,7 +32,9 @@ dev_doc/architecture/components/flows.md.
     budgets            how long a step should take, from measured rates
     runs               the live flows by run id; every run on record, checked
                        against its process and its job (list_runs)
-    agentic            the nine flow tools (flow_kinds ... flow_cancel), added by register()
+    recover_all        the restart in one call: the runs on record, and every sweep
+                       found among them recovered (sweep.py, C-FLOW-04)
+    agentic            the ten flow tools (flow_kinds ... flow_recover), added by register()
     dashboard          a page showing runs as they happen
     transcript         a run's record as a markdown page (transcript_markdown)
     widget             a flow as a form in a notebook cell (flow_form; the widgets extra)
@@ -45,7 +47,15 @@ intake flows, the rayfile slicing flow.
 """
 
 from . import persistence
-from .budgets import ASK_OVER_S, MEASURED_RATES_S, estimate_s, format_duration, over_budget_question
+from .budgets import (
+    ASK_OVER_S,
+    MEASURED_MEMORY_MB,
+    MEASURED_RATES_S,
+    estimate_memory_mb,
+    estimate_s,
+    format_duration,
+    over_budget_question,
+)
 from .executors import (InProcessExecutor, Job, JobCancelled, JobContext, JobStatus, Handle,
                         LocalProcessExecutor, executor_for, procedure_path, register_executor_kind)
 from .fields import FIELD_KINDS, REQUIRED, FieldExplanation, FlowField, explain_field
@@ -84,7 +94,9 @@ __all__ = [
     'register_executor_kind',
     'procedure_path',
     'ASK_OVER_S',
+    'MEASURED_MEMORY_MB',
     'MEASURED_RATES_S',
+    'estimate_memory_mb',
     'estimate_s',
     'format_duration',
     'over_budget_question',
@@ -114,6 +126,7 @@ __all__ = [
     'update_heartbeat',
     'read_heartbeats',
     'is_stale',
+    'recover_all',
 ]
 
 
@@ -123,4 +136,7 @@ def __getattr__(name):
     if name in ('ObservableFlow', 'graphviz_available', 'FAILURE_STATES', 'wait_all'):
         from . import flow_base
         return getattr(flow_base, name)
+    if name == 'recover_all':
+        from .sweep import recover_all
+        return recover_all
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

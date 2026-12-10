@@ -108,3 +108,5 @@ goes silent, and `list_runs` flags it `hung` once it is stale.
 - **The run list.** A run whose job ended unpolled is `uncollected`, and
   clean after a poll. A run whose process died mid-step is `crashed` and
   `never_finished`.
+
+**See also.** `C-FLOW-04` (crash-robust execution: admission, progress, budgets per job, keeping finished work).

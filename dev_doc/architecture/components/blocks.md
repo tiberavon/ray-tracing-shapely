@@ -61,7 +61,7 @@ function as well:
   irradiance, one for each side of α = 0.011 rad.
 
 **An agent builds with six tools** (`blocks/agentic.py`), the same for every
-block, as the flows' nine are for every flow. One tool per block would add a
+block, as the flows' ten are for every flow. One tool per block would add a
 tool with every recipe, which `KD12` argues against.
 - `block_list`, `block_describe`, `block_run`, `block_value`, `block_values`
   and `block_graph`.

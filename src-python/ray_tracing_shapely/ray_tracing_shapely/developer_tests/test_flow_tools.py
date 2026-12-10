@@ -202,7 +202,7 @@ def test_the_generic_tools_drive_the_slicing_flow(tmp_path):
 
 
 @pytest.mark.skipif(importlib.util.find_spec("mcp") is None, reason="mcp not installed (the agentic extra)")
-def test_the_mcp_server_publishes_the_nine_tools_and_drives_the_flow(tmp_path, monkeypatch):
+def test_the_mcp_server_publishes_the_flow_tools_and_drives_the_flow(tmp_path, monkeypatch):
     from ray_tracing_shapely import analysis
     from ray_tracing_shapely.analysis import tool_registry
     monkeypatch.setattr(tool_registry, "_REGISTRY", list(tool_registry._REGISTRY))

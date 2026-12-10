@@ -30,7 +30,7 @@ equations and by tracing.
 1 to a point Q in plate 2 the light crosses two parallel flat faces, so its
 direction in both plates is the same and the path is fixed by one angle:
 the horizontal offset h tan(a) + g tan(b) (h the glass it crosses, g the
-gap, n sin a = sin b) equals Q's offset from P. Solved by bisection; the
+gap, n sin a = sin b) equals Q's offset from P. Solved by Newton's method; the
 optical path is n h / cos(a) + g / cos(b). This is the eikonal across the
 gap.
 
@@ -56,6 +56,19 @@ glass of its own (a recipe), so each can be attached to the scene axis and
 plate 2 shifted across it or along it (`symmetry.set_attachment`): the shift
 is one number. Each lenticulated face is one spline with blended junctions
 (`KW-CORE-06`), the flat face a straight edge, the rims straight.
+
+**The periodic pair** (`PeriodicKohlerPlate`, `periodic_plates`): the two
+microlens arrays that steer a beam. The source and the receiver are at
+infinity, exactly: a front from E is flat, so a lenticulation is the surface
+where W(X, G) -/+ y is constant, and every cell is the same one, moved by
+the pitch. The cells take a beam of half-angle alpha (``half_angle_deg``):
+U1 = 2 p sin alpha = U2 fixes the plates' thickness from the gap, or the gap
+from the thickness. The beam that lights them has a half-angle beta below
+alpha (``beam_half_angle_deg``): its image fills c = tan beta / tan alpha of
+each exit cell, and what it leaves dark is the range. Plate 2 shifted by d
+tilts the beam by arctan(d / f), and no light crosses to a neighbour up to
+d = (1 - c) p / 2, a tilt of tan alpha - tan beta whatever the pitch. The
+arithmetic is paraxial; the trace is `analysis.kohler_view.steering_sweep`.
 ===============================================================================
 """
 
@@ -67,7 +80,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Dict, List, Optional, Sequence,
 import numpy as np
 
 from .base_prism import BasePrism
-from .kohler import (KohlerChannel, KohlerError, KohlerMarch, _check_blend, _mid, _mirror_pt, _newton, _nrm,
+from .kohler import (KohlerChannel, KohlerError, KohlerMarch, _check_blend, _closing, _mid, _mirror_pt, _newton, _nrm,
                      _outline, _Oval, _pt, _sub, strings)
 from .nonimaging_geometry import rfnrm
 from .sms_chain import SMSPoint
@@ -89,34 +102,33 @@ class LayeredPath:
             raise KohlerError(f"plate 1's flat face (y = {y1}) lies above plate 2's (y = {y2})")
         self.n, self.y1, self.y2 = float(n), float(y1), float(y2)
 
-    def _sine(self, P: Point, Q: Point) -> Tuple[float, float]:
+    def _tangent(self, P: Point, Q: Point) -> Tuple[float, float]:
+        """(tan b, h): b the angle in the gap, signed, and h the glass crossed."""
         n, g = self.n, self.y1 - self.y2
         h = (P[1] - self.y1) + (self.y2 - Q[1])
         if h < -1e-12:
             raise ValueError(f"P {P} or Q {Q} is in the gap, not in its plate")
-        h = max(h, 0.0)
-        D = Q[0] - P[0]
-        lo, hi = -(1.0 - 1e-15) / n, (1.0 - 1e-15) / n
-        for _ in range(120):                   # the offset increases with the sine: bisect it
-            s = 0.5 * (lo + hi)
-            off = h * s / math.sqrt(1.0 - s * s) + g * n * s / math.sqrt(1.0 - n * n * s * s)
-            if off > D:
-                hi = s
-            else:
-                lo = s
-            if hi - lo < 1e-17:
+        h, D, k = max(h, 0.0), abs(Q[0] - P[0]), n * n - 1.0
+        t = 0.0
+        for _ in range(200):                   # the offset is concave in tan b: Newton from 0 rises to the root
+            r = math.sqrt(n * n + k * t * t)
+            step = (D - t * (g + h / r)) / (g + h * n * n / (r * r * r))
+            t += step
+            if abs(step) <= 1e-15 * t:
                 break
-        return 0.5 * (lo + hi), h
+        return math.copysign(t, Q[0] - P[0]), h
 
     def path(self, P: Point, Q: Point) -> float:
         """W(P, Q), the optical path across the gap."""
-        s, h = self._sine(P, Q)
-        n, g = self.n, self.y1 - self.y2
-        return n * h / math.sqrt(1.0 - s * s) + g / math.sqrt(1.0 - n * n * s * s)
+        t, h = self._tangent(P, Q)
+        c = math.sqrt(1.0 + t * t)             # 1 / cos b; and n / cos a = n^2 c / sqrt(n^2 c^2 - t^2)
+        n2 = self.n * self.n
+        return h * n2 * c / math.sqrt(n2 * c * c - t * t) + (self.y1 - self.y2) * c
 
     def direction(self, P: Point, Q: Point) -> Point:
         """The direction of travel in the glass, at P leaving and at Q arriving (the same)."""
-        s, _ = self._sine(P, Q)
+        t, _ = self._tangent(P, Q)
+        s = t / (self.n * math.sqrt(1.0 + t * t))
         return (s, -math.sqrt(1.0 - s * s))
 
 
@@ -312,7 +324,7 @@ def march_plates(emitter: Segment, receiver: Segment, p0: Point, q0: Point, face
     return KohlerMarch(tuple(channels), stopped, detail, sum(c.etendue for c in channels))
 
 
-def _blended(ovals: List[_PathOval], w: float, name: str, oval_points: int) -> List[SMSPoint]:
+def _blended(ovals: Sequence[_PathOval], w: float, name: str, oval_points: int) -> List[SMSPoint]:
     """The right half of a lenticulated face from the axis outward: each oval between its cuts, w/2
     from each junction (the outer end of the last uncut)."""
     out: List[SMSPoint] = []
@@ -406,7 +418,14 @@ class KohlerPlate(BasePrism):
         layers = LayeredPath(n, y1, y2)
         ovals = [_ovals(E1, E2, R1, R2, layers, c.p1, c.p2, c.q1, c.q2) for c in self.march.channels]
         s = 0 if which == "entrance" else 1
-        right = _blended([o[s] for o in ovals], self.blend_width, "entrance" if s == 0 else "exit", oval_points)
+        self._plate(scene, n, [o[s] for o in ovals], oval_points, name, partial_reflect)
+
+    def _plate(self, scene: 'Scene', n: float, ovals: List[Any], oval_points: int, name: Optional[str],
+               partial_reflect: bool) -> None:
+        """Become this plate's glass: ``ovals`` its right half's lenticulations, from the axis outward."""
+        x0, (y1, y2), which = self.axis_x, self.faces, self.which
+        s = 0 if which == "entrance" else 1
+        right = _blended(ovals, self.blend_width, "entrance" if s == 0 else "exit", oval_points)
         face = [_mirror_pt(q) for q in reversed(right)] + right
         x_out = abs(face[0].p[0])
         y_flat = y1 if which == "entrance" else y2
@@ -448,6 +467,21 @@ class KohlerPlate(BasePrism):
         if name is not None:
             self.name = name
 
+    def _frame(self) -> Tuple[Point, Point]:
+        """Where the plate is now: its middle, and its direction along the flat face (left to right)."""
+        (xa, ya), (xb, yb), (xc, yc), (xd, yd) = ((v["x"], v["y"]) for v in self.path)   # right, left, left, right
+        left, right = (0.5 * (xb + xc), 0.5 * (yb + yc)), (0.5 * (xd + xa), 0.5 * (yd + ya))
+        return _mid(left, right), _nrm(_sub(right, left))
+
+    def channel_of(self, point: Point, surface: str = "top") -> int:
+        """The channel a point of the lenticulated face lies in, where the plate now is: 1, 2... to the right
+        of its axis, -1, -2... to the left (a point in a blend, the junction's side it is on)."""
+        centre, e = self._frame()
+        x = (point[0] - centre[0]) * e[0] + (point[1] - centre[1]) * e[1]
+        ends = [(c.p2 if self.which == "entrance" else c.q2)[0] for c in self.march.channels]
+        k = next((i + 1 for i, end in enumerate(ends) if abs(x) <= end), len(ends))
+        return k if x >= 0.0 else -k
+
     def report(self) -> Dict[str, Any]:
         """The design in numbers (JSON-ready): per channel its ends and étendues, why the march stopped,
         both halves' étendue against the emitter's."""
@@ -456,6 +490,10 @@ class KohlerPlate(BasePrism):
                 "channels": [c.as_dict() | {"top": None, "bottom": None} for c in self.march.channels],
                 "stopped": self.march.stopped, "detail": self.march.detail, "etendue": self.etendue,
                 "emitter_etendue": emitter, "share_of_emitter": self.etendue / emitter}
+
+    def _axis_points(self) -> Segment:
+        """Two points the plate's mirror line bisects, as built."""
+        return self.e1, self.e2
 
     def symmetry(self) -> "SymmetrySet":
         """The mirror symmetry the construction makes (`C-SYM-01`), about the emitter's bisector: the
@@ -466,7 +504,7 @@ class KohlerPlate(BasePrism):
         """
         from ..symmetry import bisector, mirrored_glass  # noqa: PLC0415
         label = "KT" if self.which == "entrance" else "KB"
-        return mirrored_glass(self, bisector(self.e1, self.e2), point_pairs=((label, label), ("FLAT", "FLAT")),
+        return mirrored_glass(self, bisector(*self._axis_points()), point_pairs=((label, label), ("FLAT", "FLAT")),
                               edge_pairs=((label, label), ("FLAT", "FLAT")))
 
 
@@ -478,4 +516,194 @@ def kohler_plates(scene: 'Scene', e1: Point, e2: Point, r1: Point, r2: Point, p0
             KohlerPlate(scene, e1, e2, r1, r2, p0, q0, faces, blend_width, "exit", name=names[1], **kw))
 
 
-__all__ = ["KohlerPlate", "LayeredPath", "kohler_plates", "march_plates", "plate_channel"]
+# --- the periodic pair ------------------------------------------------------------------------------
+
+
+class _FlatFrontOval(_PathOval):
+    """`_PathOval` with F at infinity, straight above (``entering``) or straight below: the surface between A
+    and B, two points of one height, on which the path from (or to) a level front plus W to G is the same."""
+
+    def __init__(self, G: Point, layers: LayeredPath, entering: bool, A: Point, B: Point) -> None:
+        self.G, self.layers, self.entering, self.A, self.B = G, layers, entering, A, B
+        self.S = self._total(A)
+
+    def _total(self, X: Point) -> float:
+        return (self.layers.path(X, self.G) - X[1]) if self.entering else (self.layers.path(self.G, X) + X[1])
+
+    def point(self, t: float) -> Point:
+        if t in (0.0, 1.0):
+            return self.A if t == 0.0 else self.B
+        x, y = self.A[0] + t * (self.B[0] - self.A[0]), self.A[1]
+        up = 1.0 if self.entering else -1.0
+        for _ in range(50):                     # Newton: the path grows outward at n cos(a) - 1
+            X = (x, y)
+            slope = -self.layers.n * self.layers.direction(X, self.G)[1] if self.entering else \
+                -self.layers.n * self.layers.direction(self.G, X)[1]
+            step = (self.S - self._total(X)) / (slope - 1.0)
+            y += up * step
+            if abs(step) < 1e-14:
+                break
+        return (x, y)
+
+    def normal(self, t: float) -> Point:
+        X, down = self.point(t), (0.0, -1.0)
+        if self.entering:
+            return _nrm(rfnrm(down, self.layers.direction(X, self.G), 1.0, self.layers.n))
+        return _nrm(rfnrm(self.layers.direction(self.G, X), down, self.layers.n, 1.0))
+
+
+def _mismatch(pitch: float, half_angle_deg: float, n: float, glass: float, gap: float) -> float:
+    """U2 − U1 of a cell: ``glass`` across both plates, junction level to junction level, and the gap."""
+    U1 = 2.0 * pitch * math.sin(math.radians(half_angle_deg))
+    layers = LayeredPath(n, 0.0, -gap)
+    return 2.0 * (layers.path((0.0, glass), (pitch, -gap)) - layers.path((0.0, glass), (0.0, -gap))) - U1
+
+
+def _widest(pitch: float, half_angle_deg: float, n: float) -> float:
+    """The depth in the index n alone (no glass: 1) at which U1 = U2, `for_beam`'s closed form."""
+    s = math.sin(math.radians(half_angle_deg)) / n
+    return pitch * (1.0 - s * s) / (2.0 * s)
+
+
+def _matched(pitch: float, half_angle_deg: float, n: float, *, gap: Optional[float] = None,
+             thickness: Optional[float] = None) -> Tuple[float, float]:
+    """(gap, thickness) of the pair with U1 = U2, from one of them: U2 falls as either grows."""
+    solid, air = _widest(pitch, half_angle_deg, n), _widest(pitch, half_angle_deg, 1.0)
+    if gap is not None:
+        if not 0.0 < gap < air:
+            raise KohlerError(f"the gap {gap:.4g} alone is too wide for cells of pitch {pitch:.4g} taking "
+                              f"{half_angle_deg:g} degrees: above 0 and below {air:.4g}, or a wider pitch")
+        root = _closing(lambda h: _mismatch(pitch, half_angle_deg, n, h, gap), 0.0, solid, 1e-15 * solid)
+        return gap, 0.5 * (solid if root is None else root)       # None: the gap is nil to round-off
+    if not 0.0 < thickness < 0.5 * solid:                                            # type: ignore[operator]
+        raise KohlerError(f"plates {thickness:.4g} thick leave no gap for cells of pitch {pitch:.4g} taking "
+                          f"{half_angle_deg:g} degrees: above 0 and below {0.5 * solid:.4g}")
+    root = _closing(lambda g: _mismatch(pitch, half_angle_deg, n, 2.0 * thickness, g),   # type: ignore[operator]
+                    1e-12 * air, air, 1e-15 * air)
+    if root is None:
+        raise KohlerError(f"no gap gives plates {thickness:.4g} thick U1 = U2")
+    return root, thickness                                                           # type: ignore[return-value]
+
+
+class PeriodicKohlerPlate(KohlerPlate):
+    """
+    One plate of a pair of periodic lenslet arrays, for a beam at infinity straight down (module notes): the
+    pair steers the beam when plate 2 is shifted. ``which`` = ``"entrance"`` is plate 1, ``"exit"`` plate 2;
+    both are built from the same arguments (`periodic_plates`).
+
+    Args:
+        scene: The scene.
+        half_angle_deg: The half-angle the cells take, alpha: also the half-width of the beam they send out.
+        beam_half_angle_deg: The half-angle of the beam that lights them, beta, below alpha. Their difference
+            is the range to steer in.
+        p0: The middle of plate 1's junctions' level (a junction).
+        pitch: The cells' width.
+        count: Cells each side of the axis.
+        blend_width: As `KohlerPlate`.
+        which, n, oval_points, name, partial_reflect: As `KohlerPlate`.
+        gap, thickness: The air gap, or each plate's thickness at its junctions: one of them, and the other
+            follows from U1 = U2.
+
+    Attributes:
+        gap, thickness: Both.
+        focal_length: f, an exit cell's distance to its entrance cell's level read in air: h / n + gap.
+        fill: c, the share of an exit cell the beam's image fills.
+        clean_shift: The shift up to which no light crosses to a neighbour (paraxial).
+        clean_tilt_deg: The tilt there.
+        clean_turn_deg: The same for plate 2 turned about the axis in 3D, the array's half-width the radius.
+        march: The right half's cells, as `KohlerPlate`'s.
+
+    Raises:
+        KohlerError: alpha and beta not as described, neither or both of gap and thickness, or a layout that
+            cannot be matched.
+    """
+
+    type = 'PeriodicKohlerPlate'
+    placement_points = ('p0',)
+
+    def __init__(self, scene: 'Scene', half_angle_deg: float, beam_half_angle_deg: float, p0: Point, pitch: float,
+                 count: int, blend_width: float, which: str = "entrance", n: float = 1.5,
+                 gap: Optional[float] = None, thickness: Optional[float] = None, oval_points: int = 24,
+                 name: Optional[str] = None, partial_reflect: bool = True) -> None:
+        a, b, p, p0 = float(half_angle_deg), float(beam_half_angle_deg), float(pitch), _pt(p0)
+        if which not in ("entrance", "exit"):
+            raise KohlerError(f"which is 'entrance' or 'exit', got {which!r}")
+        if not 0.0 < b < a < 90.0:
+            raise KohlerError(f"the beam's half-angle is above 0 and below the cells', itself below 90 degrees; got "
+                              f"a beam of {b:g} and cells of {a:g} (equal, the pair has no range to steer in)")
+        if not p > 0.0:
+            raise KohlerError(f"the pitch must be positive, got {pitch}")
+        if int(count) != count or count < 1:
+            raise KohlerError(f"a whole number of cells each side, at least one; got {count}")
+        if not blend_width > 0.0:
+            raise KohlerError(f"blend_width must be positive, got {blend_width}")
+        if (gap is None) == (thickness is None):
+            raise KohlerError("give the gap or the plates' thickness: one of them, and U1 = U2 fixes the other")
+        g, t = _matched(p, a, n, gap=None if gap is None else float(gap),
+                        thickness=None if thickness is None else float(thickness))
+        self.half_angle_deg, self.beam_half_angle_deg, self.p0, self.pitch, self.count = a, b, p0, p, int(count)
+        self.which, self.n_lens, self.blend_width, self.gap, self.thickness = (which, float(n), float(blend_width),
+                                                                               g, t)
+        self.axis_x = x0 = p0[0]
+        yP, y1, y2, yQ = p0[1], p0[1] - t, p0[1] - t - g, p0[1] - 2.0 * t - g
+        self.q0, self.faces = (x0, yQ), (y1, y2)
+        layers = LayeredPath(n, y1, y2)
+
+        def oval(k: int, entering: bool) -> _FlatFrontOval:
+            level, other = (yP, yQ) if entering else (yQ, yP)
+            return _FlatFrontOval(((k + 0.5) * p, other), layers, entering, (k * p, level), ((k + 1) * p, level))
+
+        U1 = 2.0 * p * math.sin(math.radians(a))
+        U2 = 2.0 * (layers.path((0.0, yP), (p, yQ)) - layers.path((0.0, yP), (0.0, yQ)))
+        ovals = [(oval(k, True), oval(k, False)) for k in range(self.count)]
+        channels = []
+        for k, (top, bottom) in enumerate(ovals):
+            ends = ((k * p, yP), ((k + 1) * p, yP), (k * p, yQ), ((k + 1) * p, yQ))
+            residual = max(abs(o._total(o.B) - o.S) for o in (top, bottom))
+            channels.append(KohlerChannel(*ends, U1, U2, U1, residual, tuple(top.sample(0.0, 1.0, oval_points)),
+                                          tuple(bottom.sample(0.0, 1.0, oval_points))))
+        self.march = KohlerMarch(tuple(channels), "count", f"{self.count} channels of pitch {p:.4g}",
+                                 U1 * self.count)
+        self.etendue = 2.0 * self.march.etendue
+        sag = yQ - ovals[0][1].point(0.5)[1]
+        self.focal_length = (2.0 * t + sag) / n + g
+        self.fill = math.tan(math.radians(b)) / math.tan(math.radians(a))
+        self.clean_shift = 0.5 * (1.0 - self.fill) * p
+        self.clean_tilt_deg = math.degrees(math.atan2(self.clean_shift, self.focal_length))
+        self.clean_turn_deg = math.degrees(0.5 * (1.0 - self.fill) / self.count)
+        s = 0 if which == "entrance" else 1
+        self._plate(scene, n, [o[s] for o in ovals], oval_points, name, partial_reflect)
+
+    def report(self) -> Dict[str, Any]:
+        """The design in numbers (JSON-ready)."""
+        return {"which": self.which, "faces": list(self.faces), "pitch": self.pitch, "count": self.count,
+                "half_angle_deg": self.half_angle_deg, "beam_half_angle_deg": self.beam_half_angle_deg,
+                "gap": self.gap, "thickness": self.thickness, "focal_length": self.focal_length, "fill": self.fill,
+                "clean_shift": self.clean_shift, "clean_tilt_deg": self.clean_tilt_deg,
+                "clean_turn_deg": self.clean_turn_deg,
+                "channels": [c.as_dict() | {"top": None, "bottom": None} for c in self.march.channels],
+                "stopped": self.march.stopped, "detail": self.march.detail, "etendue": self.etendue}
+
+    def as_built(self, scene: Optional['Scene'] = None, name: Optional[str] = None) -> "PeriodicKohlerPlate":
+        """The same plate where its arguments put it, unmoved: in ``scene`` (default one of its own)."""
+        from ...core.scene import Scene  # noqa: PLC0415
+        return PeriodicKohlerPlate(scene or Scene(), self.half_angle_deg, self.beam_half_angle_deg, self.p0,
+                                   self.pitch, self.count, self.blend_width, self.which, self.n_lens,
+                                   thickness=self.thickness, name=name, partial_reflect=self.partialReflect)
+
+    def _axis_points(self) -> Segment:
+        w = self.count * self.pitch
+        return (self.p0[0] - w, self.p0[1]), (self.p0[0] + w, self.p0[1])
+
+
+def periodic_plates(scene: 'Scene', half_angle_deg: float, beam_half_angle_deg: float, p0: Point, pitch: float,
+                    count: int, blend_width: float, *, names: Tuple[str, str] = ("plate1", "plate2"),
+                    **kw: Any) -> Tuple[PeriodicKohlerPlate, PeriodicKohlerPlate]:
+    """Both plates of one periodic pair (`PeriodicKohlerPlate`), named ``names`` (not added to the scene)."""
+    args = (scene, half_angle_deg, beam_half_angle_deg, p0, pitch, count, blend_width)
+    return (PeriodicKohlerPlate(*args, "entrance", name=names[0], **kw),
+            PeriodicKohlerPlate(*args, "exit", name=names[1], **kw))
+
+
+__all__ = ["KohlerPlate", "LayeredPath", "PeriodicKohlerPlate", "kohler_plates", "march_plates", "periodic_plates",
+           "plate_channel"]

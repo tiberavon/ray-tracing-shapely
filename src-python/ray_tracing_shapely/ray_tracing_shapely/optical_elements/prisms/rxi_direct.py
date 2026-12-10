@@ -155,6 +155,9 @@ class RXIOpticDirect(BasePrism):
         n_points: Points on each portion of the chain (DE has n_points + 1).
         s_cr1: The cavity's optical path from C to R1; None puts M on the receiver's line.
         max_stages: The most portions grown beyond DE.
+        top_mirror: False leaves the top's centre uncoated, a refracting face: section 12.7's
+            variant (Fig. 12.88), whose centre lets the light straight from the receiver out as
+            a halo. Its shape stays m_T's; the book gives no other.
         edges: ``"spline"`` (each surface an exact cubic Hermite spline through its points)
             or ``"polyline"``.
 
@@ -190,6 +193,7 @@ class RXIOpticDirect(BasePrism):
         max_stages: int = 40,
         name: Optional[str] = None,
         edges: str = "spline",
+        top_mirror: bool = True,
     ) -> None:
         if abs(r1[1] - r2[1]) > 1e-12 or r1[0] >= r2[0]:
             raise ValueError("RXIOpticDirect: r1 and r2 at one height, r1 left of r2")
@@ -230,6 +234,7 @@ class RXIOpticDirect(BasePrism):
         self._anchor = 'centroid'
         self.refIndex = n
         self.edges = edges
+        self.top_mirror = bool(top_mirror)
         self._assemble(edges)
         self._vertex_labels = {i: (str(i), f"Vertex {i}") for i in range(len(self.path))}
         self.auto_label_cardinal()
@@ -474,7 +479,8 @@ class RXIOpticDirect(BasePrism):
         ]
         names = {
             "TOP": ("Top (refracting; TIR on the way back)", Role.ENTRANCE, Mechanism.REFRACT),
-            "MT": ("Top mirror m_T (mirror-coated)", Role.WALL, Mechanism.REFLECT),
+            "MT": ("Top mirror m_T (mirror-coated)", Role.WALL, Mechanism.REFLECT) if self.top_mirror else
+                  ("Top centre, uncoated (refracting)", Role.ENTRANCE, Mechanism.REFRACT),
             "MB": ("Bottom mirror m_B (mirror-coated)", Role.WALL, Mechanism.REFLECT),
             "CAV": ("Receiver cavity (refracting)", Role.EXIT, Mechanism.REFRACT),
             "RIM": ("Rim", None, Mechanism.REFRACT),

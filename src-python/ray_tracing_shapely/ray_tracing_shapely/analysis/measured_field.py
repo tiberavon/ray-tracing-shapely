@@ -324,6 +324,11 @@ def crossing_profile(scene: Any, a: XY, b: XY, bins: int, seed: int = 1,
         (centres along the segment from ``a``, irradiance), each (bins,).
     """
     segs, _ = _trace(scene, seed, max_rays, copy_scene)
+    return _crossings(segs, a, b, bins)
+
+
+def _crossings(segs: Sequence[Tuple[XY, XY, float]], a: XY, b: XY, bins: int) -> Tuple[np.ndarray, np.ndarray]:
+    """`crossing_profile`'s count, of segments already traced."""
     ux, uy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(ux, uy)
     nx_, ny_ = -uy / length, ux / length

@@ -110,6 +110,6 @@ way round.
 
 ## Status
 
-**All 37 written.** Every link resolves. Each file carries its key, a
+**All 38 written.** Every link resolves. Each file carries its key, a
 `one_line`, an `informs:` list, and a `Read also` section pointing at close
 siblings.

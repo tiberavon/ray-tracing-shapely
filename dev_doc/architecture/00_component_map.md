@@ -1,6 +1,6 @@
 # Component map
 
-Twenty components in five groups, and what each one is an instance of.
+Twenty-seven components in five groups, and what each one is an instance of.
 
 ## Reading this map
 
@@ -41,7 +41,7 @@ and the procedures a caller drives step by step.
 | Component | Realises | What it is |
 |---|---|---|
 | `agentic_layer` | `KA9` `KA4` `KA3` `KA2` `KA5` `KA6` `KA7` `KA8` | Tools, the SQL surface, the context registry, MCP exposure. |
-| `flows` | `KD10` `KA4` `KA9` `KC7` | The observable state machine any multi-step procedure is built on: questions as data, long steps through executors, fixed ends; a run's record, the run list, the dashboard; nine generic agent tools. |
+| `flows` | `KD10` `KA4` `KA9` `KC7` | The observable state machine any multi-step procedure is built on: questions as data, long steps through executors, fixed ends; a run's record, the run list, the dashboard; ten generic agent tools. |
 | `blocks` | `KA9` `KC2` `KC4` `KA3` | Calls with typed inputs and outputs: a vocabulary of value types (JSON and live forms, a wire rule), declared function blocks, and every constructor as a block giving its scene entry. |
 | `graph` | `KA10` `KA9` `KD7` | Blocks joined by wires: a versioned graph document, checked by the blocks' wire rule, compiled to the notebook that runs it, one cell per node; edited on a canvas whose every rule is in Python; run cell by cell, only what an edit made stale. |
 

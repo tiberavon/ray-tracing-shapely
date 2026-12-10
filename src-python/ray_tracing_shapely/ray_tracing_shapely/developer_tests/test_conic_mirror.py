@@ -15,7 +15,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 
 ConicMirror / CircularArcMirror, exact curved mirrors in 2D, and the
-sheet export, and its inverse (mirrors_from_sheet_profile).
+sheet export, and its inverse (mirrors_from_sheet_profile); an extruded sheet exports every mirror whole (a
+conic as a spline through its exact points) and comes back as the same mirrors.
 
 Every optical check is a property with an exact answer, so a sampled or
 approximate curve fails it: a conic sends a ray from one focus through the
@@ -249,9 +250,33 @@ def test_the_sheet_export_refuses_what_a_revolve_cannot_make():
     unnamed = ConicMirror(scene, (0.0, 0.0), (1.0, 0.0), 40.0, -1.0, semi_diameter=10.0)
     with pytest.raises(ValueError, match="distinct name"):
         _sheet([unnamed])
-    with pytest.raises(NotImplementedError, match="revolve only"):
-        _sheet([m], symmetry={"kind": "extrude", "plane_axes": ["x", "z"], "extrude_axis": "y",
-                              "length": 1.0})
+    with pytest.raises(NotImplementedError, match="revolve or extrude"):
+        _sheet([m], symmetry={"kind": "free"})
+
+
+def test_an_extruded_sheet_exports_every_mirror_whole_and_comes_back():
+    from ray_tracing_shapely.optical_elements.flowline import AngleRotator
+
+    rot = AngleRotator(Scene(), 1.0, 45.0, 50.0, name="rot")
+    profile = _sheet(rot.mirrors, symmetry={"kind": "extrude", "length": 3.0})
+    assert profile["body"] == "sheet"
+    assert profile["symmetry"] == {"kind": "extrude", "plane_axes": ["x", "z"], "extrude_axis": "y", "length": 3.0}
+    kinds = [(sp["short_label"], sp["curve"]["type"]) for sp in profile["spans"]]
+    assert kinds == [("rot_floor", "line"), ("rot_right", "line"), ("rot_arc", "spline"), ("rot_left", "line")]
+    assert all(sp["mechanism"] == "reflect" for sp in profile["spans"])
+    back = mirrors_from_sheet_profile(Scene(), profile)
+    assert [m.name for m in back] == [m.name for m in rot.mirrors]
+    arc, again = rot.mirrors[2], back[2]
+    for k in range(len(again.points)):                                   # the spline's knots are on the ellipse
+        q = again.points[k]
+        F, G = rot.foci
+        assert math.dist(q, F) + math.dist(q, G) == pytest.approx(rot.K, abs=1e-12)
+        n = again.normal_at(k)
+        s = q[0]
+        m = arc.normal_at(s)
+        assert abs(n[0] * m[1] - n[1] * m[0]) < 1e-12                    # its exact normal
+    with pytest.raises(ValueError, match="extrusion"):
+        _sheet(rot.mirrors, symmetry={"kind": "extrude"})
 
 
 # --- drawing --------------------------------------------------------------------------------

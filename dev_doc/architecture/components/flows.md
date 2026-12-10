@@ -24,7 +24,7 @@ answer, its unit, its default, and why it is asked. What the question is
 answered from, such as a table to choose a limit from, comes with it as its
 context. One verb, `answer`,
 answers any box of any flow, so an agent can drive a flow it has never seen
-through nine generic tools, starting from the list of flows that can be
+through ten generic tools, starting from the list of flows that can be
 started by name.
 
 This component is the machine and the record. The flows themselves live
@@ -65,11 +65,13 @@ with the domain they belong to:
 | `flows/persistence.py` | A run's folder: the inputs, the event log, the result, the run log, the heartbeats; and `is_stale`, a run silent too long while not finished. |
 | `flows/fields.py` | `FlowField`: a box's question as data (kind, unit, default, why, example, the file `pattern` a path fits), how an answer of each kind is shaped from JSON; `FieldExplanation`: the question as a message; the form a json answer can be asked as, field by field (`FORM_KINDS`, `FORM_FIELD_KINDS`). |
 | `flows/kinds.py` | The flows that can be started by name (`register_flow_kind`, by import path): the core's five, `rayfile_slicing`, `targeted_resimulation`, `parameter_study`, `iec62471_intake`, `iec60825_1_intake`. |
-| `flows/executors.py`, `flows/worker.py` | `Job`, `Handle`, `JobStatus`; the executor interface (`submit`, `status`, `result`, `cancel`, `logs`); `InProcessExecutor` (in the calling thread) and `LocalProcessExecutor` (one low-priority worker process per job, with its own folder and heartbeat); `executor_for(handle)`, which follows a handle read back from a record. A job's `start_limit_s` bounds how long it may stay queued. |
+| `flows/executors.py`, `flows/worker.py` | `Job`, `Handle`, `JobStatus`; the executor interface (`submit`, `status`, `result`, `cancel`, `logs`); `InProcessExecutor` (in the calling thread) and `LocalProcessExecutor` (one low-priority worker process per job, with its own folder and heartbeat, as many at once as fit its `max_workers` and `memory_mb`: the rest wait queued, `C-FLOW-04`); `executor_for(handle)`, which follows a handle read back from a record. A job's `start_limit_s` bounds how long it may stay queued. |
 | `flows/modal_executor.py` | `ModalExecutor`: jobs on a deployed Modal app's function, followed by the call's id from any process; progress, heartbeat and cancel requests through a `modal.Dict`; the hard limit enforced when the job is looked at; `logs` with the app's Modal logs, which hold a container's start-up failure, and the job's own output. `remote_run`, the deployed function's body. `submit_many(jobs)` sends a batch at once, in threads, and each flow's own `submit` of the same `Job` picks up its handle, so a batch of flows starts in about one round trip. A start limit of 3 minutes by default, and a queued job failed at once when its function's containers keep failing to start (Modal's function statistics). Telemetry in `JobStatus.telemetry`, copied into the run's record: the queue while queued; the commit the deployed code was built from, the run time and an estimated cost once ended. `workspace_spend` and `spend_summary` (and `python -m ray_tracing_shapely.flows.modal_executor spend [--summary]`) read the billed spend; a window over 7 days is read as days and then hours, the most Modal's hourly report spans. `modal` is imported only when an executor is made; it is the `modal` extra. |
 | `flows/budgets.py` | Measured rates (seconds per 2D ray, per 3D ray), estimates from them, and the question an estimate over the limit becomes; a job's start-up by executor (`JOB_START_S`) and a Modal core's speed against this machine's (`MODAL_SPEED`). |
+| `flows/sweep.py` | Many configurations of one simulation (`C-FLOW-03`): `SweepSpec` (a configuration's jobs and their merge), `SweepConfigFlow` (one configuration's chunks as one group step), `run_sweep` (an estimate it stops at unless told to go; a window of at most `max_in_flight` jobs sent; each configuration stored as it ends and each chunk kept as it ends, so a rerun sends only the chunks missing; a hard limit and a stall limit a chunk; a watchdog that stops a sweep with nothing advancing; resumes from the store), `recover_sweep` (runs whose waiting process died; the finished chunks of the rest kept, `partial`), `SweepStore` (one SQLite file: configs, params and metrics as name–value rows, curves, the merged data, targets, the finished chunks of configurations not yet stored). The store needs only the standard library. |
+| `flows/sweep_tools.py` | Six read-only agent tools over one or more sweep stores and named target curves (`C-FLOW-03`): `sweep_describe`, `sweep_query`, `sweep_table`, `sweep_trend`, `sweep_compare`, `sweep_closest`; `set_sweep_context` opens the stores read-only, `register()` adds the tools before the MCP server starts. |
 | `flows/runs.py` | The flows of this process by run id; `list_runs`, every run on record checked against its process and its job. |
-| `flows/agentic.py` | The nine flow tools, added to the tool lists by an explicit `register()`: `flow_kinds`, `flow_start`, `flow_question`, `flow_answer`, `flow_reset`, `flow_result`; `flow_list`, `flow_wait`, `flow_cancel`. Runs an agent starts go under one root (`set_runs_root`). |
+| `flows/agentic.py` | The ten flow tools, added to the tool lists by an explicit `register()`: `flow_kinds`, `flow_start`, `flow_question`, `flow_answer`, `flow_reset`, `flow_result`; `flow_list`, `flow_wait`, `flow_cancel`; `flow_recover` (`C-FLOW-04`). Runs an agent starts go under one root (`set_runs_root`). |
 | `flows/widget.py` | `flow_form(flow)`: any flow as a form in a notebook cell (an `anywidget`, the `widgets` extra, imported only when a form is made). It draws the flow's `question_state()`: the diagram, the question by its kind, its context, the explanation, the last refusal, a send-back, a job's progress (polled while it runs), the result; and sends back what the person did as messages (`answer`, `default`, `reset`, `poll`, `browse`), which `FlowForm.handle` applies through the flow's own `answer`. A path question shows the working directory, the files under it that fit the field's `pattern` (`find_files`), and a folder browser (`list_folder`); a json question with a form (`question_form`) is asked field by field (dropdowns, numbers, checkboxes, a second axis added with a button), the page building the answer, with "Edit as JSON" beside it; one without a form gets "Use the example". All state is the flow's; another view can be drawn over the same messages. Its logic is `FlowFormModel`, with no widget library; the widget wraps it, and so does the `web` component's page. |
 | `flows/transcript.py` | A run's record as a markdown page (`transcript_markdown`, `write_transcript`): the diagram, every box in order with what it asked, what was answered, refused or sent back, and what it did, then the result, its lists of rows as tables and the pictures it names. Every path written relative to the page. Standard library only: reading a record never loads the machine (`KC7`). |
 | `flows/dashboard.py` | A small web page, served from the standard library on the local machine only (`python -m ray_tracing_shapely.flows.dashboard`, every folder under `flow_runs/` by default, rescanned on each reload, so a new experiment's folder appears without a restart). It reads the runs as `list_runs` does, whatever the job's executor: what needs attention, with the flags; each experiment's cases against the end each was meant to reach (`ObservableFlow.label_experiment`: a run meant to fail that fails is a pass); each live run's question, job, progress, time against budget, telemetry and last events; each run that ended badly, and was not meant to, with its reason first and its log tail folded; the history, filtered by state, folder or flag. Each run id opens the run's own page: every event, its result, its log tail and its state diagram. Money: each run's and experiment's estimated compute cost (the jobs' executor telemetry; a job on this machine is "local"), and a card with Modal's billed spend over the last 24 h and this month against the monthly credit, read every 10 minutes by a background thread that runs the `spend --summary` command, so the dashboard never imports Modal. A folder that does not exist is refused at start, with the ones that do. |
@@ -108,6 +110,31 @@ deploy. On this project's runs the bill has been about two to three times the
 jobs' estimate, most where there are many short jobs. Budget 2.5 times the
 estimate, or send fewer, longer chunks: a minute's work or more each.
 
+## Crash-robust execution
+
+`C-FLOW-04` makes four ideas part of the flows, after a local sweep that stored nothing
+(the post-mortem of the oversubscribed local sweep, in `related_info/postmortems/`):
+
+1. **An executor runs only what fits where it runs.** A caller may send every job at once;
+   `LocalProcessExecutor` admits by cores and by the memory jobs declare, and holds the rest
+   `queued`. A sweep keeps at most `max_in_flight` jobs sent (Modal: 200, under the plan's limit).
+2. **Progress, not life.** A job reports what it has done; one whose progress stands still past
+   its `stall_limit_s` fails long before its hard limit, and every job's budget is its own.
+3. **Nothing finished is lost.** A sweep stores each configuration as it ends and keeps each chunk
+   as it ends; it stops itself when nothing advances; a rerun sends only the chunks not kept.
+4. **Where work survives is stated.** Every executor says `survives_session`; a long estimate on one
+   that does not is warned about before it starts.
+
+| What dies | `InProcessExecutor` | `LocalProcessExecutor` | `ModalExecutor` |
+|---|---|---|---|
+| The waiter (a kernel, a script) | the job with it | the workers go on; `recover_all` stores and keeps what they finished | the jobs go on; followed again from their handles |
+| The session that started it | the job with it | the workers with it (`survives_session` False); what was stored or kept stays, and the rerun sends the rest | nothing (`survives_session` True) |
+| Memory, from too many jobs | — | prevented: admission by declared memory | one container a job |
+
+**The restart** is `recover_all(base_dirs)`, or the tool `flow_recover`: the runs on record with
+their flags; every sweep found among them recovered; jobs still queued for a waiter that is gone
+cancelled; and what is left to rerun. `CLAUDE.md` holds the checklist.
+
 ## What it produces
 
 - **`P-FLOW-RUN`:** one folder per run, plus a run log and a heartbeat file
@@ -130,9 +157,11 @@ goes on, unpictured.
 
 | Contract | This component's part |
 |---|---|
-| `C-FLOW-02` | **Owns** it. Every asking box has one question as data and one trigger; one verb answers any flow; a refusal moves nothing; nine generic tools drive every flow with JSON only. |
+| `C-FLOW-02` | **Owns** it. Every asking box has one question as data and one trigger; one verb answers any flow; a refusal moves nothing; ten generic tools drive every flow with JSON only. |
 | `C-AGENT-07` | **Makes** it, with `analysis_run_registry`. A re-simulation's chunks are one group step, their results merged in order. |
 | `C-FLOW-01` | **Owns** it. A run ends in its own end or a failure end, its long steps are followed by a handle kept in its record, and the run list flags what disagrees. |
+| `C-FLOW-03` | **Owns** it. A sweep's configurations are flows of chunk jobs on any executor, estimated first, each chunk under a hard limit, resumed from and recovered into one store. |
+| `C-FLOW-04` | **Owns** it. Crash-robust execution: admission by cores and declared memory, progress not only life, honest budgets per job, nothing finished lost, and where work survives stated. In place: admission in the local executor (cores, declared memory, a shared queue per root), stalled jobs failed and `behind` flagged, a sweep's window (`max_in_flight`), storing as it goes and its stall watchdog, finished chunks kept and reruns that send only the rest, a chunk's progress in rays, per-configuration budgets, `budget_ratio`, the measured memory of a chunk job. |
 | `C-EYE-05` | **Hosts** it. The classification flows' result equals the direct call; the machine only records it. |
 | `C-SOURCE-03` | **Hosts** it, for the rayfile slicing flow. |
 

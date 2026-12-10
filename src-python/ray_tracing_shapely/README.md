@@ -35,12 +35,16 @@ On top of that sit layers the original simulator does not have:
   - optics for a prescribed intensity or irradiance;
   - aplanatic optics (the RX, RR, XR and XX from one marcher);
   - Köhler integrators, whose output keeps its shape when the source moves or
-    changes: channelled lenses and mirrors, the shell mixer, two-plate
-    channels, and a solar Köhler concentrator.
+    changes: channelled lenses and mirrors, the shell mixer (in 3D, a dome of
+    Köhler cells), two-plate channels, periodic lenslet plates that steer a
+    beam by a shift, and a solar Köhler concentrator;
+  - zoom luminaires: a reflector in nested sections that slide into one
+    another, and edge-ray walls.
 
   A Köhler optic is checked for what it is for: each channel's share against
   its étendue, the crosstalk, and whether the pattern keeps its shape as the
-  source moves.
+  source moves. For a source of several dies, one irradiance map per die, each
+  with its noise, says how well the dies mix (`analysis.per_die`).
 - **Manufacturability** — whether a design can be moulded, and what moulding
   does to its light, measured on the design, following Schaub et al.'s
   *Molded Optics* and Mäkinen's cost model in the *Handbook of Plastic
@@ -62,12 +66,19 @@ On top of that sit layers the original simulator does not have:
 - **GRIN and the étendue of a sheet** — gradient-index glasses in the 2D scene,
   stepped by the original simulator's Euler step or by RK4, with the optical
   path read from the lineage; skew rays of a revolved GRIN part traced in its
-  section; the étendue of a sheet of rays; intensity laws for a uniformly lit
-  plane, and the field of a polygonal source.
+  section; the étendue of a sheet of rays; and intensity laws for a uniformly
+  lit plane.
+- **The field of a source, without rays** — the vector flux, and so the
+  irradiance, of a polygon, an elliptic disc, or a patch whose brightness
+  falls with the angle, by a law or as measured on an LED
+  (`analysis.field_3d`). The light of a Köhler plate is summed as one lit
+  patch per cell (`analysis.kohler_patches_3d`), and always returned beside
+  its trace: the sum is accurate on shallow plates and reads high on steep
+  ones.
 - **Free-form surfaces and 3D designs** — B-spline height fields
   (`optical_elements.freeform`), fitted to points and normals, folded or cut
   where a design needs it, and exported as a NURBS exactly; separable Köhler
-  arrays; the SMS method in 3D (`optical_elements.sms3d`: the thin-edge lens
+  arrays, alone or as a pair of plates, one shifted or turned; the SMS method in 3D (`optical_elements.sms3d`: the thin-edge lens
   and the lens grown from a seed curve); the XR Köhler concentrator and the
   SMS 3D Köhler lens. Each is traced in 3D through the Optiland bridge.
 - **Part drawings** — a part as the toolmaker receives it
@@ -78,6 +89,13 @@ On top of that sit layers the original simulator does not have:
   (the section, the surface table, the tolerance grades and the
   design-for-moulding review); and the part read back from the drawing's
   prescriptions alone, measured against the design and traced beside it.
+- **Design economics** — designs compared on common terms
+  (`analysis.common_setups`, `analysis.design_economics`): the concentrator,
+  finite-source and illuminator setups and the envelope stated once, as rays
+  with their watts; the power a design delivers to its receiver or target,
+  traced, with its noise; and its cost per watt, the moulding estimate over
+  the traced watts. A free-form part's volume and wall are measured from its
+  solid (`freeform.measure_plate`) and carried to the estimate.
 - **Symmetry and misalignment** — a symmetry axis in the scene, with elements
   attached to it by an offset, a decenter and a tilt, and exported together as
   one revolved assembly. A misalignment is measured against the axis: the net
@@ -116,8 +134,14 @@ On top of that sit layers the original simulator does not have:
   what is running and what it has cost. A targeted re-simulation of the paths
   that matter, cut into chunks, runs this way and gives the run the kernel
   would have given.
-- **Run persistence** — parameter sweeps, stored results, cross-run
-  comparison.
+- **Sweeps that survive a crash** (`flows.sweep`) — many configurations, each
+  a set of jobs. A local machine is given only the jobs that fit its cores and
+  memory, and a job that stops advancing fails early instead of hanging. Each
+  configuration is stored as it ends and each finished chunk is kept, so after
+  a crash `recover_all` collects what finished and a rerun sends only what is
+  missing. A long sweep whose jobs would die with the session says so before
+  it starts. An agent reads a sweep's results with six read-only tools.
+- **Run persistence** — stored results and cross-run comparison.
 
 If you want an interactive simulator with a gallery of worked scenes, the
 upstream [Ray Optics Simulation](https://github.com/ricktu288/ray-optics) is
@@ -313,7 +337,7 @@ equation and figure.
   whose worked examples the cost routines reproduce, and Koji Minami's chapter
   5, the properties of optical plastics.
 
-The eye-safety layer implements these standards, and two elements are drawn
+The eye-safety layer implements these standards, and some elements are drawn
 from patents:
 
 - IEC 60825-1:2001 (edition 1.2), *Safety of laser products – Part 1*, as
@@ -324,8 +348,9 @@ from patents:
   2006/25/EC*, 2011, [doi:10.2767/74218](https://doi.org/10.2767/74218), whose
   worked examples the lamp assessments are checked against.
 - ANSI/IES TM-25-13, the ray file format a measured LED is read from.
-- US 7,762,697 B2 (the TIR collimator) and US 7,255,467 B2 (a headlamp
-  projector unit, a test case of the 3D bridge).
+- US 7,762,697 B2 (the TIR collimator), US 8,075,162 B2 (the zoom luminaire's
+  nested reflector) and US 7,255,467 B2 (a headlamp projector unit, a test
+  case of the 3D bridge).
 
 `dev_doc/architecture/04_references.md` gives the full entries and the short
 forms the code uses.
@@ -355,8 +380,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 447 source files, **39 are translations** of
-that project — the ray-tracing engine and its scene objects — and **408
+Of this distribution's 484 source files, **39 are translations** of
+that project — the ray-tracing engine and its scene objects — and **445
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

@@ -42,6 +42,14 @@ what the 2D one says about it depends on the generator:
 tool returns with its result, with the rays the scene's 2D trace is exact
 for (`generators.reduction_report`) when it is given one.
 
+A flat polygon's field is `polygon_vector_flux`; its **vector potential**,
+`vector_potential_polygon`, turns a flux into a contour integral, so the
+étendue from a source through a cell of any shape is one line integral
+round the cell (`flux_through_polygon`, `C-FIELD-11`). Two more sources: an
+elliptic disk, exactly (`elliptic_disk_vector_flux`, `C-FIELD-12`), and a
+patch whose brightness depends on direction, by integration
+(`patch_vector_flux`, `C-FIELD-13`).
+
 The disk's field is in units of the basic radiance L*, as the 2D field is:
 |**J**| = π n² sin² θ on the axis, θ the half-angle the disk subtends, and
 π n² on the disk itself (its exitance over L*).
@@ -263,6 +271,207 @@ def polygon_vector_flux(vertices: Any, points: Any, n: float = 1.0) -> np.ndarra
     return J[0] if single else J
 
 
+# --- the vector potential: a flux as a contour integral --------------------------------------------
+
+
+def vector_potential_polygon(vertices: Any, points: Any, n: float = 1.0) -> np.ndarray:
+    """**A** of a flat Lambertian polygon, curl **A** = **J** in front of it, in units of L* times a
+    length: **A** = -(n² / 2) Σ ∮ ln r d**l** over the sides (Field Theory eq. 3.19, 3.38), each side in
+    closed form. Its circulation round a loop is the flux through it (`flux_through_polygon`).
+
+    Args:
+        vertices, n: As `polygon_vector_flux`.
+        points: (3,) or (m, 3), in front of the polygon. Behind it, where no light goes, **A** is not the
+            field's.
+    """
+    n = _positive(n, "n")
+    V = np.asarray(vertices, dtype=float)
+    P = np.asarray(points, dtype=float)
+    single = P.ndim == 1
+    P = np.atleast_2d(P)
+    side = np.roll(V, -1, axis=0) - V
+    length = np.linalg.norm(side, axis=1)
+    e = side / length[:, None]
+    R = V[None, :, :] - P[:, None, :]                              # (m, k, 3)
+    t0 = np.einsum("mkj,kj->mk", R, e)
+    h = np.linalg.norm(R - t0[:, :, None] * e, axis=2)
+
+    def prim(t: np.ndarray) -> np.ndarray:                         # of ln sqrt(t² + h²)
+        r = np.hypot(t, h)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            log = np.where(r > 0.0, t * np.log(r), 0.0)
+        return log - t + h * np.arctan2(t, h)
+    A = -0.5 * n * n * np.einsum("mk,kj->mj", prim(t0 + length) - prim(t0), e)
+    return A[0] if single else A
+
+
+def vector_potential_disk(radius: float, rho: Any, h: Any, n: float = 1.0) -> Any:
+    """**A** of a Lambertian disk at (ρ, h): its one component, round the axis. By symmetry the
+    circulation round the circle through the point is the étendue through it, so A = U / (2πρ) with
+    U `disk_etendue`'s (Field Theory eq. 3.71-3.73); 0 on the axis. Arrays accepted."""
+    d, n = _positive(radius, "radius"), _positive(n, "n")
+    R, H = np.asarray(rho, dtype=float), np.asarray(h, dtype=float)
+    if np.any(R < 0.0):
+        raise Field3DError("rho is a distance from the axis, at least 0")
+    total = np.hypot(R - d, H) + np.hypot(R + d, H)
+    out = 2.0 * math.pi * n * n * d * d * R / total ** 2           # disk_etendue / (2 pi rho)
+    return float(out) if out.ndim == 0 else out
+
+
+def flux_through_polygon(source: Any, cell: Any, n: float = 1.0, order: int = 48) -> float:
+    """The étendue from a Lambertian polygon ``source`` through a polygon ``cell`` (times L*, the power):
+    the circulation of the source's vector potential round the cell's edge (Field Theory eq. 3.33-3.34),
+    by Gauss-Legendre on each of its sides. Nothing stands between the two.
+
+    Args:
+        source: (k, 3), as `polygon_vector_flux`'s: it emits along its right-hand normal.
+        cell: (j, 3), in order; its edge need not be flat. Positive when the light goes out along the
+            right-hand normal.
+        n: The medium's index.
+        order: Points per side. A cell whose edge comes near the source's needs more.
+
+    Raises:
+        Field3DError: A point of the cell behind the source, where there is no light; or
+            `polygon_vector_flux`'s.
+    """
+    C = np.asarray(cell, dtype=float)
+    if C.ndim != 2 or C.shape[1] != 3 or len(C) < 3:
+        raise Field3DError(f"a cell is (j, 3) with j >= 3, got shape {C.shape}")
+    V = np.asarray(source, dtype=float)
+    polygon_vector_flux(V, C.mean(axis=0) + 1.0, n)                 # the source, checked
+    newell = np.cross(V, np.roll(V, -1, axis=0)).sum(axis=0)
+    height = (C - V[0]) @ (newell / np.linalg.norm(newell))
+    if height.min() < -1e-12 * max(1.0, float(np.ptp(V, axis=0).max())):
+        raise Field3DError("part of the cell is behind the source, where there is no light")
+    x, w = np.polynomial.legendre.leggauss(int(order))
+    total = 0.0
+    for a, b in zip(C, np.roll(C, -1, axis=0)):
+        A = vector_potential_polygon(V, a + 0.5 * (x[:, None] + 1.0) * (b - a), n)
+        total += 0.5 * float(w @ (A @ (b - a)))
+    return total
+
+
+# --- other sources: an elliptic disk, a patch that is not Lambertian ------------------------------
+
+
+def elliptic_disk_vector_flux(p: float, q: float, points: Any, n: float = 1.0) -> np.ndarray:
+    """**J** of a Lambertian elliptic disk of semi-axes ``p`` (along x) and ``q`` (along y) in the plane
+    z = 0, emitting toward +z, in units of L* (Field Theory §3.9, eq. 3.102).
+
+    The lines from a point to the disk's rim make a cone; its matrix has one negative eigenvalue λ₃, whose
+    eigenvector is the cone's axis and **J**'s direction. The cone's section is an ellipse of semi-axes
+    √(-λ₃/λ₁) and √(-λ₃/λ₂) at unit distance, and |**J**| = π n² times the product of the sines of the
+    half-angles they make. Behind the disk and in its plane 0 (its rim included).
+
+    Args:
+        p, q: The semi-axes.
+        points: (3,) or (m, 3).
+        n: The index.
+
+    Raises:
+        Field3DError: A semi-axis or n not positive, points not 3D.
+    """
+    p, q, n = _positive(p, "p"), _positive(q, "q"), _positive(n, "n")
+    P = np.asarray(points, dtype=float)
+    single = P.ndim == 1
+    P = np.atleast_2d(P)
+    if P.shape[1] != 3:
+        raise Field3DError(f"points are 3D, got shape {np.asarray(points).shape}")
+    out = np.zeros_like(P)
+    front = P[:, 2] > 0.0
+    x, y, h = P[front].T
+    o = np.zeros_like(x)
+    a, b, c = np.stack([-h, o, x], -1) / p, np.stack([o, -h, y], -1) / q, np.stack([o, o, o + 1.0], -1)
+    M = a[:, :, None] * a[:, None, :] + b[:, :, None] * b[:, None, :] - c[:, :, None] * c[:, None, :]
+    if len(M):
+        lam, vec = np.linalg.eigh(M)
+        s2 = -lam[:, :1] / (lam[:, 1:] - lam[:, :1])               # sin² of the two half-angles
+        axis = vec[:, :, 0]
+        out[front] = (math.pi * n * n * np.sqrt(s2.prod(axis=1)) * np.sign(axis[:, 2]))[:, None] * axis
+    return out[0] if single else out
+
+
+#: The most panels a patch's side is cut into, and the Gauss points along each.
+PATCH_PANELS, PATCH_POINTS = 32, 12
+
+
+def patch_vector_flux(corners: Any, points: Any, intensity: Any = 0.0, n: float = 1.0) -> np.ndarray:
+    """**J** of a flat parallelogram whose brightness depends on the direction, but is the same all over it
+    (Field Theory §1.11): **J** = n² ∫ I(θ) **r̂** / r² dA, θ from its normal.
+
+    Args:
+        corners: (4, 3), a parallelogram's corners in order; it emits along its right-hand normal.
+        points: (3,) or (m, 3). Points behind it get 0.
+        intensity: What each unit of area sends at θ. A number m: the brightness falls as cosᵐ θ, so
+            I = cosᵐ⁺¹ θ, and **J** is in units of the brightness along the normal (0: Lambertian). Or a
+            measured pair (theta_deg, I), θ increasing, as `rayfile.intensity_vs_angle` gives: linear
+            between its angles; with I the whole source's, per steradian, over the patch's area, **J** is
+            power per area.
+        n: The index.
+
+    Raises:
+        Field3DError: Corners that are no parallelogram; an exponent not above -1; a bad table; a point in
+            front, nearer to the patch than its longer side over 32.
+    """
+    n = _positive(n, "n")
+    C = np.asarray(corners, dtype=float)
+    if C.shape != (4, 3):
+        raise Field3DError(f"a patch is 4 corners in 3D, got shape {C.shape}")
+    u, v = C[1] - C[0], C[3] - C[0]
+    sides = np.array([np.linalg.norm(u), np.linalg.norm(v)])
+    normal = np.cross(u, v)
+    area = float(np.linalg.norm(normal))
+    if np.abs(C[0] + u + v - C[2]).max() > 1e-9 * sides.max() or not area > 1e-12 * sides.max() ** 2:
+        raise Field3DError("the corners are not a parallelogram's, in order")
+    normal = normal / area
+    if np.ndim(intensity) == 0:
+        m = float(intensity)
+        if not (math.isfinite(m) and m > -1.0):
+            raise Field3DError(f"the brightness's exponent is above -1, got {intensity!r}")
+
+        def law(c: np.ndarray) -> np.ndarray:
+            return c ** (m + 1.0)
+    else:
+        t, i = (np.asarray(w, dtype=float) for w in intensity)
+        if t.ndim != 1 or t.shape != i.shape or len(t) < 2 or np.any(np.diff(t) <= 0.0) or np.any(i < 0.0) \
+                or not np.all(np.isfinite(i)):
+            raise Field3DError("a measured intensity is (theta_deg, I): θ increasing, I at least 0")
+
+        def law(c: np.ndarray) -> np.ndarray:
+            return np.interp(np.degrees(np.arccos(np.minimum(c, 1.0))), t, i)
+    P = np.asarray(points, dtype=float)
+    single = P.ndim == 1
+    P = np.atleast_2d(P)
+    if P.shape[1] != 3:
+        raise Field3DError(f"points are 3D, got shape {np.asarray(points).shape}")
+    out = np.zeros_like(P)
+    front = np.nonzero((P - C[0]) @ normal > 0.0)[0]
+    if len(front):
+        # each point's nearest point of the patch, in (u, v)'s dual coordinates (exact for a rectangle)
+        G = np.linalg.solve(np.array([[u @ u, u @ v], [u @ v, v @ v]]), np.array([u, v]) @ (P[front] - C[0]).T)
+        G = np.clip(G, 0.0, 1.0)
+        away = np.linalg.norm(P[front] - C[0] - G[0][:, None] * u - G[1][:, None] * v, axis=1)
+        if sides.max() > PATCH_PANELS * away.min() * (1.0 + 1e-9):
+            raise Field3DError(f"a point is {away.min():.3g} from the patch: nearer than its side over {PATCH_PANELS}")
+        g, w = np.polynomial.legendre.leggauss(PATCH_POINTS)
+        panels = np.ceil(sides.max() / away).astype(int)            # no panel longer than the distance
+        panels = np.minimum(2 ** np.ceil(np.log2(np.maximum(panels, 1))).astype(int), PATCH_PANELS)
+        for k in np.unique(panels):
+            s = ((np.arange(k)[:, None] + 0.5 * (g + 1.0)) / k).ravel()
+            ws = np.tile(0.5 * w / k, k)
+            Q = (C[0] + s[:, None, None] * u + s[None, :, None] * v).reshape(-1, 3)
+            W = area * np.outer(ws, ws).ravel()
+            rows = front[panels == k]
+            step = max(1, 2_000_000 // len(Q))
+            for at in range(0, len(rows), step):
+                some = rows[at:at + step]
+                R = P[some][:, None, :] - Q[None, :, :]
+                r = np.linalg.norm(R, axis=2)
+                f = W * law(np.clip(R @ normal / r, 0.0, None)) / r ** 3
+                out[some] = n * n * np.einsum("mq,mqj->mj", f, R)
+    return out[0] if single else out
+
+
 # --- the trough: the 2D étendue over p3 ----------------------------------------------------------
 
 
@@ -371,4 +580,5 @@ def validity_3d(field: Any = None, generator: Any = None, report: Any = None) ->
 
 
 __all__ = ["DiskFlowLine", "Field3DError", "disk_etendue", "disk_flow_line", "disk_half_angle_deg",
-           "disk_vector_flux", "trough_etendue", "validity_3d"]
+           "disk_vector_flux", "elliptic_disk_vector_flux", "flux_through_polygon", "patch_vector_flux",
+           "polygon_vector_flux", "trough_etendue", "validity_3d", "vector_potential_disk", "vector_potential_polygon"]

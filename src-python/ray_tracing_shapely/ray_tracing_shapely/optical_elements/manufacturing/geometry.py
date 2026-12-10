@@ -227,6 +227,9 @@ def cooling_wall(obj: Any, scale: PhysicalScale, *, generator: Any = None, max_s
         wall = min(diameter, g.length)
         note = ("the section's inscribed circle" if wall == diameter else
                 "the extrusion's length, shorter than the section's inscribed circle")
+    elif isinstance(g, Free) and g.wall_mm is not None:
+        wall = g.wall_mm / scale.mm_per_unit
+        note = f"measured in 3D: {g.measured}" if g.measured else "measured in 3D"
     elif isinstance(g, Free):
         note = "the section's inscribed circle only: a free-form solid needs a distance field (3D)"
     return CoolingWall(scale.mm(wall), diameter, (c.x, c.y), scale, kind, note=note, **out)
@@ -299,16 +302,22 @@ def wall_map(obj: Any, scale: PhysicalScale, *, samples: int = 400, corner: floa
 
     Points closer to a corner (a span's end) than ``corner`` × the outline's size are left out: at a
     corner the normal is the bisector's and the chord there runs into the next face, which measures
-    the corner's angle, not a wall.
+    the corner's angle, not a wall. So are points on the straight spans an element names in its
+    ``cut_ends`` (a reflector shell's two ends, `shell.reflector_shell`): there the inward normal runs
+    along the wall, and the chord measures the wall's length, not its thickness.
     """
     scale = require_scale(scale, what="wall_map")
     element, _ = _element(obj)
     poly = outline_polygon(element, max_sag)
     size = _span_of(poly)
     reach = 2.0 * size
-    ends = [span.start for span in glass_spans(element.path)]
+    spans = glass_spans(element.path)
+    ends = [span.start for span in spans]
+    cuts = [LineString([spans[i].start, spans[i].end])
+            for i in getattr(element, "cut_ends", ()) if 0 <= i < len(spans)]
     keep = [(p, n) for p, n in zip(*_boundary_samples(poly, int(samples)))
-            if min(math.dist(p, e) for e in ends) >= corner * size]
+            if min(math.dist(p, e) for e in ends) >= corner * size
+            and all(c.distance(Point(p)) > 1e-6 * size for c in cuts)]
     if not keep:
         raise ManufacturingError(f"{_label(element)}: every sample is within a corner's reach; take a smaller corner")
     pts, normals = [p for p, _ in keep], [n for _, n in keep]
@@ -374,8 +383,8 @@ def volume_mass(obj: Any, scale: PhysicalScale, *, material: Any = None, generat
         generator: How the section makes the solid; by default the one declared on the element.
 
     Raises:
-        ManufacturingError: No generator, a free-form one, or a material whose specific gravity the
-            table leaves blank (no proxy, `C-MFG-08`).
+        ManufacturingError: No generator, a free-form one without a volume measured in 3D (`Free`), or a
+            material whose specific gravity the table leaves blank (no proxy, `C-MFG-08`).
     """
     scale = require_scale(scale, what="volume_mass")
     element, mat = _element(obj)
@@ -390,6 +399,10 @@ def volume_mass(obj: Any, scale: PhysicalScale, *, material: Any = None, generat
         area = poly.area
         volume = area * g.length
         how = "area x length"
+    elif isinstance(g, Free) and g.volume_mm3 is not None:
+        area = poly.area
+        volume = g.volume_mm3 / scale.mm_per_unit ** 3
+        how = f"measured in 3D: {g.measured}" if g.measured else "measured in 3D"
     else:
         kinds = ", ".join(o["kind"] for o in offers(element))
         raise ManufacturingError(f"{_label(element)}: a volume needs the solid's generator, a revolve or an "

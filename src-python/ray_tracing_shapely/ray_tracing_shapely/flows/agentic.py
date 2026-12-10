@@ -218,6 +218,21 @@ def flow_cancel(run_id: str, reason: str = "cancelled by an agent") -> Dict[str,
     return _ok({"run_id": run_id, "state": state, "explanation": flow.explain_current_state()})
 
 
+def flow_recover(base_dirs: Any) -> Dict[str, Any]:
+    """The restart in one call (C-FLOW-04, `sweep.recover_all`): every run on record under ``base_dirs``
+    checked against its process and its job, and every sweep found there recovered: what finished
+    stored, the finished chunks of the rest kept, and what is left to rerun."""
+    from .sweep import recover_all  # noqa: PLC0415
+
+    dirs = [base_dirs] if isinstance(base_dirs, str) else list(base_dirs or [])
+    if not dirs:
+        return _error("base_dirs: give at least one folder of runs")
+    try:
+        return _ok(recover_all([Path(d) for d in dirs]))
+    except Exception as e:  # noqa: BLE001
+        return _error(f"recovery failed: {type(e).__name__}: {e}")
+
+
 _RUN_ID = {"type": "string", "description": "The run's id, as flow_start or flow_list gives it."}
 
 TOOLS = [
@@ -269,11 +284,19 @@ TOOLS = [
      {"type": "object", "properties": {"run_id": _RUN_ID,
                                        "reason": {"type": "string", "description": "Why, for the run's record."}},
       "required": ["run_id"]}),
+    (flow_recover, "After a restart (a session or kernel that died), call this before rerunning anything: it "
+                   "lists the runs on record under the folders with their flags, stores what sweeps finished "
+                   "but did not store, keeps the finished chunks of unfinished configurations, cancels jobs "
+                   "still queued for a waiter that is gone, and says what is left to rerun ('next'). A sweep "
+                   "whose spec is defined in a notebook is listed as unresolved: recover it from Python.",
+     {"type": "object", "properties": {"base_dirs": {"type": "array", "items": {"type": "string"},
+                                                     "description": "The folders of runs (a sweep's base_dir)."}},
+      "required": ["base_dirs"]}),
 ]
 
 
 def register() -> bool:
-    """Add the nine flow tools to the core's tool lists, once. Call before the
+    """Add the ten flow tools to the core's tool lists, once. Call before the
     MCP server starts.
 
     Returns:

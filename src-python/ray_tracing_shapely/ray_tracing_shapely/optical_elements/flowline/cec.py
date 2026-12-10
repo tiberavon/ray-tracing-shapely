@@ -49,13 +49,17 @@ from .base import FlowLineMirrors, position_of, positive
 XY = Tuple[float, float]
 
 
-def _ellipse_arm(scene: Any, f1: XY, f2: XY, foot: XY, toward: XY, label: str) -> Tuple[Any, XY, bool]:
+def _ellipse_arm(scene: Any, f1: XY, f2: XY, foot: XY, toward: XY, label: str,
+                 cut_y: Optional[float] = None) -> Tuple[Any, XY, XY, bool]:
     """The arc of the ellipse with foci f1, f2 through `foot`, from `foot` to where it meets the
-    ray from f2 through `toward`; a ConicMirror if the arc is within one half, else a spline."""
+    ray from f2 through `toward` (the full top), or, given `cut_y`, to where it reaches that height
+    first; a ConicMirror if the arc is within one half, else a spline. Returns the mirror, its top,
+    the full top, and whether it is a ConicMirror."""
     k = math.dist(foot, f1) + math.dist(foot, f2)
     ce = 0.5 * math.dist(f1, f2)
     am = 0.5 * k
     b2 = am * am - ce * ce
+    bm = math.sqrt(b2)
     u = ((f1[0] - f2[0]) / (2 * ce), (f1[1] - f2[1]) / (2 * ce))
     M = (0.5 * (f1[0] + f2[0]), 0.5 * (f1[1] + f2[1]))
     # The top: on the ray from f2 through `toward`, where the sum of the focal distances is k.
@@ -70,7 +74,32 @@ def _ellipse_arm(scene: Any, f1: XY, f2: XY, foot: XY, toward: XY, label: str) -
             lo = mid
         else:
             hi = mid
-    top = (f2[0] + lo * d[0], f2[1] + lo * d[1])
+    full_top = (f2[0] + lo * d[0], f2[1] + lo * d[1])
+
+    # The ellipse by its eccentric anomaly t about the centre: M + a cos t u + b sin t u_perp.
+    def anomaly(p: XY) -> float:
+        x = (p[0] - M[0]) * u[0] + (p[1] - M[1]) * u[1]
+        y = (p[0] - M[0]) * (-u[1]) + (p[1] - M[1]) * u[0]
+        return math.atan2(y / bm, x / am)
+
+    def at(t: float) -> XY:
+        x, y = am * math.cos(t), bm * math.sin(t)
+        return (M[0] + x * u[0] - y * u[1], M[1] + x * u[1] + y * u[0])
+
+    t0, t1 = anomaly(foot), anomaly(full_top)
+    if abs(t1 - t0) > math.pi:
+        t1 += -2 * math.pi if t1 > t0 else 2 * math.pi
+    top = full_top
+    if cut_y is not None and cut_y < full_top[1]:
+        lo_t, hi_t = t0, t1                  # the height rises from the foot to the full top
+        for _ in range(200):
+            mid = 0.5 * (lo_t + hi_t)
+            if at(mid)[1] < cut_y:
+                lo_t = mid
+            else:
+                hi_t = mid
+        t1 = 0.5 * (lo_t + hi_t)
+        top = at(t1)
     R, K = b2 / am, -(ce / am) ** 2
     for sign in (1.0, -1.0):
         vertex = (M[0] + sign * am * u[0], M[1] + sign * am * u[1])
@@ -85,23 +114,17 @@ def _ellipse_arm(scene: Any, f1: XY, f2: XY, foot: XY, toward: XY, label: str) -
         if z0 <= am and z1 <= am:
             mirror = ConicMirror(scene, vertex, axis, R, K, extent=(min(s0, s1), max(s0, s1)), name=label,
                                  role=Role.WALL)
-            return mirror, top, True
-    # Across the equator: exact points by angle about the centre, exact normals (the bisector of
+            return mirror, top, full_top, True
+    # Across the equator: exact points by the eccentric anomaly, exact normals (the bisector of
     # the focal radii, outward).
-    def angle(p: XY) -> float:
-        return math.atan2((p[0] - M[0]) * (-u[1]) + (p[1] - M[1]) * u[0], (p[0] - M[0]) * u[0] + (p[1] - M[1]) * u[1])
-    t0, t1 = angle(foot), angle(top)
-    if abs(t1 - t0) > math.pi:
-        t1 += -2 * math.pi if t1 > t0 else 2 * math.pi
-    bm = math.sqrt(b2)
     pts, normals = [], []
     for i in range(65):
         t = t0 + (t1 - t0) * i / 64
-        x, y = am * math.cos(t), bm * math.sin(t)
-        pts.append((M[0] + x * u[0] - y * u[1], M[1] + x * u[1] + y * u[0]))
+        pts.append(at(t))
         nx, ny = math.cos(t) / am, math.sin(t) / bm
         normals.append((nx * u[0] - ny * u[1], nx * u[1] + ny * u[0]))
-    return SplineMirror(scene, pts, normals, name=label, role=Role.WALL), top, False
+    pts[0], pts[-1] = foot, top              # exact ends, not rounded through the anomaly
+    return SplineMirror(scene, pts, normals, name=label, role=Role.WALL), top, full_top, False
 
 
 class CEC(FlowLineMirrors):
@@ -114,29 +137,41 @@ class CEC(FlowLineMirrors):
         source_distance: How far above the receiver the source is.
         position: The receiver's centre; the source above it.
         name: The element's name; its mirrors are its parts ``left`` and ``right``.
+        truncation: The fraction of the full height kept, in (0, 1]; 1 is the full CEC. A
+            truncated CEC still sends every ray from the source through its (smaller) aperture
+            to the receiver, but takes less of the source's light.
 
     Raises:
-        ValueError: A width or distance that is not positive, or a position
-            that is not a point.
+        ValueError: A width or distance that is not positive, a truncation
+            outside (0, 1], or a position that is not a point.
     """
 
     type = 'CEC'
 
     def __init__(self, scene: Any, receiver_width: float, source_width: float, source_distance: float,
-                 position: Sequence[float] = (0.0, 0.0), name: Optional[str] = None) -> None:
+                 position: Sequence[float] = (0.0, 0.0), name: Optional[str] = None,
+                 truncation: float = 1.0) -> None:
         super().__init__(scene, None)
         w = positive(receiver_width, "receiver_width")
         ws = positive(source_width, "source_width")
         H = positive(source_distance, "source_distance")
+        t = float(truncation)
+        if not (math.isfinite(t) and 0.0 < t <= 1.0):
+            raise ValueError(f"truncation must be in (0, 1], got {truncation!r}")
         px, py = position_of(position)
         self.receiver_width, self.source_width, self.source_distance = w, ws, H
+        self.truncation = t
         self.position = (px, py)
         A, B = (px - 0.5 * w, py), (px + 0.5 * w, py)
         E, F = (px - 0.5 * ws, py + H), (px + 0.5 * ws, py + H)
         self.receiver: Tuple[XY, XY] = (A, B)
         self.source: Tuple[XY, XY] = (E, F)
-        right, D, exact_r = _ellipse_arm(scene, E, A, B, F, "right")
-        left, C, exact_l = _ellipse_arm(scene, F, B, A, E, "left")
+        _, _, full_D, _ = _ellipse_arm(scene, E, A, B, F, "right")
+        self.full_height = full_D[1] - py
+        self.height = t * self.full_height
+        cut = None if t == 1.0 else py + self.height
+        right, D, _, exact_r = _ellipse_arm(scene, E, A, B, F, "right", cut)
+        left, C, _, exact_l = _ellipse_arm(scene, F, B, A, E, "left", cut)
         self.mirrors: List[Any] = [left, right]
         self.name = name                     # names the mirrors after the element
         self.aperture: Tuple[XY, XY] = (C, D)

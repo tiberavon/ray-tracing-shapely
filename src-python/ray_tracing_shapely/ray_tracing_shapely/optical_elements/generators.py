@@ -25,7 +25,7 @@ made the solid, as in a CAD program: a pad or a revolution (Chaves §17.1–17.3
 |---|---|---|---|
 | `Extrude(length, ...)` | translation along x₃ | p₃ = n cos γ₃ (eq. 17.19–17.21) | one per 2D mirror line (the line and x₃), and the mid-plane between the end faces |
 | `Revolve(point, direction)` | rotation about the axis | the skew invariant h (eq. 17.28) | every plane through the axis |
-| `Free()` | none | nothing | none |
+| `Free()` | none (its volume and wall, measured in 3D, may be given) | nothing | none |
 
 **Declared, not guessed.** The section does not decide the solid: an RR lens,
 a singlet or a CPC can each be revolved or extruded. So an element *offers*
@@ -172,12 +172,33 @@ class Revolve:
 
 @dataclass(frozen=True)
 class Free:
-    """No continuous symmetry: the solid is not made from the section by a sweep."""
+    """No continuous symmetry: the solid is not made from the section by a sweep.
 
+    A free-form solid's volume and cooling wall cannot come from its section; measured in 3D, they can be given
+    here (`C-MFG-02`), and the estimate then uses them.
+
+    Attributes:
+        volume_mm3: The solid's volume, measured in 3D, mm³; None if not measured.
+        wall_mm: Its cooling wall (the largest sphere inside it), measured in 3D, mm; None if not measured.
+        measured: How they were measured.
+    """
+
+    volume_mm3: Optional[float] = None
+    wall_mm: Optional[float] = None
+    measured: str = ""
     kind = "free"
 
+    def __post_init__(self) -> None:
+        for name in ("volume_mm3", "wall_mm"):
+            v = getattr(self, name)
+            if v is not None and not (math.isfinite(float(v)) and float(v) > 0.0):
+                raise GeneratorError(f"a measured {name} must be a positive number, got {v!r}")
+
     def to_profile(self) -> Dict[str, Any]:
-        return {"kind": "free"}
+        out: Dict[str, Any] = {"kind": "free"}
+        if self.volume_mm3 is not None or self.wall_mm is not None:
+            out.update({"volume_mm3": self.volume_mm3, "wall_mm": self.wall_mm, "measured": self.measured})
+        return out
 
     def as_dict(self) -> Dict[str, Any]:
         return self.to_profile()
@@ -192,7 +213,7 @@ def generator_from_dict(d: Any) -> Generator:
         raise GeneratorError(f"a generator is a dict with 'kind', got {d!r}")
     kind = d.get("kind")
     if kind == "free":
-        return Free()
+        return Free(d.get("volume_mm3"), d.get("wall_mm"), d.get("measured", ""))
     if kind == "extrude":
         if "length" not in d:
             raise GeneratorError("extrude needs a length")

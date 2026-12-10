@@ -139,10 +139,19 @@ _PRIMITIVES: Dict[str, str] = {
 #: The designed elements: a recipe name (the class's ``type``) and its
 #: constructor, ``Class(scene, **args)``.
 _RECIPES: Dict[str, str] = {
+    "AngleRotator": "ray_tracing_shapely.optical_elements.flowline.angle_rotator:AngleRotator",
     "AplanaticOptic": "ray_tracing_shapely.optical_elements.prisms.aplanatic:AplanaticOptic",
     "CircularArcMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:CircularArcMirror",
     "CEC": "ray_tracing_shapely.optical_elements.flowline.cec:CEC",
+    "CECSecondary": "ray_tracing_shapely.optical_elements.flowline.two_stage:CECSecondary",
+    "CMEC": "ray_tracing_shapely.optical_elements.flowline.macrofocal:CMEC",
+    "CMPC": "ray_tracing_shapely.optical_elements.flowline.macrofocal:CMPC",
     "CPC": "ray_tracing_shapely.optical_elements.flowline.cpc:CPC",
+    "TERC": "ray_tracing_shapely.optical_elements.flowline.two_stage:TERC",
+    "TrumpetSecondary": "ray_tracing_shapely.optical_elements.flowline.two_stage:TrumpetSecondary",
+    "SteppedFlowLine": "ray_tracing_shapely.optical_elements.flowline.stepped:SteppedFlowLine",
+    "EdgeRayLuminaire": "ray_tracing_shapely.optical_elements.flowline.luminaire:EdgeRayLuminaire",
+    "TubularLuminaire": "ray_tracing_shapely.optical_elements.flowline.luminaire:TubularLuminaire",
     "ConicMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:ConicMirror",
     "DTIRCPrism": "ray_tracing_shapely.optical_elements.prisms.dtirc:DTIRCPrism",
     "EquilateralPrism": "ray_tracing_shapely.optical_elements.prisms.equilateral:EquilateralPrism",
@@ -154,6 +163,7 @@ _RECIPES: Dict[str, str] = {
     "PeriodicKohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:PeriodicKohlerLens",
     "KohlerXX": "ray_tracing_shapely.optical_elements.prisms.kohler_mirrors:KohlerXX",
     "KohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:KohlerPlate",
+    "PeriodicKohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:PeriodicKohlerPlate",
     "KohlerRX": "ray_tracing_shapely.optical_elements.prisms.kohler_rx:KohlerRX",
     "ShellMixer": "ray_tracing_shapely.optical_elements.prisms.kohler_shell:ShellMixer",
     "RRLens": "ray_tracing_shapely.optical_elements.prisms.rr_lens:RRLens",

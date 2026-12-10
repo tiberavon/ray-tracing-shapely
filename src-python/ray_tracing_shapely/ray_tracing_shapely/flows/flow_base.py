@@ -96,14 +96,14 @@ import shutil
 import time
 import traceback
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from transitions import Machine
 from transitions.extensions import GraphMachine
 
 from . import persistence, runs
 from .budgets import ASK_OVER_S, format_duration
-from .executors import Handle, Job, executor_for
+from .executors import Handle, Job, executor_for, session_warning
 from .fields import FlowField
 
 #: The ends every flow has besides its own: added to each diagram by
@@ -502,6 +502,9 @@ class ObservableFlow:
             msg = (f"{self.state}: {job.label or job.procedure} is estimated at {format_duration(est)}, "
                    f"over the {format_duration(ask_over_s)} allowed without asking. Confirm to go ahead, "
                    f"or reduce the work.")
+            warning = session_warning(executor, est)
+            if warning:
+                msg += f" Note: {warning}."
             self.emit_event(message=msg, budget_s=est, asked=True)
             self.set_explanation(_Note(msg))
             self.update_detail(waiting_on="confirmation of the estimate", budget_s=est)
@@ -514,7 +517,7 @@ class ObservableFlow:
         self._job = {"handle": handle.to_dict(), "on_done": on_done, "procedure": job.procedure,
                      "label": job.label, "budget_s": est, "limit_s": job.limit_s,
                      "start_limit_s": start_limit, "submitted_at": now, "state": "queued",
-                     "over_budget": False}
+                     "over_budget": False, "stall_limit_s": job.stall_limit_s}
         self.detail.pop("waiting_on", None)
         self.detail["job"] = self._job
         self.emit_event(message=f"submitted {job.label or job.procedure} to {handle.executor}",
@@ -561,7 +564,8 @@ class ObservableFlow:
                      "label": label, "budget_s": budget_s, "limit_s": jobs[0].limit_s,
                      "start_limit_s": start_limit, "submitted_at": time.time(), "state": "queued",
                      "over_budget": False, "progress": {"done": 0, "total": len(jobs), "note": "jobs done"},
-                     "group": [h.to_dict() for h in handles]}
+                     "group": [h.to_dict() for h in handles],
+                     "stall_limits_s": [j.stall_limit_s for j in jobs], "budgets_s": [j.budget_s for j in jobs]}
         self.detail.pop("waiting_on", None)
         self.detail["job"] = self._job
         self.emit_event(message=f"submitted {label}: {len(jobs)} jobs to {handles[0].executor}",
@@ -570,24 +574,57 @@ class ObservableFlow:
         self.poll()
         return handles
 
+    @staticmethod
+    def _stop_group(handles: Sequence[Handle], results: Dict[int, Any], ended: Optional[int] = None) -> None:
+        """Cancel the group's jobs not collected yet (``ended``: the one whose end stops them), but collect
+        into ``results`` those already done: finished work is kept (C-FLOW-04)."""
+        for j, h in enumerate(handles):
+            if j == ended or j in results:
+                continue
+            ex = executor_for(h)
+            st = ex.status(h)
+            if st.state != "done":
+                st = ex.cancel(h)
+            if st.state == "done":                # already, or before the cancel reached it
+                results[j] = ex.result(h)
+
     def _poll_group(self) -> str:
         rec = self._job
         handles = [Handle.from_dict(h) for h in rec["group"]]
         results = self._group_results
-        states = []
+        states, waiting = [], []
         for i, h in enumerate(handles):
             if i in results:
                 continue
             ex = executor_for(h)
             st = ex.status(h)
+            tel = st.telemetry or {}
+            if tel.get("admitted_at"):
+                rec["admitted_at"] = min(rec.get("admitted_at") or tel["admitted_at"], tel["admitted_at"])
             if st.state == "done":
                 results[i] = ex.result(h)
             elif st.state in ("queued", "running"):
                 states.append(st.state)
+                waiting.append(bool(tel.get("waiting_for_slot")))
+                stalled, behind = progress_check(st, (rec.get("stall_limits_s") or [None] * len(handles))[i],
+                                                 (rec.get("budgets_s") or [None] * len(handles))[i], st.started_at)
+                if stalled:
+                    self._stop_group(handles, results)
+                    self._job = None
+                    self.detail.pop("job", None)
+                    self.last_log_tail = ex.logs(h)[-2000:]
+                    self.end_run("failed", f"{rec['label']}: job {i + 1} of {len(handles)} {stalled}; it and the "
+                                           "others were cancelled", job_id=h.job_id, log_tail=self.last_log_tail)
+                    return self.state
+                if behind and not rec.get("behind"):
+                    rec["behind"] = True
+                    p = st.progress or {}
+                    self.emit_event(message=f"{rec['label']}: job {i + 1} of {len(handles)} is behind its budget: "
+                                            f"{p.get('done')} of {p.get('total')} after "
+                                            f"{format_duration(time.time() - (st.started_at or time.time()))}",
+                                    job_id=h.job_id)
             else:
-                for j, other in enumerate(handles):
-                    if j != i and j not in results:
-                        executor_for(other).cancel(other)
+                self._stop_group(handles, results, ended=i)
                 self._job = None
                 self.detail.pop("job", None)
                 self.last_log_tail = ex.logs(h)[-2000:]
@@ -602,6 +639,13 @@ class ObservableFlow:
                 return self.state
         elapsed = time.time() - rec["submitted_at"]
         rec["elapsed_s"] = elapsed
+        # an admitting executor (C-FLOW-04) holds jobs for a slot: the budget and start limit run from admission
+        if waiting and all(waiting) and not results:
+            rec["waiting_for_slot"] = True
+            clock = None
+        else:
+            rec.pop("waiting_for_slot", None)
+            clock = time.time() - rec.get("admitted_at", rec["submitted_at"])
         rec["progress"] = {"done": len(results), "total": len(handles), "note": "jobs done"}
         if len(results) == len(handles):
             out = [results[i] for i in range(len(handles))]
@@ -614,14 +658,14 @@ class ObservableFlow:
             return self.state
         rec["state"] = "running" if "running" in states else "queued"
         rec["handle"] = next(h.to_dict() for i, h in enumerate(handles) if i not in results)
-        if rec["budget_s"] is not None and elapsed > rec["budget_s"] and not rec["over_budget"]:
+        if rec["budget_s"] is not None and clock is not None and clock > rec["budget_s"] and not rec["over_budget"]:
             rec["over_budget"] = True
-            self.emit_event(message=f"over budget: {format_duration(elapsed)} so far, against "
+            self.emit_event(message=f"over budget: {format_duration(clock)} so far, against "
                                     f"{format_duration(rec['budget_s'])} expected; {len(results)} of "
                                     f"{len(handles)} jobs done")
         start_limit = rec.get("start_limit_s")
         if states and all(s == "queued" for s in states) and not results and start_limit is not None \
-                and elapsed > start_limit:
+                and clock is not None and clock > start_limit:
             for i, h in enumerate(handles):
                 executor_for(h).cancel(h)
             self._job = None
@@ -654,16 +698,42 @@ class ObservableFlow:
         rec["state"], rec["progress"] = st.state, st.progress
         if st.telemetry:
             rec["telemetry"] = st.telemetry
+        tel = st.telemetry or {}
+        if tel.get("admitted_at"):
+            rec["admitted_at"] = tel["admitted_at"]
         elapsed = time.time() - rec["submitted_at"]
         rec["elapsed_s"] = elapsed
-        if rec["budget_s"] is not None and elapsed > rec["budget_s"] and not rec["over_budget"]:
+        # an admitting executor (C-FLOW-04) holds a job for a slot: the budget and start limit run from admission
+        waiting = bool(tel.get("waiting_for_slot")) and not st.ended
+        clock = None if waiting else time.time() - rec.get("admitted_at", rec["submitted_at"])
+        if waiting:
+            rec["waiting_for_slot"] = True
+        else:
+            rec.pop("waiting_for_slot", None)
+        if rec["budget_s"] is not None and clock is not None and clock > rec["budget_s"] and not rec["over_budget"]:
             rec["over_budget"] = True
             going = "still queued: not started yet" if st.state == "queued" else "still running"
-            self.emit_event(message=f"over budget: {format_duration(elapsed)} so far, against "
+            self.emit_event(message=f"over budget: {format_duration(clock)} so far, against "
                                     f"{format_duration(rec['budget_s'])} expected; {going}",
                             job_id=handle.job_id)
+        stalled, behind = progress_check(st, rec.get("stall_limit_s"), rec.get("budget_s"), st.started_at)
+        if stalled:
+            ex.cancel(handle)
+            log_tail = ex.logs(handle)[-2000:]
+            self.last_log_tail = log_tail
+            self._job = None
+            self.detail.pop("job", None)
+            self.end_run("failed", f"{rec['label'] or rec['procedure']} {stalled}; it was cancelled",
+                         job_id=handle.job_id, log_tail=log_tail)
+            return self.state
+        if behind and not rec.get("behind"):
+            rec["behind"] = True
+            p = st.progress or {}
+            self.emit_event(message=f"{rec['label'] or rec['procedure']} is behind its budget: {p.get('done')} of "
+                                    f"{p.get('total')} after {format_duration(time.time() - (st.started_at or time.time()))}",
+                            job_id=handle.job_id)
         start_limit = rec.get("start_limit_s")
-        if st.state == "queued" and start_limit is not None and elapsed > start_limit:
+        if st.state == "queued" and start_limit is not None and clock is not None and clock > start_limit:
             ex.cancel(handle)
             log_tail = ex.logs(handle)[-2000:]
             self.last_log_tail = log_tail
@@ -702,8 +772,12 @@ class ObservableFlow:
         - the job went over its budget during this wait (``attention:
           ["over_budget"]``; the job goes on, and the next wait does not stop
           for it again);
-        - the job failed, or did not start within its start limit (the run
-          has ended ``failed``; ``log_tail`` holds the executor's log).
+        - the job fell behind its budget (``attention: ["behind"]``: its share
+          done is under a quarter of the share of its budget spent; it goes
+          on, flagged once: C-FLOW-04);
+        - the job failed, did not start within its start limit, or stalled
+          past its ``stall_limit_s`` (the run has ended ``failed``;
+          ``log_tail`` holds the executor's log).
 
         Returns:
             ``state``, ``waiting`` (still following a job), ``finished``, the
@@ -712,16 +786,22 @@ class ObservableFlow:
         """
         deadline = time.time() + timeout_s
         was_over = bool((self._job or {}).get("over_budget"))
+        was_behind = bool((self._job or {}).get("behind"))
         attention: List[str] = []
         self.poll()
         while self._job is not None and time.time() < deadline:
             if self._job.get("over_budget") and not was_over:
                 attention.append("over_budget")
                 break
+            if self._job.get("behind") and not was_behind:
+                attention.append("behind")
+                break
             time.sleep(min(poll_s, max(0.0, deadline - time.time())))
             self.poll()
-        if self._job is not None and self._job.get("over_budget") and not was_over and not attention:
+        if self._job is not None and self._job.get("over_budget") and not was_over and "over_budget" not in attention:
             attention.append("over_budget")
+        if self._job is not None and self._job.get("behind") and not was_behind and "behind" not in attention:
+            attention.append("behind")
         out = {"state": self.state, "waiting": self._job is not None, "finished": self.is_finished,
                "progress": (self._job or {}).get("progress"), "attention": attention,
                "explanation": self.explain_current_state()}
@@ -821,6 +901,38 @@ def graphviz_available() -> bool:
     installed; production code degrades
     gracefully instead (see `ObservableFlow._render_svg`)."""
     return shutil.which("dot") is not None
+
+
+#: A job is flagged ``behind`` once its share done is under this fraction of the share of its budget spent.
+BEHIND_FRACTION = 0.25
+
+
+def progress_check(st: Any, stall_limit_s: Optional[float], budget_s: Optional[float],
+                   since: Optional[float], now: Optional[float] = None) -> Tuple[Optional[str], bool]:
+    """A running job's progress against its stall limit and its budget (C-FLOW-04).
+
+    Returns:
+        ``(stalled, behind)``: ``stalled`` the reason, if the job has reported progress and the last
+        report is older than ``stall_limit_s``; ``behind`` whether its share done is under
+        `BEHIND_FRACTION` of the share of its budget spent since ``since`` (its admission or submission),
+        once a quarter of the budget has passed.
+    """
+    now = time.time() if now is None else now
+    p = getattr(st, "progress", None) or {}
+    if getattr(st, "state", None) != "running" or not p.get("at"):
+        return None, False
+    stalled = None
+    quiet = now - float(p["at"])
+    if stall_limit_s is not None and quiet > stall_limit_s:
+        done = f"{p.get('done')} of {p.get('total')}" if p.get("total") else f"{p.get('done')}"
+        stalled = (f"stalled: no progress for {format_duration(quiet)} (limit {format_duration(stall_limit_s)}), "
+                   f"at {done}")
+    behind = False
+    if budget_s and since is not None and p.get("total"):
+        spent = (now - since) / float(budget_s)
+        share = float(p.get("done") or 0.0) / float(p["total"])
+        behind = spent > 0.25 and share < BEHIND_FRACTION * spent
+    return stalled, behind
 
 
 def wait_all(flows: Sequence["ObservableFlow"], timeout_s: float, poll_s: float = 1.0,

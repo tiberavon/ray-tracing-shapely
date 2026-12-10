@@ -632,7 +632,11 @@ def export_sheet_profile(
             that range. If the range removes 180 deg (the far side of the
             section), the mirrors are not required to be mirror-symmetric,
             and none may lie right of the axis: the 2D scene must be the 3D
-            section, side for side.
+            section, side for side. Or an extrusion, ``{"kind": "extrude",
+            "length": L}`` (`generators.Extrude`): every mirror is a span,
+            whole, in the order given (a conic as a spline through its
+            exact points and normals), and the section need not be
+            symmetric.
         physical_params, numerical_params, curve_samples, symmetry_tol,
             sources: as for ``export_profile``.
 
@@ -641,8 +645,8 @@ def export_sheet_profile(
             mirror-symmetric about the axis (when the far side is kept) or
             that lie right of it (when it is cut away), nothing left of the
             axis, a bad ``azimuth_deg``, or ``curve_samples`` below 3.
-        NotImplementedError: For a symmetry other than revolve, a conic
-            whose axis is not the revolve axis, or a spline that crosses the
+        NotImplementedError: For a symmetry other than revolve or extrude, a conic
+            whose axis is not the revolve axis (revolved), or a spline that crosses the
             axis without a point on it (its half-section would not start at
             the axis on one of its own points).
         TypeError: For an object that is not one of the four mirrors.
@@ -650,8 +654,10 @@ def export_sheet_profile(
     if symmetry is None:
         symmetry = _declared_symmetry(list(mirrors), "the sheet")
     kind = symmetry.get("kind")
+    if kind == "extrude":
+        return _extruded_sheet(mirrors, symmetry, physical_params, numerical_params, curve_samples, sources)
     if kind != "revolve":
-        raise NotImplementedError(f"sheet export is revolve only (C-BRIDGE-12), got kind {kind!r}.")
+        raise NotImplementedError(f"sheet export is revolve or extrude (C-BRIDGE-12), got kind {kind!r}.")
     point, direction = revolve_axis(symmetry)
     azimuth = revolve_azimuth(symmetry)
     if curve_samples is None:
@@ -777,6 +783,67 @@ def export_sheet_profile(
             "physical_params": physical_params,
             "numerical_params": numerical_out,
         },
+        "sources": _validated_sources(sources),
+        "fit": None,
+    }
+
+
+def _extruded_sheet(mirrors: Sequence[Any], symmetry: Dict[str, Any], physical_params: Dict[str, Any],
+                    numerical_params: Dict[str, Any], curve_samples: Optional[int],
+                    sources: Optional[Sequence[Dict[str, Any]]]) -> Dict[str, Any]:
+    """`export_sheet_profile` for an extrusion: every mirror whole, a span each, in the order given (a line as
+    a line, a spline as its own spline, a conic as a spline through ``curve_samples`` of its points with their
+    exact normals, `SplineMirror.from_conic`). The section need not be symmetric."""
+    from ..generators import GeneratorError, generator_from_dict  # noqa: PLC0415
+    from ..mirrors.spline import SplineMirror  # noqa: PLC0415
+
+    try:
+        sym = generator_from_dict(symmetry).to_profile()
+    except GeneratorError as exc:
+        raise ValueError(f"the extrusion: {exc}") from None
+    if curve_samples is None:
+        curve_samples = int(numerical_params.get("curve_samples", DEFAULT_CURVE_SAMPLES))
+    if curve_samples < 3:
+        raise ValueError(f"curve_samples must be at least 3, got {curve_samples}")
+    names = [getattr(m, "name", None) for m in mirrors]
+    if not mirrors or any(not n for n in names) or len(set(names)) != len(names):
+        raise ValueError(f"each mirror needs a distinct name (its span label), got {names}")
+    points: List[List[float]] = []
+    normals: List[List[float]] = []
+    spans: List[Dict[str, Any]] = []
+    any_curve = False
+    for name, mirror in zip(names, mirrors):
+        kind_m, m = _sheet_member(mirror)
+        if kind_m == "conic":
+            m = SplineMirror.from_conic(None, m, curve_samples)
+            kind_m = "spline"
+        if kind_m == "spline":
+            knots, tans = list(m.curve.points), list(m.curve.tangents)
+            samples, sample_normals = knots, [(-t[1], t[0]) for t in tans]
+            curve = {"type": "spline", "points": [list(q) for q in knots], "tangents": [list(t) for t in tans]}
+            any_curve = True
+        else:
+            a, b = m
+            n = _edge_outward_normal(a, b)
+            samples, sample_normals, curve = [a, b], [(-n[0], -n[1])] * 2, {"type": "line"}
+        index_start = len(points)
+        points.extend([float(p[0]), float(p[1])] for p in samples)
+        normals.extend([float(v[0]), float(v[1])] for v in sample_normals)
+        role = getattr(mirror, "role", None)
+        spans.append({"index_start": index_start, "index_end": len(points), "short_label": name,
+                      "long_label": name, "role": role.value if role is not None else None,
+                      "mechanism": Mechanism.REFLECT.value, "curve": curve})
+    numerical_out = dict(numerical_params)
+    if any_curve:
+        numerical_out["curve_samples"] = curve_samples
+    return {
+        "schema_version": PROFILE_SCHEMA_VERSION,
+        "points": points,
+        "normals": normals,
+        "spans": spans,
+        "symmetry": sym,
+        "body": "sheet",
+        "construction_params": {"physical_params": physical_params, "numerical_params": numerical_out},
         "sources": _validated_sources(sources),
         "fit": None,
     }

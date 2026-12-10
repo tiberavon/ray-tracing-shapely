@@ -62,6 +62,17 @@ extended backward onto a line (the emitter's): a shell mixer sends the light
 of one point of the emitter out as if from all of it, and a lens that
 images its source sends it out as if from that point. The positions, their
 powers, and their share, mean and spread over a stretch of the line.
+
+**Two plates** (`plate_passages`, `steering_sweep`). The same passage through
+a pair of plates (`kohler_plates`): in by a channel of plate 1, out by a
+channel of plate 2, across the gap. `steering_sweep` shifts plate 2 of a
+periodic pair under a beam of evenly spread rays (an R2 sequence, not
+a random draw, so a sweep repeats exactly) and reads, per shift, the tilt of
+the light that kept its channel and the share that crossed to another's,
+beside the paraxial arithmetic's: arctan(d / f), and
+(c/2 + d/p - 1/2) / c past the clean shift (never below 0).
+`rotation_zoom_sweep` turns plate 2 of the 3D pair instead
+(`freeform.SeparableKohlerPair`), and reads how wide and how bright the beam is.
 ===============================================================================
 """
 
@@ -758,6 +769,317 @@ def apparent_origins(scene: Any, a: Sequence[float], b: Sequence[float], *, seed
     return ApparentOrigins(np.array(pos), np.array(pw), length)
 
 
-__all__ = ["ApparentOrigins", "Cell", "ChannelCells", "ChannelPassage", "PatchPrediction", "apparent_origins",
-           "channel_cells", "channel_passages", "channel_report", "draw_kohler_layer", "lit_part",
-           "patch_prediction"]
+def apparent_origins_3d(points: Any, directions: Any, width: float, *, polar_deg: Tuple[float, float] = (15.0, 60.0),
+                        sector_deg: float = 20.0, weight: Any = None) -> Dict[str, Dict[str, float]]:
+    """Where light leaving a 3D optic appears to come from, seen from each side (`apparent_origins` in 3D).
+
+    Each ray is carried back to the emitter's plane, z = 0, by its own line. The rays are then sorted by the
+    direction they left in: ``"top"`` (within ``polar_deg[0]`` of +z), and, between the two polar angles, within
+    ``sector_deg`` of each of ``"+x"``, ``"-x"``, ``"+y"``, ``"-y"``: what an eye on that side sees.
+
+    Args:
+        points, directions: (N, 3), where each ray left the optic and how; NaN for one that did not.
+        width: The emitter's, about the origin.
+        weight: The rays' powers; equal by default.
+
+    Returns:
+        Per view: ``inside`` (the share that appears within the emitter's square), ``mean_x``, ``mean_y``,
+        ``spread_x``, ``spread_y`` (rms about the mean; a uniform emitter's is width / sqrt(12)), and ``rays``.
+
+    Raises:
+        ValueError: A view no ray left in.
+    """
+    p, d = np.asarray(points, dtype=float), np.asarray(directions, dtype=float)
+    w = np.ones(len(p)) if weight is None else np.asarray(weight, dtype=float)
+    up = np.isfinite(d[:, 0]) & (np.nan_to_num(d[:, 2]) > 1e-9)
+    p, d, w = p[up], d[up], w[up]
+    at = p[:, :2] - d[:, :2] * (p[:, 2] / d[:, 2])[:, None]
+    polar = np.degrees(np.arctan2(np.hypot(d[:, 0], d[:, 1]), d[:, 2]))
+    azimuth = np.degrees(np.arctan2(d[:, 1], d[:, 0]))
+    side = (polar >= polar_deg[0]) & (polar <= polar_deg[1])
+    views = {"top": polar < polar_deg[0]}
+    for name, a in (("+x", 0.0), ("-x", 180.0), ("+y", 90.0), ("-y", -90.0)):
+        views[name] = side & (np.abs((azimuth - a + 180.0) % 360.0 - 180.0) <= sector_deg)
+    out = {}
+    for name, k in views.items():
+        if not w[k].sum() > 0.0:
+            raise ValueError(f"no ray leaves towards {name}")
+        mean = np.average(at[k], axis=0, weights=w[k])
+        spread = np.sqrt(np.average((at[k] - mean) ** 2, axis=0, weights=w[k]))
+        inside = float(w[k][(np.abs(at[k]) <= 0.5 * width).all(axis=1)].sum() / w[k].sum())
+        out[name] = {"inside": inside, "mean_x": float(mean[0]), "mean_y": float(mean[1]),
+                     "spread_x": float(spread[0]), "spread_y": float(spread[1]), "rays": int(k.sum())}
+    return out
+
+
+# --- two plates ----------------------------------------------------------------------------------
+
+
+def plate_passages(scene: Any, plate1: Any, plate2: Any, seed: int = 1,
+                   max_rays: int = 2_000_000) -> List[ChannelPassage]:
+    """Trace ``scene`` (a copy) and follow each emitted ray that enters ``plate1`` across the gap to where it
+    leaves ``plate2`` (`kohler_plates`' pair, each where it now is). The light goes down, the plates about level.
+
+    Returns:
+        A `ChannelPassage` per ray: ``entry`` on plate 1's lenticulations, ``exit`` on plate 2's,
+        ``landing`` None. ``exit`` is None for light that does not go through both (reflected inside, or out by
+        a rim).
+
+    Raises:
+        MeasuredFieldError: The trace reached ``max_rays``.
+    """
+    from shapely.geometry import Point as ShapelyPoint  # noqa: PLC0415
+    from shapely.prepared import prep  # noqa: PLC0415
+    from .glass_geometry import glass_to_polygon  # noqa: PLC0415
+    from .measured_field import _trace  # noqa: PLC0415
+    segs, _ = _trace(scene, int(seed), max_rays)
+    polys = [prep(glass_to_polygon(p)) for p in (plate1, plate2)]
+    ends = {_key(q) for _, q, _ in segs}
+    starting: Dict[Tuple[float, float], List[Tuple[XY, XY, float]]] = {}
+    for s in segs:
+        starting.setdefault(_key(s[0]), []).append(s)
+
+    def where(a: XY, b: XY) -> Optional[int]:
+        """The plate a segment runs in, or None for air."""
+        m = ShapelyPoint(0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]))
+        return next((k for k, poly in enumerate(polys) if poly.contains(m)), None)
+
+    def on(at: XY, medium: Optional[int]) -> Optional[Tuple[XY, XY, float]]:
+        return next((s for s in starting.get(_key(at), []) if s[1][1] < s[0][1] and where(s[0], s[1]) == medium),
+                    None)
+    out = []
+    for a, b, _ in segs:
+        if _key(a) in ends:                                  # not emitted: it continues another segment
+            continue
+        first = on(b, 0)
+        if first is None:
+            continue
+        chain: List[Tuple[XY, XY, float]] = [first]
+        for medium in (None, 1, None):                       # the gap, plate 2, the air below
+            nxt = on(chain[-1][1], medium)
+            if nxt is None:
+                break
+            chain.append(nxt)
+        entry, theta, k_in = first[0], _travel_angle(a, b), plate1.channel_of(first[0])
+        if len(chain) < 4:
+            out.append(ChannelPassage(a, entry, None, first[2], k_in, None, None, theta, None))
+        else:
+            c, d, _ = chain[-1]
+            out.append(ChannelPassage(a, entry, c, first[2], k_in, plate2.channel_of(c), None, theta,
+                                      _travel_angle(c, d)))
+    return out
+
+
+def plate_report(passages: Sequence[ChannelPassage]) -> Dict[str, float]:
+    """A pair's passages in numbers, as shares of the light entering plate 1: ``kept`` (out by its own
+    channel), ``crosstalk`` (out by another's), ``lost`` (not through both plates); and of the kept light its mean
+    angle (``tilt_deg``, the mean of the tangents) and the angles that hold all but 1 % of it at each end.
+
+    Raises:
+        ValueError: No light entered plate 1.
+    """
+    total = sum(p.power for p in passages)
+    if not total > 0:
+        raise ValueError("no traced light entered plate 1")
+    kept = [p for p in passages if p.kept]
+    crossed = sum(p.power for p in passages if p.exit is not None and not p.kept)
+    t = np.array([p.theta_out_deg for p in kept], dtype=float)
+    w = np.array([p.power for p in kept])
+    share = float(w.sum()) / total
+    out = {"kept": share, "crosstalk": crossed / total, "lost": max(0.0, 1.0 - share - crossed / total)}
+    if not kept:
+        return out | {"tilt_deg": math.nan, "low_deg": math.nan, "high_deg": math.nan}
+    return out | {"tilt_deg": math.degrees(math.atan(np.average(np.tan(np.radians(t)), weights=w))),
+                  "low_deg": _quantile(t, w, 0.01), "high_deg": _quantile(t, w, 0.99)}
+
+
+@dataclass(frozen=True)
+class SteeringRow:
+    """One shift of a `SteeringSweep`.
+
+    Attributes:
+        shift: Plate 2's, along its flat face (scene units).
+        tilt_deg: The mean angle of the light that kept its channel.
+        low_deg, high_deg: The angles that hold all but 1 % of that light at each end.
+        kept, crosstalk, lost: Shares of the light entering plate 1 (`plate_report`).
+        tilt_predicted_deg, crosstalk_predicted: arctan(d / f), and the paraxial line past the clean shift.
+        profile: The share of the entering light in each bin of the sweep's ``edges_deg``.
+    """
+    shift: float
+    tilt_deg: float
+    low_deg: float
+    high_deg: float
+    kept: float
+    crosstalk: float
+    lost: float
+    tilt_predicted_deg: float
+    crosstalk_predicted: float
+    profile: Tuple[float, ...]
+
+    @property
+    def width_deg(self) -> float:
+        """The kept beam's full width."""
+        return self.high_deg - self.low_deg
+
+
+@dataclass(frozen=True)
+class SteeringSweep:
+    """`steering_sweep`'s rows, the bins of their profiles, and the beam's half-angle and fill."""
+    rows: Tuple[SteeringRow, ...]
+    edges_deg: Tuple[float, ...]
+    beam_half_angle_deg: float
+    fill: float
+
+    def as_dict(self) -> Dict[str, Any]:
+        from dataclasses import asdict  # noqa: PLC0415
+        return {"rows": [asdict(r) | {"width_deg": r.width_deg} for r in self.rows],
+                "edges_deg": list(self.edges_deg), "beam_half_angle_deg": self.beam_half_angle_deg,
+                "fill": self.fill}
+
+
+def steering_sweep(plate1: Any, plate2: Any, shifts: Sequence[float], *, beam_half_angle_deg: Optional[float] = None,
+                   rays: int = 1000, bins: int = 40, span_deg: Optional[float] = None) -> SteeringSweep:
+    """Plate 2 of a periodic pair shifted, and the beam that comes out (module notes). The pair is traced alone,
+    as built: a scene it is in is neither read nor changed. Fresnel reflection is as the plates have it.
+
+    Args:
+        plate1, plate2: `kohler_plates.periodic_plates`' pair, at least two cells each side.
+        shifts: Plate 2's, positive toward +x.
+        beam_half_angle_deg: The beam's half-angle; by default the one the pair was made for.
+        rays: Rays per shift, evenly spread over the beam's étendue, on all cells but each side's last.
+        bins, span_deg: The profiles': bins from -span to +span (default 2.5 times the cells' half-angle).
+
+    Raises:
+        ValueError: Not such a pair, no shifts, one cell each side, or numbers out of range.
+    """
+    from ..core.scene import Scene  # noqa: PLC0415
+    from ..optical_elements.placement import Placement, place  # noqa: PLC0415
+    from ..optical_elements.prisms.kohler_plates import PeriodicKohlerPlate  # noqa: PLC0415
+    from ..optical_elements.sources.ray_set_source import RaySetSource  # noqa: PLC0415
+    from .scene_file import scene_from_dict, scene_to_dict  # noqa: PLC0415
+    if not (isinstance(plate1, PeriodicKohlerPlate) and isinstance(plate2, PeriodicKohlerPlate)
+            and plate1.which == "entrance" and plate2.which == "exit"):
+        raise ValueError("steering_sweep takes a periodic pair: its entrance plate, then its exit plate")
+    if (plate1.pitch, plate1.count, plate1.faces, plate1.half_angle_deg) != (plate2.pitch, plate2.count, plate2.faces,
+                                                                             plate2.half_angle_deg):
+        raise ValueError("the two plates are not of one design")
+    shifts = [float(d) for d in shifts]
+    if not shifts or plate1.count < 2 or rays < 1 or bins < 1:
+        raise ValueError("at least one shift, two cells each side, one ray and one bin")
+    beta = plate1.beam_half_angle_deg if beam_half_angle_deg is None else float(beam_half_angle_deg)
+    if not 0.0 < beta < 90.0:
+        raise ValueError(f"the beam's half-angle is between 0 and 90 degrees, got {beta}")
+    p, f, alpha = plate1.pitch, plate1.focal_length, math.radians(plate1.half_angle_deg)
+    span = 2.5 * plate1.half_angle_deg if span_deg is None else float(span_deg)
+    c = math.tan(math.radians(beta)) / math.tan(alpha)
+    half = (plate1.count - 1) * p
+    (x0, y0), start = plate1.p0, plate1.p0[1] + p           # aimed at the junctions' level, from a pitch above it
+    k = np.arange(1, rays + 1)
+    u, v = (0.5 + 0.7548776662466927 * k) % 1.0, (0.5 + 0.5698402909980532 * k) % 1.0     # the R2 sequence
+    cell = k % (2 * (plate1.count - 1))                     # each cell in turn: the sequence is one cell's
+    x = x0 - half + p * (cell + u)
+    sine = math.sin(math.radians(beta)) * (2.0 * v - 1.0)
+    cosine = np.sqrt(1.0 - sine * sine)
+    points = np.column_stack([x - (start - y0) * sine / cosine, np.full(rays, start)])
+    edges = np.linspace(-span, span, bins + 1)
+    clean = Scene()
+    for name, plate in (("plate1", plate1), ("plate2", plate2)):
+        clean.add_object(plate.as_built(clean, name))
+    made = scene_to_dict(clean)
+    rows = []
+    for d in shifts:
+        scene = scene_from_dict(made)
+        a, b = scene.objs
+        if d:
+            place(b, Placement.moved(d, 0.0))
+        scene.add_object(RaySetSource.from_rays(scene, points, np.column_stack([sine, -cosine]), np.ones(rays)))
+        passages = plate_passages(scene, a, b)
+        r = plate_report(passages)
+        through = [q for q in passages if q.theta_out_deg is not None]
+        h, _ = np.histogram([q.theta_out_deg for q in through], bins=edges, weights=[q.power for q in through])
+        # at most all of it: past a whole pitch the line no longer describes the light
+        crossing = min(1.0, max(0.0, (0.5 * c + abs(d) / p - 0.5) / c))
+        rows.append(SteeringRow(d, r["tilt_deg"], r["low_deg"], r["high_deg"], r["kept"], r["crosstalk"], r["lost"],
+                                math.degrees(math.atan2(d, f)), crossing,
+                                tuple(float(q) for q in h / sum(q.power for q in passages))))
+    return SteeringSweep(tuple(rows), tuple(float(e) for e in edges), beta, c)
+
+
+# --- plate 2 turned, in 3D ------------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class TurnRow:
+    """One turn of a `rotation_zoom_sweep`.
+
+    Attributes:
+        turn_deg: Plate 2's, about the axis.
+        kept, crosstalk, lost: Shares of the light (`freeform.PairTrace.report`).
+        rms_deg: The beam's rms half-width along x and y.
+        rms_predicted_deg: The unturned beam's, with the spread the turn gives the cells' tilts added.
+        edge_deg: The half-width along x and y that holds all but 1 % of the light at each end.
+        half_width_deg: The half-width, averaged round the axis, at which the intensity is half the centre's
+            (the mean within 4 degrees: a narrower peak is mostly noise).
+        centre_mw_cm2_1m: The irradiance at the beam's centre, 1 m away, for a source of 1 W.
+        tally: The far field, its axis straight down, 1 W in all.
+    """
+    turn_deg: float
+    kept: float
+    crosstalk: float
+    lost: float
+    rms_deg: float
+    rms_predicted_deg: float
+    edge_deg: float
+    half_width_deg: float
+    centre_mw_cm2_1m: float
+    tally: Any
+
+
+def rotation_zoom_sweep(pair: Any, turns_deg: Sequence[float], *, beam_half_angle_deg: Optional[float] = None,
+                        rays: int = 20_000, lit: Optional[int] = None, bin_deg: float = 1.0) -> List[TurnRow]:
+    """Plate 2 of a 3D pair turned about the axis, and the beam that comes out.
+
+    Args:
+        pair: The `freeform.SeparableKohlerPair`.
+        turns_deg: Plate 2's turns.
+        beam_half_angle_deg, rays, lit: The beam (`SeparableKohlerPair.beam`).
+        bin_deg: The far field's bins.
+
+    Raises:
+        ValueError: No turns, or a beam out of range.
+    """
+    from .far_field import FarFieldTally, _outer_crossing, mw_cm2_at_1m, on_axis_w_sr  # noqa: PLC0415
+    turns = [float(t) for t in turns_deg]
+    if not turns:
+        raise ValueError("at least one turn")
+    o, d = pair.beam(rays, beam_half_angle_deg, lit)
+    still = pair.trace(o, d).report()
+    cells = max(1, pair.count - 1) if lit is None else int(lit)
+    # the cells' middles, 2 x cells of them a pitch apart: their rms distance from the axis along x
+    across = pair.pitch * math.sqrt((4.0 * cells * cells - 1.0) / 12.0)
+    rms0 = [math.tan(math.radians(still[k])) for k in ("rms_x_deg", "rms_y_deg")]
+    rows = []
+    for turn in turns:
+        t = pair.trace(o, d, turn_deg=turn, weight=np.full(rays, 1.0 / rays))
+        r = t.report()
+        out = t.direction[t.through]
+        tally = FarFieldTally.empty(bin_deg)
+        tally.add_rays(out, t.weight[t.through], axis=(0.0, 0.0, -1.0))
+        tally.source_w, tally.rays = 1.0, rays
+        tally.losses["not through the pair"] = r["lost"]
+        tan = np.abs(out[:, :2] / out[:, 2:])
+        centre = on_axis_w_sr(tally, 4.0)
+        theta, cut = tally.cut_w_sr()
+        more = math.radians(turn) * across / pair.focal_length
+        rows.append(TurnRow(
+            turn, r["kept"], r["crosstalk"], r["lost"], 0.5 * (r["rms_x_deg"] + r["rms_y_deg"]),
+            math.degrees(math.atan(math.sqrt(sum(v * v for v in rms0) / 2.0 + more * more))),
+            float(np.degrees(np.arctan(np.quantile(tan, 0.98)))), float(_outer_crossing(theta, cut, 0.5 * centre)),
+            float(mw_cm2_at_1m(centre)), tally))
+    return rows
+
+
+__all__ = ["ApparentOrigins", "Cell", "ChannelCells", "ChannelPassage", "PatchPrediction", "SteeringRow",
+           "SteeringSweep", "TurnRow", "apparent_origins", "apparent_origins_3d", "channel_cells", "channel_passages", "channel_report",
+           "draw_kohler_layer", "lit_part", "patch_prediction", "plate_passages", "plate_report",
+           "rotation_zoom_sweep", "steering_sweep"]

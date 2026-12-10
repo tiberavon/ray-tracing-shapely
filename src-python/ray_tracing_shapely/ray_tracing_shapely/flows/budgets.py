@@ -32,7 +32,7 @@ promise; a caller with a better rate passes its own.
 from __future__ import annotations
 
 import math
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 #: Seconds per unit of work, and where each was measured.
 MEASURED_RATES_S: Dict[str, Tuple[float, str]] = {
@@ -66,6 +66,19 @@ MEASURED_RATES_S: Dict[str, Tuple[float, str]] = {
         "comparison's 3D job): 100,080 rays from the TIR collimator's focal point in 13.8 s on the "
         "development machine, paths recorded and split. A rayfile record costs more (trace_3d_ray): "
         "its source is sampled from the file, and its records are kept",
+    ),
+}
+
+#: A worker's peak memory, by job kind: (MB for the process with its imports, MB per 1000 units of work, where
+#: each was measured). Admission (C-FLOW-04) adds these up against the machine's memory. The constant is most of
+#: it: a 3D chunk traces its rays in batches of 16,384, so its rays add little; the imports (Optiland, which
+#: imports torch when it is installed, about 210 MB of them; scipy, shapely, both packages) do not shrink.
+MEASURED_MEMORY_MB: Dict[str, Tuple[float, float, str]] = {
+    "revolved_chunk_job": (
+        625.0, 0.02,
+        "a revolved far-field chunk in a worker process, ru_maxrss: 604 MB for the imports alone, 620-625 MB for "
+        "chunks of 25,000 to 250,000 rays (a cone and a lens; three cones; the disc and the dome), measured one "
+        "at a time on the development machine, Linux, Python 3.13, torch installed",
     ),
 }
 
@@ -104,6 +117,15 @@ def rate_s(kind: str, rates: Optional[Dict[str, float]] = None) -> float:
         raise ValueError(f"no rate for {kind!r}; known: {sorted(MEASURED_RATES_S)}") from None
 
 
+def estimate_memory_mb(kind: str, count: float = 0.0) -> float:
+    """A worker's peak memory for ``count`` units of ``kind`` (`MEASURED_MEMORY_MB`), in MB."""
+    try:
+        base, per_k, _ = MEASURED_MEMORY_MB[kind]
+    except KeyError:
+        raise ValueError(f"no memory measured for {kind!r}; known: {sorted(MEASURED_MEMORY_MB)}") from None
+    return base + per_k * float(count) / 1000.0
+
+
 def estimate_s(kind: str, count: float, *, rates: Optional[Dict[str, float]] = None) -> float:
     """How long ``count`` units of ``kind`` should take, in seconds."""
     return rate_s(kind, rates) * float(count)
@@ -126,13 +148,25 @@ def format_duration(seconds: float) -> str:
 
 
 def over_budget_question(kind: str, count: float, *, limit_s: float = ASK_OVER_S,
-                         rates: Optional[Dict[str, float]] = None) -> Optional[str]:
+                         rates: Optional[Dict[str, float]] = None, executor: Any = None) -> Optional[str]:
     """The question to ask before submitting ``count`` units of ``kind``, or
-    None when the estimate is within ``limit_s``."""
+    None when the estimate is within ``limit_s``. With ``executor`` (an executor
+    or its kind) whose jobs die with the session, a long estimate also says so
+    (`executors.session_warning`, C-FLOW-04)."""
     est = estimate_s(kind, count, rates=rates)
     if est <= limit_s:
         return None
     fit = affordable_count(kind, limit_s, rates=rates)
     unit = kind.split("_")[-1]
     return (f"{count:,.0f} x {kind} is estimated at {format_duration(est)}, over the "
-            f"{format_duration(limit_s)} allowed without asking. Go ahead, or use {fit:,} {unit}s instead?")
+            f"{format_duration(limit_s)} allowed without asking. Go ahead, or use {fit:,} {unit}s instead?"
+            + _session_note(executor, est))
+
+
+def _session_note(executor: Any, est: float) -> str:
+    if executor is None:
+        return ""
+    from .executors import session_warning  # noqa: PLC0415 -- executors imports this module
+
+    w = session_warning(executor, est)
+    return f" Note: {w}." if w else ""

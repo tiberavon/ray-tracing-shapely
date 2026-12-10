@@ -43,7 +43,8 @@ Two executors here:
   tests and short steps. Its jobs live only as long as the process.
 - `LocalProcessExecutor`: one worker process per job
   (`python -m ray_tracing_shapely.flows.worker <job folder>`), at low
-  priority, writing `status.json` (with its own heartbeat), `result.json`
+  priority, as many at once as fit the machine's cores and memory (the rest
+  wait queued: admission, C-FLOW-04), writing `status.json` (with its own heartbeat), `result.json`
   and `log.txt` into the job's folder. Its handle survives a restart of the
   process that submitted it.
 
@@ -59,6 +60,7 @@ without the state-machine library [KC7].
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import os
@@ -70,7 +72,7 @@ import traceback
 import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional
+from typing import Any, Callable, Dict, Iterator, Optional
 
 #: The states a job can be in. `unknown`: the executor has no record of it.
 JOB_STATES = ("queued", "running", "done", "failed", "cancelled", "timed_out", "unknown")
@@ -102,6 +104,17 @@ class Job:
             executor's log: a job that cannot start (a remote container
             failing on import, again and again) is stopped, not waited on.
             None: the executor's ``default_start_limit_s``, if it has one.
+            Waiting for a slot on an executor that admits jobs (C-FLOW-04)
+            does not count: the limit runs from the job's admission.
+        memory_mb: The memory the job's worker needs at its peak, in MB
+            (`budgets.estimate_memory_mb`). An executor that admits jobs keeps
+            the sum of its running jobs' within its limit; None: not counted.
+        stall_limit_s: How long the job's progress may stand still once it
+            has reported once (C-FLOW-04). Past it, the flow following the job
+            cancels it and ends ``failed`` (``stalled``), long before
+            ``limit_s``: a job alive but not advancing is not waited on. None:
+            no such limit (a job that never reports progress is judged by its
+            budget and ``limit_s`` only).
     """
 
     procedure: str
@@ -111,6 +124,8 @@ class Job:
     limit_s: Optional[float] = None
     label: str = ""
     start_limit_s: Optional[float] = None
+    memory_mb: Optional[float] = None
+    stall_limit_s: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         return asdict(self)
@@ -220,8 +235,9 @@ def procedure_path(fn: Callable[..., Any]) -> str:
 
 
 def pid_alive(pid: Optional[int]) -> bool:
-    """Whether a process with this id exists. On Windows, through the process
-    handle: `os.kill(pid, 0)` there would terminate the process."""
+    """Whether a process with this id exists and has not ended (a zombie, ended
+    but not yet reaped, has). On Windows, through the process handle:
+    `os.kill(pid, 0)` there would terminate the process."""
     if not pid:
         return False
     if pid == os.getpid():
@@ -242,7 +258,11 @@ def pid_alive(pid: Optional[int]) -> bool:
         return False
     except PermissionError:
         return True
-    return True
+    try:                            # a killed process is a zombie until it is reaped: it is not alive
+        stat = Path(f"/proc/{pid}/stat").read_text()
+        return stat[stat.rindex(")") + 2] != "Z"
+    except (OSError, ValueError, IndexError):
+        return True                 # no /proc (macOS): as os.kill says
 
 
 # ---------------------------------------------------------------------------
@@ -255,6 +275,7 @@ class InProcessExecutor:
     is ``unknown``."""
 
     kind = "in_process"
+    survives_session = False                  # the job runs in the caller
     _jobs: Dict[str, Dict[str, Any]] = {}     # shared by every instance in a process
 
     def __init__(self, workdir: Optional[Path] = None) -> None:
@@ -356,15 +377,92 @@ def _read_json(path: Path) -> Optional[Dict[str, Any]]:
     return None
 
 
+#: How long an admission lock may be held before another process takes it as left behind.
+ADMISSION_LOCK_STALE_S = 30.0
+#: The shortest time between two admission passes over one root, from any executor in this process.
+ADMISSION_MIN_INTERVAL_S = 0.2
+#: The share of the memory available when an executor is made that its jobs may declare, by default.
+ADMISSION_MEMORY_SHARE = 0.8
+
+#: Where a job outlives the session (the Claude Code or terminal session) that starts it, by executor kind
+#: (C-FLOW-04). An executor says so itself as ``survives_session``; this is for code that has only the kind.
+SURVIVES_SESSION: Dict[str, bool] = {"in_process": False, "local_process": False, "modal": True}
+#: Work estimated past this on an executor whose jobs die with the session is warned about.
+SESSION_WARN_S = 600.0
+
+
+def survives_session(executor_or_kind: Any) -> bool:
+    """Whether jobs on this executor (or executor kind) outlive the session that starts them; an unknown
+    one is taken not to."""
+    if isinstance(executor_or_kind, str):
+        return SURVIVES_SESSION.get(executor_or_kind, False)
+    return bool(getattr(executor_or_kind, "survives_session", False))
+
+
+def session_warning(executor_or_kind: Any, estimate_s: Optional[float]) -> Optional[str]:
+    """The warning for work estimated at ``estimate_s`` on an executor whose jobs die with the session, past
+    `SESSION_WARN_S`; None otherwise."""
+    if estimate_s is None or estimate_s <= SESSION_WARN_S or survives_session(executor_or_kind):
+        return None
+    return (f"estimated at {estimate_s / 60:.0f} min on workers that die with the session that starts them; "
+            "ModalExecutor's do not: send it there, or keep the session open and rerun after a restart "
+            "(the store keeps what finished)")
+_LAST_PUMP: Dict[str, float] = {}
+_HELD = [0]                                   # hold_admission's depth, in this process
+
+
+@contextlib.contextmanager
+def hold_admission() -> Iterator[None]:
+    """While inside, no `LocalProcessExecutor` in this process admits a queued job: statuses can be read and
+    jobs cancelled without starting any. `recover_sweep` reads a dead waiter's jobs this way, so its queued
+    jobs are cancelled, not started by the reading."""
+    _HELD[0] += 1
+    try:
+        yield
+    finally:
+        _HELD[0] -= 1
+
+
+def available_memory_mb() -> Optional[float]:
+    """The memory available to new processes, in MB, or None where it cannot be read."""
+    try:
+        import psutil
+        return psutil.virtual_memory().available / 2**20
+    except Exception:  # noqa: BLE001 -- psutil missing or failing: try /proc
+        pass
+    try:
+        for line in Path("/proc/meminfo").read_text().splitlines():
+            if line.startswith("MemAvailable:"):
+                return float(line.split()[1]) / 1024.0
+    except OSError:
+        pass
+    return None
+
+
 class LocalProcessExecutor:
     """One worker process per job, at low priority, in a job folder under
-    ``root``:
+    ``root``, with **admission** (C-FLOW-04): at most ``max_workers`` jobs run
+    at once, and the memory their jobs declare (`Job.memory_mb`) stays within
+    ``memory_mb``; the rest wait ``queued``, oldest first, and start as slots
+    free up. A caller may submit everything at once: the executor decides how
+    much runs.
 
         <root>/<job_id>/job.json      the job, as submitted
                         status.json   the worker's status and heartbeat
+                        launch.json   the worker's pid and when it was admitted
                         result.json   the procedure's return value, once done
                         log.txt       the worker's stdout and stderr
                         cancel        present once a cancel was asked for
+        <root>/.queue/                one marker a job waiting for a slot
+        <root>/.active/               one marker a job admitted and not yet seen ended
+        <root>/.admission.json        the limits given explicitly, shared by every executor on the root
+
+    There is no dispatcher: whenever an executor on the root is asked
+    anything (`submit`, `status`, `cancel`), it admits what fits, under a
+    lock file, so two executors or two processes on one root share one limit.
+    A job waiting for a slot is not late: its status says so
+    (``telemetry["waiting_for_slot"]``), and its start limit and budget count
+    from its admission (``telemetry["admitted_at"]``).
 
     Args:
         root: Where job folders are made.
@@ -373,27 +471,107 @@ class LocalProcessExecutor:
         nice: How far to lower the worker's priority (POSIX ``nice``; on
             Windows, below-normal priority whenever it is not 0).
         python: The interpreter to run the worker with (default: this one).
+        max_workers: Jobs running at once. None: the root's recorded limit,
+            else the machine's cores.
+        memory_mb: The memory the running jobs may declare in all. None: the
+            root's recorded limit, else `ADMISSION_MEMORY_SHARE` of the memory
+            available now. At least one job always runs, whatever it declares.
     """
 
     kind = "local_process"
+    #: Its workers die with the session that starts them (the oversubscribed sweep's post-mortem): C-FLOW-04.
+    survives_session = False
     _children: Dict[str, subprocess.Popen] = {}
 
     def __init__(self, root: Path, *, grace_s: float = 5.0, nice: int = 10,
-                 python: Optional[str] = None) -> None:
+                 python: Optional[str] = None, max_workers: Optional[int] = None,
+                 memory_mb: Optional[float] = None) -> None:
         self.root = Path(root).resolve()   # the worker runs from its job folder: a relative root would not resolve there
         self.grace_s = grace_s
         self.nice = nice
         self.python = python or sys.executable
+        recorded = _read_json(self.root / ".admission.json") or {}
+        if max_workers is not None or memory_mb is not None:
+            if max_workers is not None and int(max_workers) < 1:
+                raise ValueError("max_workers must be at least 1")
+            recorded = {**recorded, **({"max_workers": int(max_workers)} if max_workers is not None else {}),
+                        **({"memory_mb": float(memory_mb)} if memory_mb is not None else {})}
+            self.root.mkdir(parents=True, exist_ok=True)
+            _write_json(self.root / ".admission.json", recorded)
+        self.max_workers = int(recorded.get("max_workers") or os.cpu_count() or 1)
+        avail = available_memory_mb()
+        self.memory_mb = recorded.get("memory_mb", None if avail is None else ADMISSION_MEMORY_SHARE * avail)
 
     def _dir(self, handle: Handle) -> Path:
         return Path(handle.where["job_dir"])
 
-    def submit(self, job: Job) -> Handle:
-        job_id = f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
-        d = self.root / job_id
-        d.mkdir(parents=True, exist_ok=False)
-        _write_json(d / "job.json", job.to_dict())
-        _write_json(d / "status.json", JobStatus("queued", updated_at=time.time()).to_dict())
+    # --- admission -------------------------------------------------------------------------------
+
+    def _marker(self, which: str, job_id: str) -> Optional[Path]:
+        for p in (self.root / which).glob(f"*{job_id}"):
+            return p
+        return None
+
+    def pump(self, *, force: bool = False) -> int:
+        """Admit what fits: free the slots of jobs that ended, then start the oldest queued jobs while
+        they fit. Returns how many it started. Skipped if another process holds the root's lock, or if
+        this process pumped the root a moment ago (unless ``force``)."""
+        key = str(self.root)
+        now = time.time()
+        if _HELD[0]:
+            return 0
+        if not force and now - _LAST_PUMP.get(key, 0.0) < ADMISSION_MIN_INTERVAL_S:
+            return 0
+        _LAST_PUMP[key] = now
+        (self.root / ".queue").mkdir(parents=True, exist_ok=True)
+        (self.root / ".active").mkdir(parents=True, exist_ok=True)
+        lock = self.root / ".admission.lock"
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                if time.time() - lock.stat().st_mtime > ADMISSION_LOCK_STALE_S:
+                    lock.unlink()                 # left behind by a process that died holding it
+            except FileNotFoundError:
+                pass
+            return 0
+        started = 0
+        try:
+            os.write(fd, str(os.getpid()).encode())
+            os.close(fd)
+            running, used = 0, 0.0
+            for m in sorted((self.root / ".active").iterdir()):
+                d = self.root / m.name.split("_", 1)[1]
+                launch = _read_json(d / "launch.json") or {}
+                proc = self._children.get(d.name)
+                alive = proc.poll() is None if proc is not None else pid_alive(launch.get("pid"))
+                # a slot is free once its worker has exited, not when it records its end: a worker
+                # ending (writing its result, unloading its imports) still holds its memory
+                if not alive:
+                    m.unlink(missing_ok=True)
+                    continue
+                running += 1
+                used += float((_read_json(d / "job.json") or {}).get("memory_mb") or 0.0)
+            for m in sorted((self.root / ".queue").iterdir()):
+                d = self.root / m.name.split("_", 1)[1]
+                raw = _read_json(d / "status.json") or {}
+                if raw.get("state") in JOB_ENDED:      # cancelled while it waited
+                    m.unlink(missing_ok=True)
+                    continue
+                need = float((_read_json(d / "job.json") or {}).get("memory_mb") or 0.0)
+                fits_memory = self.memory_mb is None or used + need <= self.memory_mb or running == 0
+                if running >= self.max_workers or not fits_memory:
+                    break                             # oldest first: no job overtakes one that waits
+                self._launch(d)
+                m.rename(self.root / ".active" / m.name)
+                running += 1
+                used += need
+                started += 1
+        finally:
+            lock.unlink(missing_ok=True)
+        return started
+
+    def _launch(self, d: Path) -> None:
         kwargs: Dict[str, Any] = {}
         if os.name == "nt":  # pragma: no cover - exercised on the Windows machine
             if self.nice:
@@ -410,14 +588,36 @@ class LocalProcessExecutor:
                                     cwd=str(d), **kwargs)
         finally:
             log.close()
-        self._children[job_id] = proc
-        return Handle(self.kind, job_id, {"job_dir": str(d.resolve()), "pid": proc.pid})
+        self._children[d.name] = proc
+        _write_json(d / "launch.json", {"pid": proc.pid, "admitted_at": time.time()})
+
+    # --- the five calls --------------------------------------------------------------------------
+
+    def submit(self, job: Job) -> Handle:
+        job_id = f"{time.strftime('%Y%m%dT%H%M%S')}-{uuid.uuid4().hex[:6]}"
+        d = self.root / job_id
+        d.mkdir(parents=True, exist_ok=False)
+        _write_json(d / "job.json", job.to_dict())
+        _write_json(d / "status.json", JobStatus("queued", updated_at=time.time()).to_dict())
+        (self.root / ".queue").mkdir(parents=True, exist_ok=True)
+        (self.root / ".queue" / f"{time.time_ns():020d}_{job_id}").touch()
+        self.pump(force=True)
+        return Handle(self.kind, job_id, {"job_dir": str(d.resolve())})
+
+    def _pid(self, handle: Handle) -> Optional[int]:
+        pid = handle.where.get("pid")               # handles made before admission carried it
+        if pid is None:
+            pid = (_read_json(self._dir(handle) / "launch.json") or {}).get("pid")
+        return pid
+
+    def _launched(self, handle: Handle) -> bool:
+        return "pid" in handle.where or (self._dir(handle) / "launch.json").exists()
 
     def _alive(self, handle: Handle) -> bool:
         proc = self._children.get(handle.job_id)
         if proc is not None:                     # our own child: poll() also reaps it
             return proc.poll() is None
-        return pid_alive(handle.where.get("pid"))
+        return pid_alive(self._pid(handle))
 
     def status(self, handle: Handle) -> JobStatus:
         d = self._dir(handle)
@@ -427,6 +627,14 @@ class LocalProcessExecutor:
         st = JobStatus(**raw)
         if st.ended:
             return st
+        if not self._launched(handle):
+            self.pump()
+            if not self._launched(handle):
+                st.telemetry = {**st.telemetry, "waiting_for_slot": True}
+                return st
+        launch = _read_json(d / "launch.json") or {}
+        if launch.get("admitted_at"):
+            st.telemetry = {**st.telemetry, "admitted_at": launch["admitted_at"]}
         if not self._alive(handle):
             # the record says queued or running, and the worker is gone: it died
             # without writing its end (killed, out of memory, the machine restarted)
@@ -437,11 +645,14 @@ class LocalProcessExecutor:
             st.state, st.finished_at = "failed", time.time()
             st.error = "the worker process ended without recording an end; see log.txt"
             _write_json(d / "status.json", st.to_dict())
+            self.pump(force=True)
             return st
         job = Job.from_dict(_read_json(d / "job.json") or {"procedure": "?"})
         if job.limit_s is not None and st.state == "running" and (st.elapsed_s() or 0.0) > job.limit_s:
             self._stop(handle, "timed_out", f"over the {job.limit_s} s limit")
+            self.pump(force=True)
             return JobStatus(**(_read_json(d / "status.json") or raw))
+        self.pump()
         return st
 
     def result(self, handle: Handle) -> Any:
@@ -453,6 +664,15 @@ class LocalProcessExecutor:
     def _stop(self, handle: Handle, state: str, reason: str) -> None:
         d = self._dir(handle)
         (d / "cancel").write_text(reason, encoding="utf-8")
+        if not self._launched(handle):              # never started: nothing to stop, only to record
+            marker = self._marker(".queue", handle.job_id)
+            if marker is not None:
+                marker.unlink(missing_ok=True)
+            st = JobStatus(**(_read_json(d / "status.json") or {"state": state}))
+            if not st.ended:
+                st.state, st.error, st.finished_at = state, reason, time.time()
+                _write_json(d / "status.json", st.to_dict())
+            return
         deadline = time.time() + self.grace_s
         while self._alive(handle) and time.time() < deadline:
             time.sleep(0.05)
@@ -467,8 +687,8 @@ class LocalProcessExecutor:
             else:
                 import signal
                 try:
-                    os.kill(handle.where["pid"], signal.SIGTERM)
-                except (ProcessLookupError, OSError):
+                    os.kill(self._pid(handle), signal.SIGTERM)
+                except (ProcessLookupError, OSError, TypeError):
                     pass
         raw = _read_json(d / "status.json") or {}
         st = JobStatus(**raw) if raw else JobStatus(state)
@@ -484,6 +704,7 @@ class LocalProcessExecutor:
         st = self.status(handle)
         if not st.ended:
             self._stop(handle, "cancelled", "cancel requested")
+            self.pump(force=True)
         return self.status(handle)
 
     def logs(self, handle: Handle, tail: int = 4000) -> str:

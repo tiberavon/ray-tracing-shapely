@@ -52,7 +52,7 @@ VIEW_SHARE = 0.45
 #: form cannot give).
 NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
                   "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
-                  "KohlerRX", "PeriodicKohlerLens")
+                  "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}
@@ -83,7 +83,8 @@ class Example:
             (`example_extent`; a test checks it).
         points: The arguments that are points, or lists of points: scaled about the extent's centre
             and moved with it.
-        lengths: The arguments that are lengths: scaled.
+        lengths: The arguments that are lengths, or offsets (lists of lengths, e.g. a point relative to the
+            element's position): scaled, not moved.
         help: A parameter's help, where its constructor's docstring has none.
     """
 
@@ -106,12 +107,30 @@ EXAMPLES: Dict[str, Example] = {
               "radius": "Radius of curvature, signed: positive puts the centre along +axis.",
               "semi_diameter": "The arc spans this far either side of the axis.",
               "extent": "Or the (start, end) it spans across the axis, for an off-axis piece."}),
+    "AngleRotator": Example(
+        "An angle rotator (Chaves Example 3.5): three flat mirrors and an elliptical arc that turn light filling "
+        "±θ through one aperture by β, out of another of the same width.",
+        {"aperture_width": 1.0, "half_angle_deg": 45.0, "rotation_deg": 50.0, "position": [0.0, 0.0]},
+        (-2.49006, 0.0, 2.49006, 1.657552),
+        points=("position",), lengths=("aperture_width",)),
     "CEC": Example(
         "A compound elliptical concentrator (Chaves 3.2): two elliptical mirrors that send a source's edge "
         "rays at a finite distance to the receiver's opposite edges.",
         {"receiver_width": 1.0, "source_width": 6.0, "source_distance": 8.0, "position": [0.0, 0.0]},
         (-1.02096, 0.0, 1.02096, 3.29129),
         points=("position",), lengths=("receiver_width", "source_width", "source_distance")),
+    "CMEC": Example(
+        "A compound macrofocal elliptical concentrator (Chaves Example 3.2): an involute and a macrofocal ellipse "
+        "each side, onto a tube from a source at a finite distance.",
+        {"receiver_diameter": 2.0, "source_width": 10.0, "source_distance": 10.0, "position": [0.0, 0.0]},
+        (-4.374194, -1.570771, 4.374194, 7.768373),
+        points=("position",), lengths=("receiver_diameter", "source_width", "source_distance")),
+    "CMPC": Example(
+        "A compound macrofocal parabolic concentrator (Chaves Example 3.4): an involute and a macrofocal parabola "
+        "each side, light within ±θ onto a tube.",
+        {"receiver_diameter": 2.0, "half_angle_deg": 40.0, "position": [0.0, 0.0]},
+        (-4.887451, -1.570759, 4.887451, 7.380361),
+        points=("position",), lengths=("receiver_diameter",)),
     "CPC": Example(
         "A compound parabolic concentrator: two parabolic mirrors that take every ray within the acceptance "
         "angle onto the receiver, and none outside it.",
@@ -199,6 +218,45 @@ EXAMPLES: Dict[str, Example] = {
         points=("position",),
         lengths=("lens_distance", "cavity_radius", "cavity_depth", "center_thickness", "mount_radius",
                  "mount_length", "outer_radius")),
+    "CECSecondary": Example(
+        "A two-stage solar concentrator (Chaves Example 6.1): a parabolic primary and a CEC secondary at its "
+        "focus, its source the primary's rims.",
+        {"aperture_width": 2.0, "rim_angle_deg": 15.0, "half_angle_deg": 1.0, "position": [0.0, 0.0]},
+        (-1.0, -3.797877, 1.0, 0.351197),
+        points=("position",), lengths=("aperture_width",)),
+    "TERC": Example(
+        "A two-stage solar concentrator (Chaves Examples 6.3, 6.4): a parabolic primary and a tailored edge-ray "
+        "secondary, onto a flat receiver or a tube.",
+        {"aperture_width": 2.0, "rim_angle_deg": 36.6, "half_angle_deg": 0.572958, "receiver": "flat",
+         "truncation_deg": 20.0, "position": [0.0, 0.0]},
+        (-1.0, -1.51186, 1.0, 0.0),
+        points=("position",), lengths=("aperture_width",)),
+    "TrumpetSecondary": Example(
+        "A two-stage solar concentrator (Chaves Example 6.2): a parabolic primary and a truncated trumpet "
+        "secondary, its hyperbolas' foci where the primary's edge rays cross.",
+        {"aperture_width": 2.0, "rim_angle_deg": 19.5, "half_angle_deg": 1.0, "cut_deg": 62.0,
+         "position": [0.0, 0.0]},
+        (-1.0, -2.909829, 1.0, 0.0),
+        points=("position",), lengths=("aperture_width",)),
+    "SteppedFlowLine": Example(
+        "A stepped flow-line concentrator (Chaves Example 7.1): small CPCs over one tilted parabola, onto a "
+        "tilted receiver; A, the left end of the line between them, at the position.",
+        {"receiver_width": 0.6, "half_angle_deg": 20.0, "cells": 4, "position": [0.0, 0.0]},
+        (-0.432856, -0.63236, 1.943858, 1.224646),
+        points=("position",), lengths=("receiver_width",)),
+    "EdgeRayLuminaire": Example(
+        "An edge-ray luminaire (Chaves Examples 8.1, 8.2): a mirror each side of a flat source, lighting a "
+        "distant plane evenly; the source's centre at the position.",
+        {"source_width": 1.0, "start": [1.82, 1.3], "edge": "far", "samples": 41, "position": [0.0, 0.0]},
+        (-1.82, 0.0, 1.82, 1.3),
+        points=("position",), lengths=("source_width", "start")),
+    "TubularLuminaire": Example(
+        "An edge-ray luminaire for a tubular source (Chaves Example 8.3): an involute under the tube and a "
+        "mirror each side; the tube's centre at the position.",
+        {"radius": 1.0, "start": [10.4, 6.5], "mu_deg": 75.0, "theta_m_deg": -31.0, "samples": 41,
+         "position": [0.0, 0.0]},
+        (-10.4, -1.570782, 10.4, 6.5),
+        points=("position",), lengths=("radius", "start")),
     "Trumpet": Example(
         "A trumpet concentrator: two hyperbolic mirrors on the flow lines of a flat Lambertian source, onto a "
         "receiver between its edges.",
@@ -312,6 +370,9 @@ def suggested_args(recipe: str, viewbox: Sequence[float]) -> Optional[Dict[str, 
         value = args.get(name, defaults.get(name))
         if isinstance(value, (int, float)) and math.isfinite(value):
             args[name] = _round(value * k, step)
+        elif (isinstance(value, (list, tuple)) and value
+              and all(isinstance(v, (int, float)) and math.isfinite(v) for v in value)):
+            args[name] = [_round(v * k, step) for v in value]
     return args
 
 

@@ -64,6 +64,15 @@ def _every_recipe(scene):
     points, normals = _spline_points()
     return {
         "CircularArcMirror": R("CircularArcMirror")(scene, (0.0, 0.0), (1.0, 0.0), 10.0, semi_diameter=10.0),
+        "AngleRotator": R("AngleRotator")(scene, 1.0, 45.0, 50.0, position=(230.0, 0.0)),
+        "CMEC": R("CMEC")(scene, 2.0, 10.0, 10.0, position=(240.0, 0.0), truncation=0.7),
+        "CMPC": R("CMPC")(scene, 2.0, 40.0, position=(255.0, 0.0)),
+        "CECSecondary": R("CECSecondary")(scene, 2.0, 15.0, 1.0, position=(270.0, 0.0)),
+        "TrumpetSecondary": R("TrumpetSecondary")(scene, 2.0, 19.5, 1.0, cut_deg=62.0, position=(280.0, 0.0)),
+        "TERC": R("TERC")(scene, 2.0, 36.6, 0.572958, receiver="tube", position=(290.0, 0.0)),
+        "SteppedFlowLine": R("SteppedFlowLine")(scene, 0.6, 20.0, cells=3, position=(300.0, 0.0)),
+        "EdgeRayLuminaire": R("EdgeRayLuminaire")(scene, 1.0, (1.82, 1.3), "far", position=(320.0, 0.0)),
+        "TubularLuminaire": R("TubularLuminaire")(scene, 1.0, (10.4, 6.5), position=(350.0, 0.0)),
         "ConicMirror": R("ConicMirror")(scene, (0.0, 30.0), (0.0, -1.0), 20.0, -1.0, semi_diameter=15.0),
         "SplineMirror": R("SplineMirror")(scene, points, normals),
         "DTIRCPrism": R("DTIRCPrism")(scene, theta_deg=10.0, n=1.5),
@@ -104,6 +113,7 @@ def _every_recipe(scene):
                                       max_channels=3),
         "KohlerPlate": R("KohlerPlate")(scene, (189.6, 2.0), (190.4, 2.0), (189.5, -2.5), (190.5, -2.5),
                                         (190.0, 0.6), (190.0, -0.6), (0.1, -0.1), 0.02, "exit", max_channels=2),
+        "PeriodicKohlerPlate": R("PeriodicKohlerPlate")(scene, 10.0, 4.0, (320.0, 0.0), 0.5, 2, 0.005, "exit", gap=0.3),
         "AplanaticOptic": R("AplanaticOptic")(scene, "RX", (200.0, 0.0), (200.0, 2.5), (200.0, -5.0), 1.0, 6.0,
                                               step_deg=0.5, sample_deg=2.0, alpha_max_deg=60.0),
         "KohlerRX": R("KohlerRX")(scene, (210.0, 0.0), (210.0, 2.5), (210.0, -5.0), 1.0, 6.0, step_deg=0.5,
@@ -358,7 +368,7 @@ def test_a_file_that_cannot_be_read_is_refused():
         sf.scene_from_dict({**data, "schema": "other"})
     with pytest.raises(SceneFileError, match="version '2.0'"):
         sf.scene_from_dict({**data, "version": "2.0"})
-    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: AplanaticOptic, CEC, CPC, CircularArcMirror"):
+    with pytest.raises(SceneFileError, match="no recipe 'Lens'; recipes: AngleRotator, AplanaticOptic, CEC, CECSecondary, CMEC, CMPC, CPC, CircularArcMirror"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "recipe": "Lens", "args": {}}]})
     with pytest.raises(SceneFileError, match="no primitive type 'Lamp'"):
         sf.scene_from_dict({**data, "objects": [{"name": "x", "object": {"type": "Lamp"}}]})

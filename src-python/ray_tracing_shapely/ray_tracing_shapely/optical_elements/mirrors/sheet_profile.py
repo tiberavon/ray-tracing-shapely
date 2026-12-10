@@ -27,7 +27,8 @@ flat mirror across it.
     line     Mirror, from its two points
     conic    ConicMirror, from its descriptor; the extent from the samples
     circle   CircularArcMirror, its vertex on the axis on the samples' side
-    spline   SplineMirror, through the span's points and their mirror images
+    spline   SplineMirror, through the span's points and their mirror images (two,
+             the span and its image, for a zone that does not reach the axis)
 ===============================================================================
 """
 
@@ -137,9 +138,10 @@ def _curved(scene: Any, span: Mapping[str, Any], pts: List[XY], point: XY, u: XY
     return [make((near, edge)), make((-edge, -near))]
 
 
-def _spline(scene: Any, span: Mapping[str, Any], point: XY, u: XY, far: bool, tol: float) -> Any:
-    """One ``SplineMirror`` through the span's points; with the far side kept and the span
-    starting on the axis, through their mirror images too, as one mirror across the axis."""
+def _spline(scene: Any, span: Mapping[str, Any], point: XY, u: XY, far: bool, tol: float) -> List[Any]:
+    """A ``SplineMirror`` through the span's points; with the far side kept and the span
+    starting on the axis, through their mirror images too, as one mirror across the axis; a
+    zone (the far side kept, the span off the axis) as two: the span and its image."""
     from .spline import SplineMirror  # noqa: PLC0415
 
     curve = span["curve"]
@@ -153,22 +155,45 @@ def _spline(scene: Any, span: Mapping[str, Any], point: XY, u: XY, far: bool, to
                           2 * (n[0] * u[0] + n[1] * u[1]) * u[1] - n[1]) for n in normals[1:]]
         knots, normals = images[::-1] + knots, image_normals[::-1] + normals
     elif far:
-        raise NotImplementedError(f"span {span.get('short_label')!r}: a spline sheet that does not "
-                                  "reach the axis (a zone) has no 2D mirror yet")
-    return _labelled(SplineMirror(scene, knots, normals), span)
+        images = [_image(q, point, u) for q in knots]
+        image_normals = [(2 * (n[0] * u[0] + n[1] * u[1]) * u[0] - n[0],
+                          2 * (n[0] * u[0] + n[1] * u[1]) * u[1] - n[1]) for n in normals]
+        return [_labelled(SplineMirror(scene, knots, normals), span),
+                _labelled(SplineMirror(scene, images, image_normals), span)]
+    return [_labelled(SplineMirror(scene, knots, normals), span)]
+
+
+def _extruded(scene: Any, profile: Mapping[str, Any]) -> List[Any]:
+    """An extruded sheet's mirrors: each span whole, a line as a ``Mirror``, a spline as a ``SplineMirror``."""
+    points = [(float(p[0]), float(p[1])) for p in profile["points"]]
+    out: List[Any] = []
+    for span in profile["spans"]:
+        label = span.get("short_label")
+        if span.get("mechanism") != Mechanism.REFLECT.value:
+            raise ValueError(f"span {label!r}: a sheet's spans reflect, got mechanism {span.get('mechanism')!r}")
+        kind = (span.get("curve") or {"type": "line"})["type"]
+        if kind == "line":
+            out.extend(_lines(scene, span, points[int(span["index_start"]):int(span["index_end"])], (0.0, 0.0),
+                              (0.0, 1.0), False, 0.0))
+        elif kind == "spline":
+            out.extend(_spline(scene, span, (0.0, 0.0), (0.0, 1.0), False, 0.0))
+        else:
+            raise NotImplementedError(f"span {label!r}: an extruded sheet's spans are lines and splines, got {kind!r}")
+    return out
 
 
 def mirrors_from_sheet_profile(scene: Any, profile: Mapping[str, Any], *, tol: float = 1e-9,
                                sag_tol: float = 1e-9) -> List[Any]:
-    """The 2D mirrors a ``body: "sheet"`` profile is the half-section of.
+    """The 2D mirrors a ``body: "sheet"`` profile is the half-section of (revolved), or the section of
+    (extruded: each span whole, as it was exported).
 
     Each span becomes a ``Mirror`` (a line), a ``ConicMirror`` (a conic), an
     ``CircularArcMirror`` (a circle) or a ``SplineMirror`` (a spline), named by its
     short label, with its role.
     The far side of the axis is rebuilt by mirroring, unless
     ``symmetry.azimuth_deg`` cuts it away (the 3D sheet has nothing there).
-    A conic or circle that reaches the axis, and a flat mirror across it,
-    come back as one mirror; a zone (a conic that does not reach it) as two.
+    A conic, circle or spline that reaches the axis, and a flat mirror across it,
+    come back as one mirror; a zone (one that does not reach it) as two.
     The mirrors are returned, not added to the scene.
 
     Args:
@@ -180,7 +205,7 @@ def mirrors_from_sheet_profile(scene: Any, profile: Mapping[str, Any], *, tol: f
 
     Raises:
         ValueError: For a profile that is not a sheet, a symmetry other than
-            revolve, a span that does not reflect, or a sample off its curve.
+            revolve or extrude, a span that does not reflect, or a sample off its curve.
         NotImplementedError: For a curve other than line, conic, circle and
             spline, or a conic whose axis is not the revolve axis.
     """
@@ -190,8 +215,10 @@ def mirrors_from_sheet_profile(scene: Any, profile: Mapping[str, Any], *, tol: f
         raise ValueError(f"profile body is {profile.get('body', 'solid')!r}: a solid is rebuilt by "
                          "BasePrism.from_profile")
     symmetry = profile.get("symmetry") or {}
+    if symmetry.get("kind") == "extrude":
+        return _extruded(scene, profile)
     if symmetry.get("kind") != "revolve":
-        raise ValueError(f"a sheet profile is revolved, got symmetry {symmetry.get('kind')!r}")
+        raise ValueError(f"a sheet profile is revolved or extruded, got symmetry {symmetry.get('kind')!r}")
     point, u = revolve_axis(symmetry)
     far = azimuth_keeps(revolve_azimuth(symmetry), 180.0)
     points = [(float(p[0]), float(p[1])) for p in profile["points"]]
@@ -207,7 +234,7 @@ def mirrors_from_sheet_profile(scene: Any, profile: Mapping[str, Any], *, tol: f
         elif kind in ("conic", "circle"):
             out.extend(_curved(scene, span, pts, point, u, far, tol, sag_tol))
         elif kind == "spline":
-            out.append(_spline(scene, span, point, u, far, tol))
+            out.extend(_spline(scene, span, point, u, far, tol))
         else:
             raise NotImplementedError(f"span {label!r}: a {kind!r} span has no 2D mirror")
     return out

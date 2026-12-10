@@ -297,7 +297,8 @@ def test_over_budget_is_flagged_and_the_run_goes_on(tmp_path):
     time.sleep(0.05)
     flow.poll()
     assert flow.job["over_budget"] and flow.state == "tracing" and flow.job["state"] == "running"
-    assert any(r["flags"] == ["hung"] for r in list_runs([tmp_path]) if r["run_id"] == flow.run_id)
+    flags = next(r["flags"] for r in list_runs([tmp_path]) if r["run_id"] == flow.run_id)
+    assert "hung" in flags and "behind" in flags          # 20x its budget: over it, and far behind it (C-FLOW-04)
     assert flow.wait(30.0, poll_s=0.05)["state"] == "done"
     assert any(e["message"].startswith("over budget") for e in persistence.read_events(tmp_path, flow.run_id))
 

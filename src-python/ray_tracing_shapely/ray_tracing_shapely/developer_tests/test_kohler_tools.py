@@ -23,6 +23,7 @@ The three Köhler tools an agent designs and measures with
   receiver; any Köhler element is read, an unknown name lists them;
 - the pattern of the RR lens with a small source does not keep its shape when
   the source moves; with Köhler channels it does, within the seeds' noise;
+- two dies imaged apart are told apart, each lit alone;
 - bad arguments come back as errors naming what is wrong; the tools register
   once and the three lists agree.
 ===============================================================================
@@ -35,6 +36,7 @@ import pytest
 
 from ray_tracing_shapely.builder import SceneEditor, agentic, kohler_tools as t
 from ray_tracing_shapely.core.scene import Scene
+from ray_tracing_shapely.core.scene_objs.glass.ideal_lens import IdealLens
 from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.optical_elements.prisms.kohler import KohlerChannelledLens, KohlerLens
 from ray_tracing_shapely.optical_elements.prisms.kohler_mirrors import KohlerXX
@@ -140,11 +142,32 @@ def test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens(atta
     assert "move 0 is" in t.pattern_stability([list(G2), list(G1)], [{"dz": 0.1}], source="x")["message"]
 
 
-def test_the_three_kohler_tools_register_once(monkeypatch):
+def test_the_dies_of_a_scene_are_told_apart(attached):
+    """C-KOH-09 asked through the tool: two dies imaged apart by the ideal lens, and the tool's refusals."""
+    s = Scene()
+    s.ray_density = 3.0
+    for name, x in (("red", 0.25), ("blue", -0.25)):
+        die = _beam(s, (x + 0.1, 0.0), (x - 0.1, 0.0))
+        die.name = name
+        s.add_object(die)
+    s.add_object(IdealLens(s, {"p1": {"x": -2.0, "y": 6.0}, "p2": {"x": 2.0, "y": 6.0}, "focalLength": 3.0}))
+    attached(s)
+    out = t.die_mixing([[-1.0, 12.0], [1.0, 12.0]], bins=10, seeds=[1, 2])
+    assert out["status"] == "ok", out
+    json.dumps(out)
+    d = out["data"]
+    assert [r["die"] for r in d["dies"]] == ["red", "blue"] and d["mixing"]["rms"] > 2.5
+    assert all(0.0 < r["share_on_receiver"] < 1.0 for r in d["dies"])
+    assert len(s.objs) == 3
+    assert "sources in the attached scene: red, blue" in t.die_mixing([[-1, 12], [1, 12]], dies=["red"])["message"]
+    assert "no source named green" in t.die_mixing([[-1, 12], [1, 12]], dies=["red", "green"])["message"]
+
+
+def test_the_four_kohler_tools_register_once(monkeypatch):
     from ray_tracing_shapely.analysis import tool_registry
     monkeypatch.setattr(tool_registry, "_REGISTRY", list(tool_registry._REGISTRY))
     monkeypatch.setattr(tool_registry, "_EXTERNAL_TOOLS", [])
     monkeypatch.delitem(sys.modules, "ray_tracing_shapely.analysis.mcp_server", raising=False)
-    assert len(t.TOOLS) == 3
+    assert len(t.TOOLS) == 4
     assert t.register() is True and t.register() is False
     assert tool_registry.check_tool_lists() == []

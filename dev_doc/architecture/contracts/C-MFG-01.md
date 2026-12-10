@@ -9,7 +9,7 @@ port: null
 viewpoint: physical
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_a_slab_gives_its_thickness_and_a_disc_its_diameter; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_the_rxi_cooling_wall_is_its_ring; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_a_revolved_parts_inscribed_sphere_is_the_circle
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_a_slab_gives_its_thickness_and_a_disc_its_diameter; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_the_rxi_cooling_wall_is_its_ring; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_a_revolved_parts_inscribed_sphere_is_the_circle; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_freeform_solid.py::test_ff_02_a_tilted_plate_its_wall_along_the_normal; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_freeform_solid.py::test_ff_05_a_measured_free_form_reaches_the_estimate
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_manufacturing_geometry.py::test_the_rxi_cooling_wall_is_its_ring
 tracked_by: null
 conflicts_with: null
@@ -38,10 +38,21 @@ arcs and curves sampled to `max_sag` (1e-4 design units by default), and a
   boundary. The result says whether the circle reaches the axis (a lump at
   the centre, not a ring) and gives the axial wall to compare.
 - **An extruded part.** The wall is no more than the extrusion's length.
+- **A free-form part.** Its section says nothing of its wall, so
+  `cooling_wall` and `volume_mass` refuse a `Free()` declaration and take
+  a `Free(volume_mm3=, wall_mm=, measured=)` that carries them, measured
+  in 3D, saying so in the note. `freeform.measure_plate` measures a plate
+  between two height fields over a rectangle: its volume by a midpoint
+  integral, and its wall as the largest t/√(1 + |∇m|²) on the grid (t the
+  thickness, m the mid-surface), no more than the rectangle's sides; a
+  flat plate of thickness t gives t, two parallel planes of slope 0.5 give
+  t/√1.25.
 
-**Not covered.** A free-form solid, which needs a 3D distance field; whether
+**Not covered.** A free-form solid's exact inscribed sphere (the plate's
+wall is the normal thickness of a thin plate, not a 3D distance field); whether
 the inscribed circle is the right wall for a cooling estimate (the cooling
 model's calibration).
 
 **Checked by.** `test_manufacturing_geometry.py`; the revolved case by
-sampling the sphere in 3D against the section.
+sampling the sphere in 3D against the section. `test_freeform_solid.py`:
+flat, tilted and domed plates, and a measured `Free` through the estimate.

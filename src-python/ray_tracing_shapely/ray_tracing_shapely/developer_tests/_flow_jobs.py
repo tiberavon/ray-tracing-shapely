@@ -53,3 +53,31 @@ def vanish(inputs, ctx):
     """Leave without recording an end, as a killed worker would."""
     ctx.progress(1, 2)
     os._exit(3)
+
+
+def report_then_sleep(inputs, ctx):
+    """Report progress once, then sleep without reporting again: alive, not advancing (C-FLOW-04)."""
+    ctx.progress(1, 10, "started")
+    time.sleep(float(inputs["s"]))
+    return "woke"
+
+
+class SlowFast:
+    """A sweep spec (built lazily: it needs the flows extra) whose configurations are ``{"s": seconds}``:
+    one counting job of that length, for tests that kill the sweep's waiter part-way."""
+
+    def __new__(cls):
+        from ray_tracing_shapely.flows import Job
+        from ray_tracing_shapely.flows.sweep import SweepSpec
+
+        class _Spec(SweepSpec):
+            name = "slowfast"
+
+            def jobs(self, config, folder, executor_kind):
+                n = max(1, int(config["s"] / 0.1))
+                return [Job(f"{__name__}:count", {"n": n, "step_s": 0.1}, budget_s=float(config["s"]) + 5.0)]
+
+            def merge(self, config, results):
+                return {"metrics": {"counted": results[0]["counted"]}}
+
+        return _Spec()

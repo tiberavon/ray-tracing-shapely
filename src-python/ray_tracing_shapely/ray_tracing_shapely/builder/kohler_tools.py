@@ -1,5 +1,5 @@
 """
-Python-specific module: kohler tools -- an agent designs a Köhler integrator, reads its channels, and asks whether a pattern keeps its shape
+Python-specific module: kohler tools -- an agent designs a Köhler integrator, reads its channels, and asks whether a pattern keeps its shape and its dies mix
 Copyright 2026 ray-tracing-shapely authors and contributors
 
 Licensed under the Apache License, Version 2.0 (the "License");
@@ -17,7 +17,7 @@ limitations under the License.
 ===============================================================================
 PYTHON-SPECIFIC MODULE: kohler tools
 ===============================================================================
-Three tools on Köhler integration (Chaves ch. 12):
+Four tools on Köhler integration (Chaves ch. 12):
 
     design_kohler_lens(emitter, receiver, p0, q0, n, ..., add)  a free multichannel lens: its channels' ends and
                                                                 étendues, why the march stopped, its share
@@ -27,12 +27,15 @@ Three tools on Köhler integration (Chaves ch. 12):
     pattern_stability(receiver, moves, source, ...)             the attached scene's source moved or tilted: the
                                                                 pattern's shape against the unmoved one's, with the
                                                                 seeds' noise; power beside it
+    die_mixing(receiver, dies, ...)             the attached scene's sources as the dies of one: each lit alone,
+                                                its pattern on the receiver, and how far the shapes differ
 
 The audit before adding them (`KD12`): ``coupling_report`` gives an optic's
 U1...U4 but knows no channels; ``tolerance_sweep`` moves an element and
 reports power and centroid, ``irradiance_sensitivity`` the first-order change
 of a field's pattern: neither says whether the pattern keeps its *shape* when
-the source moves, the property Köhler integration is for (`C-KOH-03`). The
+the source moves, the property Köhler integration is for (`C-KOH-03`), and
+none tells one source's pattern from another's (`die_mixing`, `C-KOH-09`). The
 channels on an existing optic (an RR lens, the irradiance lens, the XX, the
 aplanatic RX) are built in code, each on its own base; ``kohler_report``
 reads any of them once in the scene.
@@ -59,10 +62,13 @@ from .field_tools import _round, _segment, _xy
 MAX_CHANNELS = 60
 #: The most moves `pattern_stability` takes: each is a trace per seed.
 MAX_MOVES = 8
+#: The most dies `die_mixing` takes: each is a trace per seed.
+MAX_DIES = 8
 #: The Köhler elements `kohler_report` reads, and those whose channels it can also trace.
 KOHLER_TYPES = ("KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens", "KohlerRX", "KohlerXX", "ShellMixer",
-                "KohlerPlate")
-TRACEABLE = ("KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens")
+                "KohlerPlate", "PeriodicKohlerLens", "PeriodicKohlerPlate")
+PLATES = ("KohlerPlate", "PeriodicKohlerPlate")
+TRACEABLE = ("KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens", "PeriodicKohlerLens", *PLATES)
 VALIDITY_3D = {"extrude": "exact: the design is the section of a trough",
                "revolve": "for the meridional rays only; the revolved Köhler RX traced in 3D keeps its "
                           "hotspot near theta / theta_s (C-KOH-05)",
@@ -87,6 +93,18 @@ def _kohler(name: Any) -> Any:
             return o
     raise LookupError(f"no Köhler element named {name!r}; Köhler elements in the attached scene: "
                       f"{', '.join(f'{o.name} ({type(o).__name__})' for o in found) or 'none'}")
+
+
+def _pair(plate: Any) -> tuple:
+    """A plate and its partner in the attached scene, the entrance plate first."""
+    def design(p: Any) -> Dict[str, Any]:
+        return {k: v for k, v in p._construction_args.items() if k not in ("which", "name")}
+    others = [o for o in _owners() if type(o) is type(plate) and o.which != plate.which
+              and design(o) == design(plate)]
+    if len(others) != 1:
+        raise LookupError(f"{plate.name!r} is one plate of a pair: the attached scene holds {len(others)} "
+                          f"plates that are its other half")
+    return (plate, others[0]) if plate.which == "entrance" else (others[0], plate)
 
 
 def _plain(value: Any) -> Any:
@@ -165,7 +183,8 @@ def kohler_report(element: str, measured: bool = False, seed: int = 1) -> Dict[s
     residuals, why its march stopped, the étendue of the channels, of the joins or blends and of the surface
     beyond them). With ``measured``, the scene traced once (a lens lit by the scene's source): each channel's
     share of the entering light against its share of the étendue, the light leaving through another channel
-    (crosstalk), and the share of the light kept that lands on the receiver."""
+    (crosstalk), and the share of the light kept that lands on the receiver; for a plate of a pair, the pair's
+    light kept, crossed and lost, and the kept light's angles."""
     from ..analysis import kohler_view as kv  # noqa: PLC0415
     try:
         if not isinstance(measured, bool):
@@ -179,6 +198,12 @@ def kohler_report(element: str, measured: bool = False, seed: int = 1) -> Dict[s
             if kind not in TRACEABLE:
                 raise ValueError(f"measured traces the channels of a {', '.join(TRACEABLE)}; {element!r} is a "
                                  f"{kind}: its pattern is measured by pattern_stability")
+            if kind in PLATES:
+                pair = _pair(e)
+                out["traced"] = _plain(kv.plate_report(kv.plate_passages(_editor().scene, *pair, seed=sd)))
+                out["note"] = ("the pair as it stands, shares of the light entering plate 1; angles of the light "
+                               "that kept its channel, from straight down")
+                return _ok(out)
             out["traced"] = _capped(_plain(kv.channel_report(e, kv.channel_passages(_editor().scene, e, seed=sd))))
             out["note"] = ("traced from each emitted ray's first entry; a lens with partial reflection on counts "
                            "the light reflected back as leaving no channel")
@@ -255,6 +280,41 @@ def pattern_stability(receiver: List[List[float]], moves: List[Dict[str, float]]
         return _error(f"{type(exc).__name__}: {exc}")
 
 
+def die_mixing(receiver: List[List[float]], dies: Optional[List[str]] = None, bins: int = 20,
+               seeds: Optional[List[int]] = None) -> Dict[str, Any]:
+    """Whether the attached scene's sources, taken as the dies of one, mix on ``receiver`` (Chaves §12.5): each
+    lit alone in copies of the scene, its power, its share on the receiver and its pattern there (W per
+    length); and per pair the patterns' difference in shape against the seeds' noise. The scene is untouched."""
+    from ..analysis.per_die import die_names, per_die_maps  # noqa: PLC0415
+    try:
+        rec = _segment(receiver, "receiver")
+        b = int(_number(bins, "bins"))
+        if not 4 <= b <= 200:
+            raise ValueError(f"bins is 4 to 200, got {bins!r}")
+        sd = [1, 2, 3] if seeds is None else [int(_number(s, "seed")) for s in seeds]
+        if not 2 <= len(sd) <= 8:
+            raise ValueError("seeds: 2 to 8 of them (two at least, for the noise)")
+        if dies is not None and not (isinstance(dies, list) and all(isinstance(d, str) for d in dies)):
+            raise ValueError(f"dies is a list of source names, got {dies!r}"[:300])
+        scene = _editor().scene
+        names = die_names(scene) if dies is None else dies
+        if not 2 <= len(names) <= MAX_DIES:
+            raise ValueError(f"2 to {MAX_DIES} dies, got {len(names)}; sources in the attached scene: "
+                             f"{', '.join(die_names(scene)) or 'none'}")
+        maps = per_die_maps(scene, rec, names, bins=b, seeds=sd)
+        width = float(maps.u_edges[1] - maps.u_edges[0])
+        rows = [{"die": d.name, "power_w": _round(d.power_w, 9),
+                 "share_on_receiver": _round(float(d.values.sum()) * width / d.power_w, 6) if d.power_w else None,
+                 "pattern_w_per_length": [_round(float(v), 9) for v in d.values]} for d in maps.dies]
+        return _ok({"dies": rows, "mixing": _plain(maps.mixing()), "bins": b, "seeds": sd,
+                    "validity_3d": VALIDITY_3D,
+                    "note": "mixing: rms and max of |A/mean(A) - B/mean(B)| over the bins for the worst pair of dies, "
+                            "0 perfect; rms_noise what the seeds alone give. Counted across the receiver's left "
+                            "normal: give it [[x1, y1], [x2, y2]] so the light crosses it from its left"})
+    except Exception as exc:  # noqa: BLE001
+        return _error(f"{type(exc).__name__}: {exc}")
+
+
 # --- the registration ----------------------------------------------------------------------
 
 _POINT = {"type": "array", "items": {"type": "number"}, "minItems": 2, "maxItems": 2}
@@ -307,11 +367,23 @@ TOOLS = [
          "bins": {"type": "integer", "default": 20},
          "seeds": {"type": "array", "items": {"type": "integer"}, "description": "Default [1, 2, 3]."}},
       "required": ["receiver", "moves"]}),
+    (die_mixing, "Whether the attached scene's sources, taken as the dies of one multi-die source, mix on a receiver: "
+                 "each lit alone in copies of the scene, its power, its share on the receiver and its pattern there, "
+                 "and per pair of dies the patterns' difference in shape (rms, max) against the seeds' noise. "
+                 "Several traces: seconds to minutes.",
+     {"type": "object", "properties": {
+         "receiver": {**_SEGMENT, "description": "The receiver [[x1, y1], [x2, y2]]; light crossing it from its "
+                                                 "left counts."},
+         "dies": {"type": "array", "items": {"type": "string"},
+                  "description": f"2 to {MAX_DIES} sources' names; by default every source."},
+         "bins": {"type": "integer", "default": 20},
+         "seeds": {"type": "array", "items": {"type": "integer"}, "description": "Default [1, 2, 3]."}},
+      "required": ["receiver"]}),
 ]
 
 
 def register() -> bool:
-    """Add the three Köhler tools to the core's tool lists, once. Call before the MCP server starts.
+    """Add the four Köhler tools to the core's tool lists, once. Call before the MCP server starts.
 
     Returns:
         True if they were added now, False if they already were.
@@ -326,5 +398,5 @@ def register() -> bool:
     return True
 
 
-__all__ = ["KOHLER_TYPES", "MAX_CHANNELS", "MAX_MOVES", "TOOLS", "TRACEABLE", "design_kohler_lens", "kohler_report",
-           "pattern_stability", "register"]
+__all__ = ["KOHLER_TYPES", "MAX_CHANNELS", "MAX_DIES", "MAX_MOVES", "TOOLS", "TRACEABLE", "design_kohler_lens", "die_mixing",
+           "kohler_report", "pattern_stability", "register"]

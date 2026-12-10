@@ -71,6 +71,9 @@ Modules:
 - read_back: `read_back`, the part a toolmaker would cut from drawing.json,
   face by face from its prescriptions, measured against the design and
   ready to trace beside it (C-DRW-07).
+- shell: a mirror made a moulded part (`reflector_shell`, `ReflectorShell`): a
+  plastic shell behind its curve, measured and costed as any part with one
+  metallisation, its reflectance (`REFLECTANCE`) the trace's (C-MFG-20).
 - compat: `assess_from_numbers`, a what-if from numbers before any optic
   exists, with the moulding calculator's call.
 """
@@ -86,6 +89,7 @@ from .drawing_spec import (DRAWING_SCHEMA, DrawingError, MaterialCallout, PartDr
                            validate_drawing)
 from .estimate import PartEstimate, estimate_part
 from .read_back import ReadBack, read_back
+from .shell import REFLECTANCE, ReflectorShell, curve_points, reflector_shell
 from .review_sheet import render_table_svg, surface_table
 from .geometry import (CoolingWall, Demould, FaceDraft, FacePlanarity, FlowPath, GateEdge, VolumeMass, WallMap,
                        cooling_wall, demould, flow_path_min_wall, gate_edge, outline_polygon, planarity, volume_mass,
@@ -112,7 +116,8 @@ from .tolerances import (DISTRIBUTIONS, MODES, MOLDED_GLASS, MOLDED_STANDARD, MO
 
 __all__ = ["DRAWING_SCHEMA", "DrawingError", "MaterialCallout", "PartDrawingSpec", "PartInfo", "Prescription",
            "Sourced", "SurfaceCallout", "freeform_profile", "optical_spans", "read_drawing", "validate_drawing",
-           "render_table_svg", "ReadBack", "read_back",
+           "render_table_svg", "ReadBack", "read_back", "REFLECTANCE", "ReflectorShell", "curve_points",
+           "reflector_shell",
            "surface_table",
            "DEMO_CASES", "RULES", "DfmResult", "Feature", "Finding", "ManufacturabilityReport", "Measures",
            "MirrorJunction", "NumbersAssessment", "Rule", "assess_from_numbers", "dfm_check",

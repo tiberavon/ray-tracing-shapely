@@ -1,6 +1,6 @@
 ---
 id: C-FLOW-02
-title: Every box that asks has one question as data and one trigger, so one verb answers any flow; a refused answer leaves the flow where it was, with its reason and an example; a send-back is stated; nine generic tools drive every flow with JSON only
+title: Every box that asks has one question as data and one trigger, so one verb answers any flow; a refused answer leaves the flow where it was, with its reason and an example; a send-back is stated; ten generic tools drive every flow with JSON only
 parties:
   provides: flows (fields.FlowField, flow_base.ObservableFlow.answer, kinds, agentic); the flows with FIELDS (RayfileSlicingFlow, IEC62471IntakeFlow, IEC60825_1IntakeFlow)
   relies:   an agent, through flow_kinds, flow_start, flow_question, flow_answer, flow_reset, flow_result; a person or notebook through answer() or the flow form (widget.flow_form); a reader through the transcript
@@ -8,7 +8,7 @@ port: P-AGENTIC-ENVELOPE
 viewpoint: agentic
 status: enforced
 failure_mode: loud
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_every_asking_box_has_a_field_and_one_trigger; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_answer_refuses_shapes_and_checks_and_keeps_the_flow_in_place; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_the_generic_tools_drive_the_slicing_flow; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_the_mcp_server_publishes_the_nine_tools_and_drives_the_flow; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_the_slicing_flow_driven_through_the_form_ends_as_answer_does; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_a_refusal_and_a_reset_show_in_what_the_page_draws; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_transcript.py::test_the_page_tells_the_run_in_order_with_its_answers_and_result; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_the_forms_answers_as_a_person_fills_them_are_accepted
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_every_asking_box_has_a_field_and_one_trigger; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_answer_refuses_shapes_and_checks_and_keeps_the_flow_in_place; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_the_generic_tools_drive_the_slicing_flow; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_the_mcp_server_publishes_the_flow_tools_and_drives_the_flow; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_the_slicing_flow_driven_through_the_form_ends_as_answer_does; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_a_refusal_and_a_reset_show_in_what_the_page_draws; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_transcript.py::test_the_page_tells_the_run_in_order_with_its_answers_and_result; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_widget.py::test_the_forms_answers_as_a_person_fills_them_are_accepted
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_a_field_shapes_answers_and_reads_as_json; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_flow_tools.py::test_a_hazard_value_asks_in_the_unit_alpha_implies
 tracked_by: null
 conflicts_with: null
@@ -69,12 +69,13 @@ trigger, whose `before` check raises `ValueError` or `TypeError` to refuse.
   registers `rayfile_slicing`, `iec62471_intake` and `iec60825_1_intake`;
   the satellite's `agentic.register()` adds `compare_2d_3d` (`C-BRIDGE-15`)
   and `compare_slice_3d` (`C-BRIDGE-16`).
-- **Nine generic tools.** Every tool answers `{"status": "ok", "data": ...}`
+- **Ten generic tools.** Every tool answers `{"status": "ok", "data": ...}`
   or `{"status": "error", "message": ...}`, never raises, and needs no
   knowledge of a flow's methods:
   - `flow_kinds`, `flow_start`, `flow_question`, `flow_answer`, `flow_reset`,
     `flow_result`;
   - `flow_list`, `flow_wait`, `flow_cancel` (`C-FLOW-01`).
+  - `flow_recover`, the restart in one call (`C-FLOW-04`).
 
   `flow_result` lists at most 40 of the last attempt's events (`KA8`). The
   tools are added by an explicit `register()`, never at import.
@@ -104,4 +105,4 @@ runs, is refused with that reason.
 - **The tools.** The slicing flow is driven from start to table, with one
   refusal and one reset, with JSON only: once by calling the tools, and
   once through the MCP server's own `call_tool`, after `register()` added
-  the nine tools to a freshly built server.
+  the ten tools to a freshly built server.

@@ -72,6 +72,11 @@ STATE_DICT = "rts-jobs-state"
 #: How long a Modal job may stay queued, by default: a cold start and an image pull take
 #: seconds; minutes mean its container cannot start.
 DEFAULT_START_LIMIT_S = 180.0
+#: How many jobs a sweep keeps sent to Modal at once, by default (`run_sweep`'s ``max_in_flight``): under
+#: the workspace plan's container limit (250 for this workspace: Modal wrote that the
+#: workspace had reached it). Past the limit, Modal queues the rest, and a job queued there for minutes
+#: runs into its start limit: not sending it yet keeps the start limit for containers that cannot start.
+DEFAULT_MAX_IN_FLIGHT = 200
 #: How much of a job's output its result keeps.
 LOG_TAIL_CHARS = 8000
 #: Modal's published rates for a preemptible CPU function, for a job's cost estimate: per
@@ -188,6 +193,9 @@ class ModalExecutor:
             containers, whichever job they were for).
         modal_module: The Modal client (default: ``import modal``); a test's
             stand-in.
+        max_in_flight: How many jobs a sweep keeps sent at once
+            (`DEFAULT_MAX_IN_FLIGHT`, under the plan's container limit);
+            None: no limit.
 
     A handle's ``where`` holds the call's id, the app, the function, the
     Dict, the resources and the job's hard limit, so `executor_for` rebuilds
@@ -206,6 +214,7 @@ class ModalExecutor:
     """
 
     kind = "modal"
+    survives_session = True                   # a container does not care who waits for it (C-FLOW-04)
     #: Shared by every executor in this process, so a handle followed through a new executor
     #: (`executor_for`, as `poll` does) still finds what was learnt: ended jobs for good, a
     #: running or queued job's status for `STATUS_TTL_S`.
@@ -224,8 +233,9 @@ class ModalExecutor:
     def __init__(self, app_name: str, function_name: str = "run_job", *, state_dict: str = STATE_DICT,
                  default_start_limit_s: Optional[float] = DEFAULT_START_LIMIT_S, cpu: float = 1.0,
                  memory_gib: float = 2.0, fail_after_container_errors: Optional[int] = 3,
-                 modal_module: Any = None) -> None:
+                 modal_module: Any = None, max_in_flight: Optional[int] = DEFAULT_MAX_IN_FLIGHT) -> None:
         self.app_name = app_name
+        self.max_in_flight = max_in_flight
         self.function_name = function_name
         self.state_dict = state_dict
         self.default_start_limit_s = default_start_limit_s
@@ -529,7 +539,7 @@ def main(argv: Optional[list] = None) -> int:
     return 0
 
 
-__all__ = ["CPU_USD_PER_CORE_S", "DEFAULT_START_LIMIT_S", "LOG_TAIL_CHARS", "MEMORY_USD_PER_GIB_S",
+__all__ = ["CPU_USD_PER_CORE_S", "DEFAULT_MAX_IN_FLIGHT", "DEFAULT_START_LIMIT_S", "LOG_TAIL_CHARS", "MEMORY_USD_PER_GIB_S",
            "ModalExecutor", "STATE_DICT", "from_handle", "remote_run", "spend_summary", "workspace_spend"]
 
 
