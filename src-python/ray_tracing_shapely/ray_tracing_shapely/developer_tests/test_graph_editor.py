@@ -236,7 +236,7 @@ def test_the_page_module_is_valid_javascript_and_its_fields_give_json(tmp_path):
     from ray_tracing_shapely.graph import widget
     node = _node()
     (tmp_path / "graph.mjs").write_text(widget._ESM, encoding="utf-8")
-    checked = subprocess.run([node, "--check", str(tmp_path / "graph.mjs")], capture_output=True, text=True)
+    checked = subprocess.run([node, "--check", str(tmp_path / "graph.mjs")], capture_output=True, text=True, encoding="utf-8")
     assert checked.returncode == 0, checked.stderr
     (tmp_path / "run.mjs").write_text("""
 import { briefValue, feeds, toValue, typeText, nodeHeight, portAt } from "./graph.mjs";
@@ -252,7 +252,7 @@ console.log(JSON.stringify({
   h: nodeHeight(node), i: portAt(node, "in", "a"), c: portAt(node, "in", "c"), o: portAt(node, "out", "out"),
 }));
 """, encoding="utf-8")
-    done = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, cwd=tmp_path)
+    done = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
     assert got["q"] == "0.5 mm" and got["empty"] is None and got["n"] == 3 and got["bad"] == "x"
