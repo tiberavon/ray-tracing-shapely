@@ -141,9 +141,9 @@ from .sculpt import SculptError, SculptSession, sculptable
 #: The primitives the palette offers, in its order: the JavaScript
 #: simulator's, then this package's.
 PALETTE_PRIMITIVES = [
-    "PointSource", "Beam", "SingleRay", "AngleSource",
+    "PointSource", "Beam", "SingleRay", "AngleSource", "FlatLamp", "RoundLamp",
     "Mirror", "IdealMirror", "BeamSplitter", "Glass", "SphericalLens", "IdealLens",
-    "Blocker", "Detector", "Photodetector", "GroundGlass",
+    "Blocker", "Detector", "Photodetector", "RoundDetector", "GroundGlass",
 ]
 
 #: Undo depth.
@@ -701,6 +701,10 @@ class SceneEditor:
         before = self._dump()
         set_by_key_path(obj, key, value)
         try:
+            if hasattr(obj, "init_fns"):                 # a glass whose index is a formula, read when it is set
+                obj.init_fns()
+                if obj.error:
+                    raise EditorError(f"{key}: {obj.error}")
             self._dump()                                 # the object still saves, and comes back the same
         except Exception:
             self._load(before)
@@ -1199,9 +1203,9 @@ def parameter_overlays(obj: Any) -> Dict[str, Any]:
 
 
 def _is_source(obj: Any) -> bool:
-    """A light source of the core: what emits rays when the trace starts (not a detector, whose start
+    """A light source of the core, or a lamp: what emits rays when the trace starts (not a detector, whose start
     clears its readings)."""
-    return ".light_source." in type(obj).__module__ and callable(getattr(obj, "on_simulation_start", None))
+    return any(m in type(obj).__module__ for m in (".light_source.", ".sources.lamps")) and callable(getattr(obj, "on_simulation_start", None))
 
 
 def emitted_rays(obj: Any) -> int:

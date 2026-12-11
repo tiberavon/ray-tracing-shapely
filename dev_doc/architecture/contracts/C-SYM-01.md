@@ -2,9 +2,9 @@
 id: C-SYM-01
 title: Every symmetry constraint a designed element declares holds on it as built, and the optical paths its construction takes as equal by symmetry are equal when traced
 parties:
-  provides: nonimaging_design (the designed elements' symmetry(): RRLens, RXConcentrator, XRConcentrator, RXIOpticDirect, RXIOptic, DTIRCPrism, the flow-line mirrors CPC, Trumpet and CEC; build_angle_transformer's returned symmetry)
+  provides: nonimaging_design (the designed elements' symmetry(): RRLens, RXConcentrator, XRConcentrator, RXIOpticDirect, DomeOverMirror, DTIRCPrism, the flow-line mirrors CPC, Trumpet and CEC; build_angle_transformer's returned symmetry)
   relies:   the export to a solid of revolution (C-SYM-03), sculpting a symmetric glass, and whatever takes a shortcut only where symmetry holds
-binds: nonimaging_design (symmetry.py, rr_lens.py, rx_concentrator.py, xr_concentrator.py, rxi_direct.py, rxi.py, dtirc.py, angle_transformer.py, flowline/base.py)
+binds: nonimaging_design (symmetry.py, rr_lens.py, rx_concentrator.py, xr_concentrator.py, rxi_direct.py, dome_over_mirror.py, dtirc.py, angle_transformer.py, flowline/base.py)
 port: null
 viewpoint: behavioural
 status: enforced
@@ -22,7 +22,7 @@ since: 0.4
 
 **Assumptions.** A designed element with a name, whose class defines
 `symmetry()`: the `RRLens`, the `RXConcentrator`, the `XRConcentrator`, the
-`RXIOpticDirect`, the `RXIOptic`, the `DTIRCPrism`, and the flow-line mirrors
+`RXIOpticDirect`, the `DomeOverMirror`, the `DTIRCPrism`, and the flow-line mirrors
 (`CPC`, `Trumpet`, `CEC`). A `FlowLinePair` declares none: its field is the
 caller's. The angle transformer is a set of plain mirrors, not one element:
 `build_angle_transformer` returns the symmetry it makes, for the caller to

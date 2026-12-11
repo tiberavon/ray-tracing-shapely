@@ -146,10 +146,10 @@ def test_a_recipe_point_is_the_constructor_called_with_that_argument(tmp_path):
 
 
 def test_an_element_is_moved_with_its_parts(tmp_path):
-    from ray_tracing_shapely.optical_elements.prisms.rxi import RXIOptic
+    from ray_tracing_shapely.optical_elements.prisms.dome_over_mirror import DomeOverMirror
 
     scene = Scene()
-    rxi = RXIOptic(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
+    rxi = DomeOverMirror(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
     rxi.name = "rxi"
     scene.add_object(rxi)
     data = sf.scene_to_dict(scene)

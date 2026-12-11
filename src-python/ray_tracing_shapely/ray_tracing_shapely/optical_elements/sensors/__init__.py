@@ -32,5 +32,6 @@ scene objects.
 
 from .linear_sensor import LinearSensor
 from .photodetector import Photodetector
+from .round_detector import RoundDetector
 
-__all__ = ['LinearSensor', 'Photodetector']
+__all__ = ['LinearSensor', 'Photodetector', 'RoundDetector']

@@ -41,7 +41,12 @@ Messages (JSON):
   accept the output's, or when it would close a cycle.
 - ``{"type": "disconnect", "to": "<node>.<input>", "index"?}``: a wire taken
   away, or one item of a list of wires.
+- ``{"type": "preview", "on": bool}``: the live preview of the optics (`graph.preview`) in the state, or not.
 - ``{"type": "select", "id": <id | null>}``; ``{"type": "notes", "text"}``.
+- ``{"type": "page", "id", "page": <n | null>}``: a node (or a blank) put on a page, one past the last making a new
+  one; null, back on the page its layout gives it. ``{"type": "rename_page", "page", "title"}``. ``add`` takes a
+  ``page`` too, which a graph drawn freely puts the node on. Pages are drawing only (`graph.layout`): a wire between
+  two pages is the same wire, and the state gives each wire's two pages and each page what comes in and goes out.
 - ``{"type": "layout", "name": <name | null>}``: the nodes kept in a layout's
   table (`graph.layout`), where each kind of block has its column; null, drawn
   freely again, each where it stands. In a layout, a node added goes to its
@@ -83,13 +88,27 @@ from typing import Any, Dict, List, Optional, Set
 from ..blocks import catalogue, get_block
 from ..blocks.types import BlockTypeError, ListOf, Optional_, ValueType
 from .compile import write_notebook
-from .layout import LAYOUTS, NODE_WIDTH as _NODE_WIDTH, Table, arrange, layout_of, route
+from .layout import LAYOUTS, NODE_WIDTH as _NODE_WIDTH, PAGE_TITLES, Table, arrange, given_page, layout_of, route
 from .templates import TEMPLATES, add_template, blocks_for, choose, rename_in_slots
+from .preview import Preview
 from .runner import GraphRunner, RunnerError
 from .document import GraphError, check_graph, free_id, is_wire, new_graph, wire_source, wires_of
 
 #: The palette's groups, in its order.
 PALETTE_KINDS = ("function", "recipe", "primitive")
+#: The functions' groups, in the palette's order: the axes first, as a design starts from one. A function in none (a
+#: satellite's, a new one) goes in the last, "Other functions"; each group keeps the order given here.
+PALETTE_GROUPS = (
+    ("Axes", ("axis", "axis_at", "fold", "split", "axis_crossing", "across_axis")),
+    ("Placing elements", ("on_axis", "layer_on", "array_of", "list_of", "KohlerPlatePair", "PeriodicKohlerPlatePair")),
+    ("What an element works out", ("places_of", "worked_out", "length_of", "angle_of", "number_of", "curve_points")),
+    ("Scene and trace", ("slice_rayfile", "source_from_slice", "assemble", "trace", "sweep", "to_3d", "trace_3d")),
+    ("Readings", ("detector_reading", "physical_reading", "evenness", "far_field", "beam_metrics", "which_way",
+                  "seems_from", "probes", "flow_lines", "reading_3d")),
+    ("Views", ("scene_view", "view_3d")),
+    ("Safety, tolerances and cost", ("hazard_weighted", "classify_iec62471", "tolerance_sensitivity", "part_estimate",
+                                     "cost_of_light")),
+)
 #: Where a node is placed when the view gives no place, and how far apart laid-out nodes are.
 _ORIGIN, _COLUMN, _ROW, _GAP = (40.0, 40.0), 260.0, 140.0, 24.0
 #: A node as drawn: its width, its heading (its id over its block's name), a port's row, its picture. `widget` has the same
@@ -137,11 +156,16 @@ class GraphEditor:
         path: A graph file to open instead.
         runner: What runs the graph; one with no executor if not given, so a long node is refused
             with its estimate.
+        preview: Whether the state carries the live preview of the optics (`graph.preview`); a page turns it on and
+            off with the ``preview`` message.
     """
 
     def __init__(self, doc: Optional[Dict[str, Any]] = None, path: Optional[str] = None,
-                 runner: Optional[GraphRunner] = None) -> None:
+                 runner: Optional[GraphRunner] = None, preview: bool = False) -> None:
         self.runner = runner if runner is not None else GraphRunner()
+        self.preview: Optional[Preview] = Preview() if preview else None
+        self._chooser: Optional[Preview] = None        # works out choices when there is no preview
+        self._offered: Dict[str, Any] = {}             # a node's choices, by what they were worked out from
         self.doc: Dict[str, Any] = new_graph()
         self.path: Optional[str] = None
         self.selected: Optional[str] = None
@@ -279,6 +303,9 @@ class GraphEditor:
             x, y = x + 30, y + 30                       # not on top of a node already there
         doc = self.document()
         doc["nodes"].append({"id": nid, "block": block.name, "inputs": {}, "at": [x, y]})
+        page = m.get("page")
+        if layout_of(self.doc) is None and isinstance(page, int) and not isinstance(page, bool) and page > 1:
+            doc["nodes"][-1]["page"] = min(page, len(self.pages()) + 1)
         self._commit(doc)
         self.selected = nid
 
@@ -344,6 +371,9 @@ class GraphEditor:
         self._node(old, doc)["id"] = new
         rename_in_slots(doc, old, new)
         for node in doc["nodes"]:
+            change = node.get("inputs", {}).get("change")
+            if get_block(node["block"]).reruns and isinstance(change, str) and change.startswith(f"{old}."):
+                node["inputs"]["change"] = new + change[len(old):]
             for name, value in node.get("inputs", {}).items():
                 for w in wires_of(value):
                     src, out = wire_source(w)
@@ -355,6 +385,7 @@ class GraphEditor:
 
     def _input(self, node: Dict[str, Any], name: Any) -> Any:
         block = get_block(node["block"])
+        name = block.old_names.get(name, name) if isinstance(name, str) else name
         port = next((p for p in block.inputs if p.name == name), None)
         if port is None:
             raise EditorError(f"{node['id']}: {block.name} has no input {name!r}; "
@@ -412,9 +443,106 @@ class GraphEditor:
             raise EditorError(f"{dst}.{name} has no wire")
         self._commit(doc)
 
+    def _on_preview(self, m: Dict[str, Any]) -> None:
+        if m.get("on") is False:
+            self.preview = None
+        elif self.preview is None:
+            self.preview = Preview()
+
+    def _choices(self, node: Dict[str, Any]) -> Dict[str, Any]:
+        """The values offered for the selected node's inputs that its block works out from the others (`Block.choices`):
+        input -> the list, or ``{"error": why}`` when they cannot be had yet. Worked out again whenever what they stand on
+        changes, by the preview's runner (Run's results are left alone)."""
+        block = get_block(node["block"])
+        if not block.choices:
+            return {}
+        given = node.get("inputs") or {}
+        if self.preview is None and self._chooser is None:
+            self._chooser = Preview()                 # its runner only: nothing is drawn
+        wired = (self.preview or self._chooser).wired_into(self.doc, node["id"])
+        live: Dict[str, Any] = {p.name: None for p in block.inputs}
+        for p in block.inputs:
+            if p.name in wired:
+                live[p.name] = p.type.receive(wired[p.name])
+            elif given.get(p.name) is not None and not any(True for _ in wires_of(given[p.name])):
+                try:
+                    live[p.name] = p.type.parse(copy.deepcopy(given[p.name]), p.name)
+                except BlockTypeError:
+                    pass
+        out: Dict[str, Any] = {}
+        for name, offer in block.choices.items():
+            key = json.dumps([node["id"], name, {k: v for k, v in given.items() if k != name}, sorted(wired)], sort_keys=True,
+                             default=str) + str([id(v) for v in wired.values()])
+            kept = self._offered.get((node["id"], name))
+            waiting = sorted({wire_source(w)[0] for k, v in given.items() if k != name and k not in wired for w in wires_of(v)})
+            if waiting:
+                out[name] = {"error": f"waiting for {', '.join(waiting)}: give it its inputs"}
+                continue
+            if kept is None or kept[0] != key:
+                try:
+                    kept = (key, list(offer({**live, name: None})))
+                except Exception as exc:  # noqa: BLE001 -- no choices yet is said, never a broken canvas
+                    kept = (key, {"error": str(exc)})
+                self._offered[(node["id"], name)] = kept
+            out[name] = kept[1]
+        return out
+
+    def _preview_state(self) -> Optional[Dict[str, Any]]:
+        if self.preview is None:
+            return None
+        try:
+            return self.preview.of(self.doc)
+        except Exception as exc:  # noqa: BLE001 -- the preview must never take the canvas with it
+            return {"picture": None, "drawn": [], "waiting": [], "traced": False, "error": f"{type(exc).__name__}: {exc}"}
+
     def _on_select(self, m: Dict[str, Any]) -> None:
         nid = m.get("id")
         self.selected = None if nid is None else (self._slot(nid) or self._node(nid))["id"]
+
+    def _on_page(self, m: Dict[str, Any]) -> None:
+        page, count = m.get("page"), len(self.pages())
+        if page is not None and not (isinstance(page, int) and not isinstance(page, bool) and 1 <= page <= count + 1):
+            raise EditorError(f"page must be a page from 1 to {count + 1} (a new one), or null, got {page!r}")
+        doc = self.document()
+        node = self._slot(m.get("id"), doc) or self._node(m.get("id"), doc)
+        if page is None:
+            node.pop("page", None)
+        else:
+            node["page"] = page
+        self._commit(doc)
+
+    def _on_rename_page(self, m: Dict[str, Any]) -> None:
+        page, count = m.get("page"), len(self.pages())
+        if not (isinstance(page, int) and not isinstance(page, bool) and 1 <= page <= count):
+            raise EditorError(f"rename_page: no page {page!r}; pages: 1 to {count}")
+        doc = self.document()
+        titles = list(doc.get("pages") or [])
+        titles += [""] * (page - len(titles))
+        titles[page - 1] = str(m.get("title") or "").strip()
+        while titles and not titles[-1]:
+            titles.pop()
+        if titles:
+            doc["pages"] = titles
+        else:
+            doc.pop("pages", None)
+        self._commit(doc)
+
+    def page_of(self, table: Optional[Table] = None) -> Dict[str, int]:
+        """Each node's page, and each blank's, from 1: the layout's, or the one it was put on."""
+        if table is None and layout_of(self.doc) is not None:
+            table = self.table()
+        if table is not None:
+            return dict(table.page)
+        return {n["id"]: given_page(n) or 1 for n in [*self.doc["nodes"], *self._slots()]}
+
+    def pages(self, table: Optional[Table] = None) -> List[str]:
+        """The pages' titles: those the document gives, else the layout's (when it cuts the table), else "Page n"."""
+        table = self.table() if table is None and layout_of(self.doc) is not None else table
+        count = max([len(table.pages) if table is not None else 1, *self.page_of(table).values()])
+        given = list(self.doc.get("pages") or [])
+        cut = table is not None and len(table.pages) > 1
+        return [given[k] if k < len(given) and given[k] else
+                (PAGE_TITLES[k] if cut and k < len(PAGE_TITLES) else f"Page {k + 1}") for k in range(count)]
 
     def _on_notes(self, m: Dict[str, Any]) -> None:
         doc = self.document()
@@ -568,10 +696,16 @@ class GraphEditor:
         return any(_accepts(t, p.type) for outputs in self._output_types for p in outputs)
 
     def palette(self) -> List[Dict[str, Any]]:
-        """The blocks, grouped by kind."""
-        blocks = catalogue()
-        return [{"kind": kind, "blocks": [{"name": b["name"], "doc": b["doc"]} for b in blocks if b["kind"] == kind]}
-                for kind in PALETTE_KINDS]
+        """The blocks in groups, in order: the functions by what they are for (`PALETTE_GROUPS`, the axes first), then
+        the recipes, then the primitives. Each group: its kind, its title and its blocks."""
+        blocks = {b["name"]: b for b in catalogue()}
+        shown = lambda names: [{"name": n, "doc": blocks[n]["doc"]} for n in names if n in blocks]  # noqa: E731
+        grouped = [n for _, names in PALETTE_GROUPS for n in names]
+        rest = sorted(n for n, b in blocks.items() if b["kind"] == "function" and n not in grouped)
+        groups = [("function", title, names) for title, names in PALETTE_GROUPS] + [("function", "Other functions", rest)]
+        groups += [(kind, kind.capitalize() + "s", sorted(n for n, b in blocks.items() if b["kind"] == kind))
+                   for kind in PALETTE_KINDS if kind != "function"]
+        return [{"kind": kind, "title": title, "blocks": shown(names)} for kind, title, names in groups if shown(names)]
 
     def _targets(self, src: str, t: ValueType, ups: Dict[str, Set[str]]) -> List[str]:
         """The inputs an output of node ``src`` and type ``t`` can be wired into: a type that accepts it, no cycle.
@@ -626,6 +760,7 @@ class GraphEditor:
         for node in self.doc["nodes"]:
             block = get_block(node["block"])
             given = node.get("inputs", {})
+            offered = self._choices(node) if node["id"] == self.selected else {}
             shown, needed = {p.name for p in self._shown(block, given)}, block.needed(given)
             inputs = []
             for p in block.inputs:
@@ -637,7 +772,7 @@ class GraphEditor:
                 described = p.describe()
                 inputs.append({**described, "required": p.required or p.name in needed, "value": None if wired else value, "wired": wired,
                                "list": isinstance(p.type, ListOf),
-                               "shown": p.name in shown})
+                               "shown": p.name in shown, **({"choices": offered[p.name]} if p.name in offered else {})})
             outputs = [{**p.describe(), "targets": self._targets(node["id"], p.type, ups)} for p in block.outputs]
             nodes.append({"id": node["id"], "block": block.name, "kind": block.kind, "doc": kinds[block.name]["doc"],
                           "origin": kinds[block.name].get("origin"), "at": node.get("at") or list(_ORIGIN),
@@ -647,6 +782,17 @@ class GraphEditor:
         if table is not None:
             for wire, via in zip(wires, route(table, wires)):
                 wire["via"] = via
+        page = self.page_of(table)
+        titles = self.pages(table)
+        put = {n["id"]: given_page(n) is not None for n in self.doc["nodes"]}
+        for n in nodes:
+            n["page"], n["page_given"] = page.get(n["id"], 1), put[n["id"]]
+        for w in wires:
+            w["pages"] = [page.get(w["from"].split(".", 1)[0], 1), page.get(w["to"].split(".", 1)[0], 1)]
+        pages = [{"page": k + 1, "title": t, "nodes": sum(1 for v in page.values() if v == k + 1),
+                  "in": len({w["from"] for w in wires if w["pages"][1] == k + 1 != w["pages"][0]}),
+                  "out": len({w["from"] for w in wires if w["pages"][0] == k + 1 != w["pages"][1]})}
+                 for k, t in enumerate(titles)]
         missing = self.missing()
         order = None
         if not missing:
@@ -662,13 +808,13 @@ class GraphEditor:
                 "selected": self.selected, "missing": missing, "order": order, "error": self.error,
                 "values": (self._values(self.selected) if self.selected and statuses.get(self.selected, {}).get(
                     "status") == "fresh" else None),
-                "slots": self._slot_states(),
+                "slots": [{**b, "page": page.get(b["id"], 1)} for b in self._slot_states()], "pages": pages,
                 "templates": [{"name": k, "title": title} for k, (title, _) in TEMPLATES.items()],
                 "waiting": self.runner.waiting, "layout": self.doc.get("layout"),
                 "layouts": [{"name": x.name, "title": x.title} for x in LAYOUTS.values()],
                 "table": None if table is None else table.as_dict(),
-                "notice": self.notice, "path": self.path, "can_undo": bool(self._undo),
+                "notice": self.notice, "path": self.path, "can_undo": bool(self._undo), "preview": self._preview_state(),
                 "can_redo": bool(self._redo)}
 
 
-__all__ = ["EditorError", "GraphEditor", "PALETTE_KINDS"]
+__all__ = ["EditorError", "GraphEditor", "PALETTE_GROUPS", "PALETTE_KINDS"]

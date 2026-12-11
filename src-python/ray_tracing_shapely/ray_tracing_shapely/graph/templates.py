@@ -21,6 +21,11 @@ A template is a graph document with a layout (`graph.layout`), the blocks every
 graph of its task has, already wired, and **blanks** (``"slots"``): places
 where a block is still to be chosen. `template(name)` gives one.
 
+**A design that is known to work** is a template too, whole, with no blank:
+each SMS optic of the scene builder's examples (``sms_rr``, ``sms_rx``,
+``sms_xr``, ``sms_xx``, ``sms_rxi``), lit, read and drawn. Its free choices
+are the book's, which make one; a person starts from there.
+
 **One template feeds another.** `add_template` puts one into a graph that has
 blocks already: its nodes are added, renamed where a name is taken, and what it
 **takes** (``"takes": ["solid.scene"]``, inputs of its own nodes) is wired from
@@ -110,14 +115,90 @@ def _raytrace_2d() -> Dict[str, Any]:
                 {"blocks": {"column": 0}, "inputs": {"name": "optic", "axis": _w("axis.axis")},
                  "set": {"setup": {"entries": [_w("optic.entry")]}}}]},
             {"id": "light", "title": "a light", "column": 3, "rank": 0, "options": [
-                {"blocks": ["Beam", "PointSource", "AngleSource", "SingleRay"],
+                {"blocks": ["Beam", "FlatLamp", "RoundLamp", "PointSource", "AngleSource", "SingleRay"],
                  "set": {"setup": {"entries": [_w("light.entry")]}},
                  "inputs": {"axis": _w("axis.axis"), "along": "-10 mm", "width": "5 mm", "name": "light"}}]},
         ]}
 
 
-#: The templates there are: name -> (title, what makes its document).
-TEMPLATES: Dict[str, Any] = {"raytrace_2d": ("2D ray tracing", _raytrace_2d)}
+def _bench(nodes: List[Dict[str, Any]], entries: List[str], notes: str, ray_density: float, max_rays: int = 40000,
+           axes: Tuple[str, ...] = ()) -> Dict[str, Any]:
+    """A whole graph: the nodes given, the scene they make, its trace, what ``screen`` reads, and the picture."""
+    setup = _n("setup", "assemble", entries=[_w(f"{e}.entry") for e in entries], ray_density=ray_density)
+    if axes:
+        setup["inputs"]["axes"] = [_w(f"{a}.axis") for a in axes]
+    return {"layout": "raytrace_2d", "notes": notes, "nodes": [
+        *nodes, setup, _n("traced", "trace", scene=_w("setup.scene"), max_rays=max_rays),
+        _n("reading", "detector_reading", trace=_w("traced.trace"), detector="screen"),
+        _n("view", "scene_view", scene=_w("setup.scene"), trace=_w("traced.trace"), rays=30)]}
+
+
+_SMS = ("An SMS optic: its two surfaces computed together, point by point. Its free choices (seed angles, extensions) are those "
+        "of Chaves's example, which are known to make one; with others, many make none.\n")
+
+
+def _sms_rr() -> Dict[str, Any]:
+    e1, e2, r1, r2 = [-10, 20], [10, 20], [-5, -20], [5, -20]
+    return _bench([
+        _n("optic", "RRLens", e1=e1, e2=e2, r1=r1, r2=r2, etendue="10 mm", seed_n_angle_deg="303.3 deg",
+           seed_x_angle_deg="42.7 deg", name="lens"),
+        _n("light", "AngleSource", p1=e1, p2=[-0.6, -6.2], emisAngle="22 deg", name="led"),
+        _n("screen", "Detector", p1=[r2[0] - 0.1, r2[1]], p2=[r2[0] + 0.1, r2[1]], name="screen")],
+        ["light", "optic", "screen"], _SMS + "The light of E1 meets at R2: nine tenths of it reaches the detector there; its two "
+        "faces reflect the rest. Move the LED to E2, and its light goes to R1.", 10)
+
+
+def _sms_rx() -> Dict[str, Any]:
+    return _bench([
+        _n("optic", "RXConcentrator", r1=[-0.5, 0], r2=[0.5, 0], half_angle_deg="2 deg", name="rx"),
+        _n("light", "Beam", p1=[-6, 3], p2=[6, 3], emisAngle="3.8 deg", name="beam"),
+        _n("screen", "Photodetector", p1=[0.5, 0], p2=[-0.5, 0], absorbs=True, name="screen")],
+        ["light", "optic", "screen"], _SMS + "Light within ±2° of straight down, onto a receiver in the glass facing down: 88 % "
+        "arrives; 4 % is reflected at the top, and the cell shades a twelfth of the beam.", 4, 15000)
+
+
+def _sms_xr() -> Dict[str, Any]:
+    return _bench([
+        _n("optic", "XRConcentrator", r1=[-0.5, 0], r2=[0.5, 0], half_angle_deg="2 deg", p0=[0, -4], n0=[0, -1], name="xr"),
+        _n("light", "Beam", p1=[-21, 1], p2=[21, 1], emisAngle="3.8 deg", name="beam"),
+        _n("cap", "Blocker", p1=[-7, 0.3], p2=[7, 0.3], name="cap"),
+        _n("screen", "Photodetector", p1=[0.5, -0.001], p2=[-0.5, -0.001], name="screen")],
+        ["light", "optic", "cap", "screen"], _SMS + "A wide mirror, then a glass face onto a receiver facing down, light within "
+        "±2°. The glass shades a third of the mirror (the blocker over it stops the light that would come straight down into "
+        "it): two thirds arrive.", 3, 15000)
+
+
+def _sms_xx() -> Dict[str, Any]:
+    return _bench([
+        _n("optic", "XXConcentrator", r1=[-0.5, 0], r2=[0.5, 0], half_angle_deg="5 deg", p0=[0, 3], name="xx"),
+        _n("light", "Beam", p1=[-2.95, 3.5], p2=[2.95, 3.5], emisAngle="9.8 deg", name="beam"),
+        _n("screen", "Photodetector", p1=[-0.5, 0], p2=[0.5, 0], name="screen")],
+        ["light", "optic", "screen"], _SMS + "Two mirrors onto a receiver facing up, light within ±5°. The small one shades "
+        "nearly three quarters of the big one: a little over a quarter arrives. Its secondary_decenter moves it off, as if "
+        "badly mounted.", 4, 15000)
+
+
+def _sms_rxi() -> Dict[str, Any]:
+    return _bench([
+        _n("optic", "RXIOpticDirect", r1=[-1, 0], r2=[1, 0], half_angle_deg="7.8 deg", name="rxi"),
+        _n("axis", "axis", point=[0, 1.8], direction=[0, -1]),
+        _n("light", "Beam", axis=_w("axis.axis"), along="-3 mm", width="15.2 mm", name="beam"),
+        _n("screen", "Photodetector", p1=[-1, 0], p2=[1, 0], name="screen"),
+        _n("ways", "which_way", trace=_w("traced.trace"), detector="screen")],
+        ["light", "optic", "screen"], _SMS + "Light within ±7.8° refracts in at the top, reflects at the mirrored bottom, then "
+        "inside the top, and reaches the receiver in its hollow. which_way tells which way each part came. It takes a few "
+        "seconds to build.", 20, 20000, axes=("axis",))
+
+
+#: The templates there are: name -> (title, what makes its document). The SMS optics' are whole graphs, with no blanks.
+TEMPLATES: Dict[str, Any] = {
+    "raytrace_2d": ("2D ray tracing", _raytrace_2d),
+    "sms_rr": ("SMS: an RR lens", _sms_rr),
+    "sms_rx": ("SMS: an RX concentrator", _sms_rx),
+    "sms_xr": ("SMS: an XR concentrator", _sms_xr),
+    "sms_xx": ("SMS: an XX concentrator", _sms_xx),
+    "sms_rxi": ("SMS: an RXI concentrator", _sms_rxi),
+}
 
 
 def template(name: str) -> Dict[str, Any]:

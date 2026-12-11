@@ -132,7 +132,10 @@ _PRIMITIVES: Dict[str, str] = {
     "IdealLens": "ray_tracing_shapely.core.scene_objs.glass.ideal_lens:IdealLens",
     "IdealMirror": "ray_tracing_shapely.core.scene_objs.mirror.ideal_mirror:IdealMirror",
     "Mirror": "ray_tracing_shapely.core.scene_objs.mirror.mirror:Mirror",
+    "FlatLamp": "ray_tracing_shapely.optical_elements.sources.lamps:FlatLamp",
+    "RoundLamp": "ray_tracing_shapely.optical_elements.sources.lamps:RoundLamp",
     "Photodetector": "ray_tracing_shapely.optical_elements.sensors.photodetector:Photodetector",
+    "RoundDetector": "ray_tracing_shapely.optical_elements.sensors.round_detector:RoundDetector",
     "PointSource": "ray_tracing_shapely.core.scene_objs.light_source.point_source:PointSource",
     "RaySetSource": "ray_tracing_shapely.optical_elements.sources.ray_set_source:RaySetSource",
     "SingleRay": "ray_tracing_shapely.core.scene_objs.light_source.single_ray:SingleRay",
@@ -158,6 +161,7 @@ _RECIPES: Dict[str, str] = {
     "TubularLuminaire": "ray_tracing_shapely.optical_elements.flowline.luminaire:TubularLuminaire",
     "ConicMirror": "ray_tracing_shapely.optical_elements.mirrors.conic:ConicMirror",
     "DTIRCPrism": "ray_tracing_shapely.optical_elements.prisms.dtirc:DTIRCPrism",
+    "DomeOverMirror": "ray_tracing_shapely.optical_elements.prisms.dome_over_mirror:DomeOverMirror",
     "EquilateralPrism": "ray_tracing_shapely.optical_elements.prisms.equilateral:EquilateralPrism",
     "FlowLinePair": "ray_tracing_shapely.analysis.flowline_pair:FlowLinePair",
     "FresnelLens": "ray_tracing_shapely.optical_elements.lenses.fresnel:FresnelLens",
@@ -170,9 +174,9 @@ _RECIPES: Dict[str, str] = {
     "PeriodicKohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:PeriodicKohlerPlate",
     "KohlerRX": "ray_tracing_shapely.optical_elements.prisms.kohler_rx:KohlerRX",
     "ShellMixer": "ray_tracing_shapely.optical_elements.prisms.kohler_shell:ShellMixer",
+    "SMSIrradianceLens": "ray_tracing_shapely.optical_elements.prisms.sms_irradiance:SMSIrradianceLens",
     "RRLens": "ray_tracing_shapely.optical_elements.prisms.rr_lens:RRLens",
     "RXConcentrator": "ray_tracing_shapely.optical_elements.prisms.rx_concentrator:RXConcentrator",
-    "RXIOptic": "ray_tracing_shapely.optical_elements.prisms.rxi:RXIOptic",
     "RXIOpticDirect": "ray_tracing_shapely.optical_elements.prisms.rxi_direct:RXIOpticDirect",
     "SculptedGlass": "ray_tracing_shapely.analysis.sculpted_glass:SculptedGlass",
     "RefractometerPrism": "ray_tracing_shapely.optical_elements.prisms.refractometer:RefractometerPrism",
@@ -230,8 +234,9 @@ def register_recipe(name: str, path: str) -> None:
 
 #: Recipe names a file may still hold, each the current name it reads as; not
 #: listed by `list_recipes`. ``ArcMirror`` is the JavaScript simulator's
-#: three-point mirror's type name, so this package's circle mirror left it.
-_RECIPE_ALIASES: Dict[str, str] = {"ArcMirror": "CircularArcMirror"}
+#: three-point mirror's type name, so this package's circle mirror left it. ``RXIOptic`` was not
+#: an RXI.
+_RECIPE_ALIASES: Dict[str, str] = {"ArcMirror": "CircularArcMirror", "RXIOptic": "DomeOverMirror"}
 
 
 def list_recipes() -> List[str]:

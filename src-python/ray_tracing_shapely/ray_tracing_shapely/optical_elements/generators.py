@@ -358,7 +358,7 @@ def _optics(scene: Any) -> List[Any]:
 
 def _is_light(obj: Any) -> bool:
     module, name = type(obj).__module__, type(obj).__name__
-    return ".light_source." in module or name == "RaySetSource" or "Detector" in name
+    return ".light_source." in module or ".optical_elements.sources." in module or "Detector" in name
 
 
 def _same_axis(a: Tuple[XY, XY], b: Tuple[XY, XY], tol: float = 1e-9) -> bool:

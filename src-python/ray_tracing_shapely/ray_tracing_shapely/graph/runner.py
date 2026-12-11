@@ -41,6 +41,17 @@ no executor it is refused before anything runs, the estimate given, so the
 caller decides (an executor, or fewer rays). A job's result must have a JSON
 form: a trace needs its ``runs_dir``.
 
+**A trace is measured** (`MEASURED`) when its upper bound is over the limit:
+its scene is there when it is about to run, so some of its own rays are
+traced first, a pilot (`blocks.chain.trace_seconds`), and it is judged by the
+segments they make and the pace they are made at. A graph is not refused
+before then for a trace's ``max_rays`` alone.
+
+**A sweep** (`blocks.sweep`) runs the nodes before it again, many times. How
+long it takes is told by how long they took, once they have run: so it is
+refused, or sent to the executor, when the run comes to it. As a job it takes
+the graph with it, and runs all that leads to it.
+
 **Warnings.** A block that gives a result it doubts (a detector turned round,
 a reading from too few rays) warns, and the node's `NodeRun.warnings` keeps
 the text as long as its result is kept. The compiled notebook, which is run
@@ -64,12 +75,14 @@ from typing import Any, Callable, Dict, List, Optional
 from ..blocks import BlockTypeError, call_block, get_block, run_block
 from ..blocks.types import ListOf, Optional_, block_warnings
 from .compile import node_source
-from .document import _reads_files, check_graph, is_wire, wire_source, wires_of
+from .document import _reads_files, check_graph, is_wire, rerun_of, wire_source, wires_of
 
 #: Seconds a node may be expected to take and still run in the kernel (`flows.budgets.ASK_OVER_S`).
 INLINE_LIMIT_S = 60.0
 #: The job procedure that runs one node in an executor.
 NODE_PROCEDURE = "ray_tracing_shapely.graph.runner:run_node_job"
+#: And the one that runs a node with all that leads to it, for one that works the graph out again.
+RERUN_PROCEDURE = "ray_tracing_shapely.graph.runner:run_rerun_job"
 
 
 #: Where a job's answer keeps its block's warnings: no output can be called this.
@@ -98,6 +111,19 @@ ESTIMATES: Dict[str, Callable[[Dict[str, Any]], float]] = {
     "trace": _trace_estimate, "tolerance_sensitivity": _sensitivity_estimate}
 
 
+def _trace_measured(literal: Dict[str, Any], live: Dict[str, Any]) -> float:
+    from ..blocks.chain import trace_seconds  # noqa: PLC0415
+    max_rays = literal.get("max_rays", live.get("max_rays"))
+    if max_rays is None:
+        max_rays = get_block("trace").inputs[1].default
+    return trace_seconds(live["scene"], int(max_rays))
+
+
+#: A block whose upper bound is too long is measured instead, when its inputs are there: the input it needs, and how it is
+#: measured (its literal inputs, its wired ones live). Before that, it is not refused for its upper bound.
+MEASURED: Dict[str, Any] = {"trace": ("scene", _trace_measured)}
+
+
 class RunnerError(RuntimeError):
     """A graph the runner cannot run, or a node that failed, with the node and the reason."""
 
@@ -110,6 +136,16 @@ def run_node_job(inputs: Dict[str, Any], ctx: Any = None) -> Dict[str, Any]:
     with block_warnings() as warned:
         outputs = run_block(inputs["block"], inputs["inputs"])
     return {**outputs, _WARNINGS: warned}
+
+
+def run_rerun_job(inputs: Dict[str, Any], ctx: Any = None) -> Dict[str, Any]:
+    """An executor's procedure: the graph ``doc`` run in the kernel's folder; the JSON of its node ``node``'s outputs."""
+    import os  # noqa: PLC0415
+    if inputs.get("cwd"):
+        os.chdir(inputs["cwd"])
+    runner = GraphRunner(inline_limit_s=None)
+    runner.run(inputs["doc"])
+    return {**runner.values(inputs["doc"], inputs["node"]), _WARNINGS: runner.warnings[inputs["node"]]}
 
 
 @dataclass
@@ -183,6 +219,7 @@ class GraphRunner:
         self.namespace: Dict[str, Any] = {"call_block": call_block}
         self.fingerprints: Dict[str, str] = {}
         self.warnings: Dict[str, List[str]] = {}         # node -> what its block warned of, while its result is kept
+        self.seconds: Dict[str, float] = {}              # node -> how long it last took
         self._doc: Optional[Dict[str, Any]] = None
         self._report: Optional[RunReport] = None
         self._pending: Dict[str, Any] = {}        # node -> (handle, fingerprint, started)
@@ -200,7 +237,7 @@ class GraphRunner:
             upstream = sorted({wire_source(w)[0] for v in inputs.values() for w in wires_of(v)})
             files = {k: _stamp(v) for k, v in sorted(inputs.items())
                      if k in types and _reads_files(types[k]) and not any(True for _ in wires_of(v))}
-            text = json.dumps([node_source(node), [out[u] for u in upstream], files], sort_keys=True)
+            text = json.dumps([node_source(node, doc, order), [out[u] for u in upstream], files], sort_keys=True)
             out[nid] = hashlib.sha256(text.encode("utf-8")).hexdigest()
         return out
 
@@ -225,10 +262,35 @@ class GraphRunner:
         literal = {k: v for k, v in inputs.items() if not any(True for _ in wires_of(v))}
         return estimate(literal)
 
-    def _long(self, node: Dict[str, Any]) -> Optional[float]:
-        est = self.estimate_s(node)
+    def _rerun_estimate(self, node: Dict[str, Any]) -> Optional[float]:
+        """How long a node that works the graph out again will take, from how long each node it runs again took."""
+        block = get_block(node["block"])
+        _, _, again = rerun_of(self._doc, node["id"], self._report.order)
+        if any(n not in self.seconds for n in again):
+            return None
+        steps = (node.get("inputs") or {}).get("steps")
+        if not isinstance(steps, (int, float)):           # not given, or wired
+            steps = next(p.default for p in block.inputs if p.name == "steps")
+        return float(steps) * sum(self.seconds[n] for n in again)
+
+    def _long(self, node: Dict[str, Any], running: bool = False) -> Optional[float]:
+        reruns = running and get_block(node["block"]).reruns
+        est = self._rerun_estimate(node) if reruns else self.estimate_s(node)
         if est is None or self.inline_limit_s is None or est <= self.inline_limit_s:
             return None
+        measured = MEASURED.get(node["block"])
+        if measured is not None:
+            needs, measure = measured
+            inputs = node.get("inputs") or {}
+            if not running and any(True for _ in wires_of(inputs.get(needs))):
+                return None                          # what it needs is not there yet: it is measured when it is
+            if running:
+                live = self._wired_live(node)
+                if needs in live:
+                    literal = {k: v for k, v in inputs.items() if not any(True for _ in wires_of(v))}
+                    est = measure(literal, live)
+                    if est <= self.inline_limit_s:
+                        return None
         return est
 
     # --- running -------------------------------------------------------------------
@@ -281,10 +343,22 @@ class GraphRunner:
         """The node as a job: every input in its JSON form."""
         from ..flows.executors import Job  # noqa: PLC0415
         block = get_block(node["block"])
+        if block.reruns:
+            wanted, todo = {node["id"]}, [node["id"]]
+            nodes = {n["id"]: n for n in self._doc["nodes"]}
+            while todo:
+                for v in (nodes[todo.pop()].get("inputs") or {}).values():
+                    new = {wire_source(w)[0] for w in wires_of(v)} - wanted
+                    wanted |= new
+                    todo += new
+            doc = {"graph_version": self._doc["graph_version"], "nodes": [n for n in self._doc["nodes"] if n["id"] in wanted]}
+            return self.executor.submit(Job(RERUN_PROCEDURE, {"doc": doc, "node": node["id"], "cwd": str(Path.cwd())},
+                                            budget_s=est, label=f"graph node {node['id']} ({block.name})"))
         types = {p.name: p.type for p in block.inputs}
         inputs = dict(node.get("inputs") or {})
         for name, live in self._wired_live(node).items():
             t = types[name]
+            live = t.receive(live)
             inputs[name] = [t.inner.format(v) for v in live] if isinstance(t, ListOf) else t.format(live)
         for p in block.outputs:
             if p.type.name == "trace" and not inputs.get("runs_dir"):
@@ -301,7 +375,7 @@ class GraphRunner:
             return False
         del self._pending[nid]
         run = self._report.nodes[nid]
-        run.seconds = time.time() - started
+        run.seconds = self.seconds[nid] = time.time() - started
         if status.state != "done":
             run.state, run.error = "failed", f"{status.state}: {status.error or ''}".strip()
             self.fingerprints.pop(nid, None)
@@ -314,7 +388,7 @@ class GraphRunner:
         for p in get_block(node["block"]).outputs:
             value = result.get(p.name)
             t = p.type.inner if isinstance(p.type, Optional_) and value is not None else p.type
-            outputs[p.name] = None if value is None else t.parse(value, f"{nid}.{p.name}")
+            outputs[p.name] = None if value is None else t.mark(t.parse(value, f"{nid}.{p.name}"))
         self.namespace[nid] = outputs
         self.fingerprints[nid] = print_
         self.warnings[nid] = run.warnings = list(result.get(_WARNINGS) or [])
@@ -342,7 +416,15 @@ class GraphRunner:
                 if any(report.nodes.get(u) is None or report.nodes[u].state not in ("kept", "ran") for u in ups):
                     report.nodes[nid] = NodeRun(nid, "waiting")
                     continue
-                est = self._long(node)
+                est = self._long(node, running=True)
+                if est is not None and self.executor is None:
+                    from ..flows.budgets import format_duration  # noqa: PLC0415
+                    how = ("how long one run took" if get_block(node["block"]).reruns else
+                           "a pilot of its own rays" if node["block"] in MEASURED else "its inputs (an upper bound)")
+                    report.nodes[nid] = NodeRun(nid, "failed", estimate_s=est, error=(
+                        f"{node['block']} would take {format_duration(est)}, going by {how}: more than the "
+                        f"{self.inline_limit_s:g} s a node may take here. Give the runner an executor, or ask for fewer steps, or fewer rays"))
+                    break
                 if est is not None:
                     try:
                         handle = self._submit(node, est)
@@ -355,7 +437,7 @@ class GraphRunner:
                 started = time.time()
                 try:
                     with block_warnings() as warned:
-                        exec(node_source(node), self.namespace)  # noqa: S102 -- the compiled notebook's own cell
+                        exec(node_source(node, self._doc, report.order), self.namespace)  # noqa: S102 -- the compiled notebook's own cell
                 except Exception as e:  # noqa: BLE001 -- any failure of a block is the node's, reported
                     self.namespace.pop(nid, None)
                     self.fingerprints.pop(nid, None)
@@ -364,6 +446,7 @@ class GraphRunner:
                     break
                 self.fingerprints[nid] = prints[nid]
                 self.warnings[nid] = warned
+                self.seconds[nid] = time.time() - started
                 report.nodes[nid] = NodeRun(nid, "ran", time.time() - started, warnings=warned)
         failed = report.failed()
         if failed is not None:                    # what was not reached is not run, and says why
@@ -426,5 +509,5 @@ class GraphRunner:
         return out
 
 
-__all__ = ["ESTIMATES", "GraphRunner", "INLINE_LIMIT_S", "NODE_PROCEDURE", "NodeRun", "RunReport", "RunnerError",
-           "run_node_job"]
+__all__ = ["ESTIMATES", "GraphRunner", "INLINE_LIMIT_S", "MEASURED", "NODE_PROCEDURE", "NodeRun", "RERUN_PROCEDURE", "RunReport", "RunnerError",
+           "run_node_job", "run_rerun_job"]

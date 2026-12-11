@@ -572,7 +572,9 @@ function render({ model, el: root }) {
   const HOW = { PointSource: "click where it goes", Beam: "press at one end of the beam, drag to the other",
     SingleRay: "press where the ray starts, drag towards where it goes",
     AngleSource: "press at the source, drag towards its direction", Glass: "click each corner; click the first to close",
-    SphericalLens: "press at one end of its axis, drag to the other" };
+    SphericalLens: "press at one end of its axis, drag to the other",
+    RoundDetector: "press at its centre, drag to its edge",
+    RoundLamp: "press at its centre, drag to its edge" };
   function palette(s) {
     const cur = s.tool && s.tool.name;
     const prims = s.palette.primitives.map((n) =>

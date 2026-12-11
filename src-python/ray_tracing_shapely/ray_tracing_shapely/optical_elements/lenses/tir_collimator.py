@@ -171,6 +171,10 @@ class TIRCollimator(BasePrism):
                 raise ValueError(f"{name} must be positive, got {value}")
         if not 0.0 < cavity_depth < lens_distance:
             raise ValueError(f"cavity_depth must lie in (0, lens_distance), got {cavity_depth}")
+        rear = cavity_radius + (lens_distance - cavity_depth) * math.tan(math.radians(cavity_draft_deg))
+        if not mount_radius > rear:
+            raise ValueError(f"mount_radius must be over {rear:.4g}, how wide the cavity is at its rear end (cavity_radius, and its "
+                             f"draft); got {mount_radius}")
         if not 0.0 <= exit_tilt_deg < 60.0:
             raise ValueError(f"exit_tilt_deg must lie in [0, 60), got {exit_tilt_deg}")
         self.lens_distance = float(lens_distance)

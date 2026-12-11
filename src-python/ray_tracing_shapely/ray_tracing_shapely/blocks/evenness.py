@@ -54,7 +54,7 @@ def _warn(message: str) -> None:
     warnings.warn(f"evenness: {message}", BlockWarning, stacklevel=3)
 
 
-def _drawn(light: List[float], length: float, text: str) -> Picture:
+def _drawn(light: List[float], length: float, text: str, round_: bool = False) -> Picture:
     """Each part's light as a bar, with a dashed line at the mean (``light`` is relative to it)."""
     left, top, wide, high = 46, 30, 420, 150
     floor, most = min(0.0, *light), max(1.0, *light) * 1.05
@@ -78,9 +78,9 @@ def _drawn(light: List[float], length: float, text: str) -> Picture:
         f'<line x1="{left}" y1="{y(1):.2f}" x2="{end}" y2="{y(1):.2f}" stroke="#222" stroke-dasharray="5 4"/>'
         f'<text x="{left - 6}" y="{y(1) + 4:.2f}" text-anchor="end">mean</text>'
         f'<text x="{left - 6}" y="{y(0) + 4:.2f}" text-anchor="end">0</text>'
-        f'<text x="{left}" y="{top + high + 18}">p1</text>'
-        f'<text x="{(left + end) / 2}" y="{top + high + 34}" text-anchor="middle">along the detector, {length:.4g} mm</text>'
-        f'<text x="{end}" y="{top + high + 18}" text-anchor="end">p2</text></svg>')
+        f'<text x="{left}" y="{top + high + 18}">{"0°" if round_ else "p1"}</text>'
+        f'<text x="{(left + end) / 2}" y="{top + high + 34}" text-anchor="middle">{"round" if round_ else "along"} the detector, {length:.4g} mm</text>'
+        f'<text x="{end}" y="{top + high + 18}" text-anchor="end">{"360°" if round_ else "p2"}</text></svg>')
 
 
 @block(inputs={"trace": (TRACE, "the trace it is in"), "detector": (TEXT, "the detector's name"),
@@ -89,7 +89,7 @@ def _drawn(light: List[float], length: float, text: str) -> Picture:
        outputs={"evenness": (NUMBER, "the darkest part's light over the brightest's: 1 is perfectly even, 0 has a dark part"),
                 "variation": (Optional_(NUMBER), "how far the parts stray from their mean, as a part of it (rms): 0 is perfectly even. "
                                             "Nothing with no light"),
-                "parts": (JSON, "each part, from p1 to p2: from and to (mm from p1), light (the mean is 1), and rays (how many met it)"),
+                "parts": (JSON, "each part, from p1 to p2 (a round detector's: round it counter-clockwise from its rightmost point): from and to (mm), light (the mean is 1), and rays (how many met it)"),
                 "picture": (PICTURE, "each part's light, as a bar; the dashed line is the mean")})
 def evenness(trace: Trace, detector: str, parts: int = 10) -> Dict[str, Any]:
     """How even the light is along a detector: its parts compared, and a picture of them.
@@ -117,7 +117,7 @@ def evenness(trace: Trace, detector: str, parts: int = 10) -> Dict[str, Any]:
     if trace.result is None:
         raise BlockTypeError("evenness: this trace was read back from its folder, which keeps no rays: trace the scene again")
     det = next(d for d in _detectors(trace.scene) if d.name == detector)
-    length = math.hypot(det.p2["x"] - det.p1["x"], det.p2["y"] - det.p1["y"])
+    length, round_ = det.length, hasattr(det, "radius")
     light, rays, places = [0.0] * parts, [0] * parts, set()
     for hit in trace.result.detector_hits.get(det.uuid, []):
         i = min(max(int(hit["position"] / length * parts), 0), parts - 1)
@@ -141,7 +141,7 @@ def evenness(trace: Trace, detector: str, parts: int = 10) -> Dict[str, Any]:
     return {"evenness": even, "variation": variation,
             "parts": [{"from": length * i / parts, "to": length * (i + 1) / parts, "light": relative[i], "rays": rays[i]}
                       for i in range(parts)],
-            "picture": _drawn(relative, length, told)}
+            "picture": _drawn(relative, length, told, round_)}
 
 
 __all__ = ["FEW_HITS_PER_PART", "FEW_PLACES_PER_PART", "MOST_PARTS", "evenness"]

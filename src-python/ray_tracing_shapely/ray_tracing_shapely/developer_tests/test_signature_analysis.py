@@ -366,7 +366,7 @@ def _make_fake_lineage_and_scene():
 
 
 def test_estimate_role_transition_pure_function():
-    """Pure-function unit test: known transition, no tracing/RXIOptic
+    """Pure-function unit test: known transition, no tracing/DomeOverMirror
     involved -- decouples the reduction logic from the fixture's existence
     (dev_doc/architecture/components/nonimaging_design.md)."""
     from ray_tracing_shapely.analysis.signature_analysis import estimate_role_transition
@@ -385,7 +385,7 @@ def test_estimate_role_transition_pure_function():
 
 def test_estimate_role_transition_search_range_isolates_one_of_two():
     """When a surface has more than one from_type->to_type transition (e.g.
-    RXIOptic's symmetric dome), search_range locks onto the intended one --
+    DomeOverMirror's symmetric dome), search_range locks onto the intended one --
     the fix for the exact instability dev_doc/architecture/components/nonimaging_design.md
     flagged (edge_index renumbers across refinement levels)."""
     from types import SimpleNamespace
@@ -447,18 +447,18 @@ def test_estimate_role_transition_no_transition_raises():
 
 
 def test_estimate_role_transition_on_real_rxi():
-    """Integration test: a real RXIOptic naturally produces a refract->tir
+    """Integration test: a real DomeOverMirror naturally produces a refract->tir
     (and tir->refract, symmetric) transition on s1 -- the parent-hit/
     child-interaction pairing this function relies on, validated end to end."""
     from ray_tracing_shapely.core.scene import Scene
     from ray_tracing_shapely.core.scene_objs.light_source.angle_source import AngleSource
     from ray_tracing_shapely.core.simulator import Simulator
-    from ray_tracing_shapely.optical_elements.prisms.rxi import RXIOptic
+    from ray_tracing_shapely.optical_elements.prisms.dome_over_mirror import DomeOverMirror
     from ray_tracing_shapely.analysis.signature_analysis import estimate_role_transition
 
     scene = Scene()
     scene.ray_density = 20
-    rxi = RXIOptic(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
+    rxi = DomeOverMirror(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
     rxi.name = 'rxi'
     scene.add_object(rxi)
 
@@ -477,7 +477,7 @@ def test_estimate_role_transition_on_real_rxi():
     result = estimate_role_transition([sim.lineage], scene, 'rxi', 'refract', 'tir')
     assert 2 <= result['edge_index'] <= 17, result  # within s1's edge range (2..17)
     assert result['uncertainty'] > 0.0
-    print(f"  PASS: real RXIOptic transition at edge_index={result['edge_index']}, "
+    print(f"  PASS: real DomeOverMirror transition at edge_index={result['edge_index']}, "
           f"arc_position={result['arc_position']:.2f}, uncertainty={result['uncertainty']:.2f}")
     return True
 
@@ -494,7 +494,7 @@ def run_all_tests():
         ("estimate_role_transition: pure function", test_estimate_role_transition_pure_function),
         ("estimate_role_transition: search_range isolates one of two", test_estimate_role_transition_search_range_isolates_one_of_two),
         ("estimate_role_transition: no transition raises", test_estimate_role_transition_no_transition_raises),
-        ("estimate_role_transition: real RXIOptic", test_estimate_role_transition_on_real_rxi),
+        ("estimate_role_transition: real DomeOverMirror", test_estimate_role_transition_on_real_rxi),
     ]
 
     passed = 0

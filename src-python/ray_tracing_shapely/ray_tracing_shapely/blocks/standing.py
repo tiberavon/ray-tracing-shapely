@@ -22,12 +22,12 @@ A scene is mostly a row of things along the light, so a constructor's block
 between. The inputs are those of `across_axis` and `on_axis`, which stay, for
 a line that several things share.
 
-- **A line** (`LINES`): a detector, a beam, a flat mirror. On an axis it stands
+- **A line** (`LINES`): a detector, a beam, a flat lamp, a flat mirror. On an axis it stands
   square across it, turned so that it shines, or counts, the way the axis
   points. It takes an axis **or** its two ends.
 - **An aimed source** (`AIMED`): it starts on the axis and points along it. An
   axis or its two points.
-- **A point** (`POINTS`): an axis or a position.
+- **A point** (`POINTS`), or a round detector's or lamp's centre: an axis or a position.
 - **A designed element with places** (`explanations.PLACES`): set down by one of
   them, its first unless told. Without an axis it stays where its own inputs
   put it.
@@ -43,10 +43,11 @@ from typing import Any, Dict, List, Tuple
 
 from .types import AXIS, SCENE_ENTRY, TEXT, BlockTypeError, Optional_, Quantity
 
-LINES = frozenset({"Beam", "BeamSplitter", "Blocker", "Detector", "GroundGlass", "IdealLens", "IdealMirror", "Mirror",
+LINES = frozenset({"Beam", "BeamSplitter", "Blocker", "Detector", "FlatLamp", "GroundGlass", "IdealLens", "IdealMirror", "Mirror",
                    "Photodetector"})
 AIMED = frozenset({"AngleSource", "SingleRay"})
-POINTS = frozenset({"PointSource"})
+#: And the input that says where it stands.
+POINTS = {"PointSource": "position", "RoundDetector": "center", "RoundLamp": "center"}
 
 _MM, _DEG = Quantity("mm"), Quantity("deg")
 #: The inputs that mean something only with an axis.
@@ -55,7 +56,7 @@ WITH_AXIS = ("along", "width", "place", "from_element", "from_place", "off_axis"
 
 def own_places(kind: str) -> Tuple[str, ...]:
     """The inputs of a primitive that an axis is given in place of."""
-    return ("p1", "p2") if kind in LINES | AIMED else ("position",) if kind in POINTS else ()
+    return ("p1", "p2") if kind in LINES | AIMED else (POINTS[kind],) if kind in POINTS else ()
 
 
 def ports(kind: str, place: bool = False) -> List[Tuple[str, Any, Any, str]]:
@@ -108,7 +109,7 @@ def stand(kind: str, live: Dict[str, Any]) -> Dict[str, Any]:
         return {**live, "p1": p1, "p2": p2}
     (x, y), _ = _spot(kind, axis, given["along"], given["off_axis"], given["from_element"], given["from_place"])
     if kind in POINTS:
-        return {**live, "position": (x, y)}
+        return {**live, POINTS[kind]: (x, y)}
     (ux, uy), a = axis.direction, math.radians(given["turn"])
     return {**live, "p1": (x, y), "p2": (x + ux * math.cos(a) - uy * math.sin(a), y + ux * math.sin(a) + uy * math.cos(a))}
 

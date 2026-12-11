@@ -26,7 +26,7 @@ computes: the compiled notebook is the same without it.
 
 | | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8... |
 |---|---|---|---|---|---|---|---|---|
-| **row 1** | the axes, one a column | | | | | | | |
+| **row 1** | the axes, one a column; then what tells about them (`axis_crossing`) | | | | | | | |
 | **below** | optics | placed | lines across | lights, then detectors | assemble | trace | readings, then pictures | what uses them |
 
 - **Row 1 is the axes' own,** and is left empty when there are none.
@@ -40,6 +40,14 @@ computes: the compiled notebook is the same without it.
 A block this table does not name goes by what it gives: a scene entry is
 placed, a scene is assembled, a reading is read. So a satellite's block has a
 cell too.
+
+**Pages.** Past `PAGE_COLUMNS` columns a canvas that fits the screen draws its
+nodes too small to read, so the table is cut into pages. While the columns
+fit, one page. Past that, page 1 is the design (the axes, optics, placed, lines
+across, lights and detectors), page 2 the scene, its trace and its readings and
+what uses them, up to `PAGE_COLUMNS` columns, and each page after takes as many
+more. A node given a page (``"page": 3``) stands on it, in its own column.
+Pages are drawing only: a wire between two pages is the same wire.
 
 **Wires** to the next column are drawn straight to it. A longer one runs in the
 space between columns and between rows, which holds no node.
@@ -67,12 +75,18 @@ AXIS_ROW = 116.0
 HEADINGS = 26.0
 
 #: The blocks that are lights, and those that are detectors.
-LIGHTS = frozenset({"PointSource", "AngleSource", "Beam", "SingleRay", "RaySetSource", "source_from_slice"})
-DETECTORS = frozenset({"Detector", "Photodetector"})
+LIGHTS = frozenset({"PointSource", "AngleSource", "Beam", "FlatLamp", "RoundLamp", "SingleRay", "RaySetSource", "source_from_slice"})
+DETECTORS = frozenset({"Detector", "Photodetector", "RoundDetector"})
 #: The blocks that give the lines, or the rays, that lights and detectors are made from.
 ACROSS = frozenset({"across_axis", "slice_rayfile"})
+#: The blocks that give no axis but tell about one, so stand in row 1 with the axes.
+ON_AXES = frozenset({"axis_crossing"})
 
 _OPTICS, _PLACED, _ACROSS, _LIGHTS, _ASSEMBLE, _TRACE, _READ, _USE = range(8)
+#: The most columns a page holds before the table is cut into pages.
+PAGE_COLUMNS = 7
+#: The pages' titles, when a document gives none.
+PAGE_TITLES = ("Design", "Trace and read")
 
 
 @dataclass(frozen=True)
@@ -96,12 +110,27 @@ class Table:
 
     at: Dict[str, List[float]]
     cell: Dict[str, Tuple[int, int]]         # node -> (row, column), from 0; row 0 is the axes'
-    columns: List[Dict[str, Any]] = field(default_factory=list)      # {"x", "width", "title"}
+    columns: List[Dict[str, Any]] = field(default_factory=list)      # {"x", "width", "title"}, of the whole table
     rows: List[Dict[str, float]] = field(default_factory=list)       # {"y", "height"}
+    page: Dict[str, int] = field(default_factory=dict)               # node -> its page, from 1
+    pages: List[List[Dict[str, Any]]] = field(default_factory=list)  # each page's columns: {"x", "width", "title", "column"}
 
     def as_dict(self) -> Dict[str, Any]:
-        """What a view draws under the nodes."""
-        return {"columns": self.columns, "rows": self.rows}
+        """What a view draws under the nodes: each page's columns, and the rows, which every page shares."""
+        return {"pages": self.pages, "rows": self.rows}
+
+
+def page_of_column(column: int, count: int) -> int:
+    """The page a column of the table stands on, of a table of `count` columns."""
+    if count <= PAGE_COLUMNS or column <= _LIGHTS:
+        return 1
+    return 2 + (column - _ASSEMBLE) // PAGE_COLUMNS
+
+
+def given_page(node: Dict[str, Any]) -> Optional[int]:
+    """The page a person put a node on, or None: the layout's."""
+    page = node.get("page")
+    return page if isinstance(page, int) and not isinstance(page, bool) and page >= 1 else None
 
 
 def layout_of(doc: Dict[str, Any]) -> Optional[Layout]:
@@ -139,6 +168,8 @@ def column_of(block_name: str) -> Tuple[int, int]:
     if block_name in ACROSS:
         return _ACROSS, 0
     block = get_block(block_name)
+    if block.reruns:                                   # it uses a reading, and gives a picture of many
+        return _USE, 0
     if block.kind in ("recipe", "primitive") or block_name in PAIRS:
         return _OPTICS, 0
     gives = {_inner(p.type) for p in block.outputs}
@@ -146,7 +177,7 @@ def column_of(block_name: str) -> Tuple[int, int]:
                         ({"trace"}, (_TRACE, 0)), ({"detector_reading"}, (_READ, 0)), ({"picture"}, (_READ, 1))):
         if gives & types:
             return cell
-    return (_PLACED, 0) if block_name == "places_of" else (_USE, 0)
+    return (_PLACED, 0) if block_name in ("places_of", "length_of", "angle_of", "number_of") else (_USE, 0)
 
 
 def _upstream(doc: Dict[str, Any]) -> Dict[str, Set[str]]:
@@ -169,7 +200,7 @@ def arrange(doc: Dict[str, Any], height: Callable[[Dict[str, Any]], float]) -> T
     index = {nid: k for k, nid in enumerate(nodes)}
     ups: Dict[str, Set[str]] = {k: set() for k in slots}
     ups.update({k: {u for u in v if u in nodes} for k, v in _upstream(doc).items()})
-    axes = [n for n in nodes if n not in slots and is_axis(nodes[n]["block"])]
+    axes = [n for n in nodes if n not in slots and (is_axis(nodes[n]["block"]) or nodes[n]["block"] in ON_AXES)]
 
     def was(nid: str, i: int) -> float:
         at = nodes[nid].get("at")
@@ -245,10 +276,25 @@ def arrange(doc: Dict[str, Any], height: Callable[[Dict[str, Any]], float]) -> T
         rows.append({"y": y, "height": h})
         y += h + ROW_GAP + (0.0 if len(rows) > 1 else HEADINGS)
     count = max(len(layout.columns), 1 + max((c for _, c in cell.values()), default=0))
-    columns = [{"x": LEFT + c * (NODE_WIDTH + COLUMN_GAP), "width": NODE_WIDTH,
-                "title": layout.columns[c] if c < len(layout.columns) else ""} for c in range(count)]
-    at = {n: [columns[c]["x"], rows[r]["y"]] for n, (r, c) in cell.items()}
-    return Table(at, cell, columns, rows)
+    title = lambda c: layout.columns[c] if c < len(layout.columns) else ""  # noqa: E731
+    columns = [{"x": LEFT + c * (NODE_WIDTH + COLUMN_GAP), "width": NODE_WIDTH, "title": title(c)} for c in range(count)]
+    page = {n: given_page(nodes[n]) or page_of_column(0 if r == 0 else c, count) for n, (r, c) in cell.items()}
+    last = max([page_of_column(count - 1, count), *page.values()])
+    pages: List[List[Dict[str, Any]]] = []
+    for p in range(1, last + 1):                      # a page's own columns, from its left: its share, and any put on it
+        mine = sorted({c for c in range(count) if page_of_column(c, count) == p}
+                      | {c for n, (r, c) in cell.items() if page[n] == p and r > 0})
+        pages.append([{"x": LEFT + k * (NODE_WIDTH + COLUMN_GAP), "width": NODE_WIDTH, "title": title(c), "column": c}
+                      for k, c in enumerate(mine or [0])])
+    x_of = {(p + 1, c["column"]): c["x"] for p, cols in enumerate(pages) for c in cols}
+    at = {n: [x_of[(page[n], c)] if r > 0 else LEFT + c * (NODE_WIDTH + COLUMN_GAP), rows[r]["y"]]
+          for n, (r, c) in cell.items()}
+    if any(r == 0 for r, _ in cell.values()):         # row 1 on a page: its axes side by side from the left
+        for p in range(1, last + 1):
+            for k, n in enumerate(sorted((n for n, (r, _) in cell.items() if r == 0 and page[n] == p),
+                                         key=lambda n: cell[n][1])):
+                at[n] = [LEFT + k * (NODE_WIDTH + COLUMN_GAP), rows[0]["y"]]
+    return Table(at, cell, columns, rows, page, pages)
 
 
 def route(table: Table, wires: List[Dict[str, Any]]) -> List[Optional[List[float]]]:
@@ -261,15 +307,18 @@ def route(table: Table, wires: List[Dict[str, Any]]) -> List[Optional[List[float
     out: List[Optional[List[float]]] = []
     for w in wires:
         src, dst = w["from"].split(".", 1)[0], w["to"].split(".", 1)[0]
-        (r1, c1), (r2, c2) = table.cell[src], table.cell[dst]
-        if c2 == c1 + 1:
+        if table.page.get(src, 1) != table.page.get(dst, 1):
+            out.append(None)                           # between pages: a flag at each end, no line
+            continue
+        x1, x2 = table.at[src][0], table.at[dst][0]
+        r1, r2 = table.cell[src][0], table.cell[dst][0]
+        if abs(x2 - x1 - (NODE_WIDTH + COLUMN_GAP)) < 1e-6:
             out.append(None)
             continue
         lane = lanes.setdefault(w["from"], len(lanes))
-        x1 = table.columns[c1]["x"] + NODE_WIDTH + CLEAR + 5 * (lane % 4)
-        x2 = table.columns[c2]["x"] - CLEAR - 5 * (lane % 4)
-        out.append([x1, table.rows[max(r1, r2, 1)]["y"] - 10 - 5 * (lane % 6), x2])
+        out.append([x1 + NODE_WIDTH + CLEAR + 5 * (lane % 4), table.rows[max(r1, r2, 1)]["y"] - 10 - 5 * (lane % 6),
+                    x2 - CLEAR - 5 * (lane % 4)])
     return out
 
 
-__all__ = ["DETECTORS", "LAYOUTS", "LIGHTS", "Layout", "Table", "arrange", "column_of", "is_axis", "layout_of", "route"]
+__all__ = ["DETECTORS", "LAYOUTS", "LIGHTS", "ON_AXES", "PAGE_COLUMNS", "PAGE_TITLES", "given_page", "page_of_column", "Layout", "Table", "arrange", "column_of", "is_axis", "layout_of", "route"]

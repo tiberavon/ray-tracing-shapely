@@ -33,6 +33,10 @@ inputs, so the two cannot disagree.
 ``"layout"``, optional, names the table the canvas keeps the nodes in
 (`graph.layout`): how the graph is drawn, not what it computes.
 
+``"pages"``, optional, are the pages' titles, and a node's ``"page"`` (from 1)
+the page a person put it on (`graph.layout`): drawing only, as the layout is.
+A wire between two pages is the same wire.
+
 ``"slots"``, optional, are a template's blanks (`graph.templates`): blocks
 still to be chosen. A graph with one is not finished.
 
@@ -184,6 +188,7 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
 
     With ``complete=False`` a required input not yet given is let pass: a graph
     being drawn is checked so, every other refusal the same (the editor's rule).
+    A block's old name, or an input's, is replaced, in the document, by its current one.
 
     Raises:
         GraphError: If anything in the document is refused, with the node, the
@@ -204,12 +209,18 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
         if nid in nodes:
             raise GraphError(f"nodes[{k}]: two nodes have the id {nid!r}")
         try:
-            get_block(node.get("block"))
+            node["block"] = get_block(node.get("block")).name       # an old name is put right
         except BlockTypeError as e:
             raise GraphError(f"{nid}: {e}") from None
         if not isinstance(node.get("inputs", {}), dict):
             raise GraphError(f"{nid}: inputs must be an object of input name -> value")
+        page = node.get("page")
+        if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
+            raise GraphError(f"{nid}: page must be a whole number from 1, got {page!r}")
         nodes[nid] = node
+    titles = doc.get("pages")
+    if titles is not None and not (isinstance(titles, list) and all(isinstance(t, str) for t in titles)):
+        raise GraphError(f"pages must be a list of the pages' titles, got {titles!r}")
 
     _check_slots(doc.get("slots"), nodes, complete)
 
@@ -217,6 +228,11 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
     for nid, node in nodes.items():
         block = get_block(node["block"])
         ports = {p.name: p for p in block.inputs}
+        if any(old in node.get("inputs", {}) for old in block.old_names):      # an input's old name is put right
+            try:
+                node["inputs"] = block.renamed(node["inputs"])
+            except BlockTypeError as e:
+                raise GraphError(f"{nid}: {e}") from None
         inputs = node.get("inputs", {})
         unknown = sorted(set(inputs) - set(ports))
         if unknown:
@@ -251,7 +267,59 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
             raise GraphError(f"the wires make a cycle through {', '.join(stuck)}")
         order.append(ready[0])
         done.add(ready[0])
+    if complete:
+        for nid, node in nodes.items():
+            if get_block(node["block"]).reruns:
+                rerun_of(doc, nid, order)
     return order
+
+
+def rerun_of(doc: Dict[str, Any], nid: str, order: List[str]) -> Tuple[str, str, List[str]]:
+    """What a node that works the graph out again (`blocks.sweep`) changes, and what that reaches on the way to it.
+
+    Returns:
+        The node changed, its input, and the nodes to run again, in order: that one, and those after it that come before ``nid``.
+
+    Raises:
+        GraphError: An input that is not there, is wired, does not take the values, or does not lead to ``nid``.
+    """
+    nodes = {n["id"]: n for n in doc["nodes"]}
+    given = nodes[nid].get("inputs") or {}
+    where, text = f"{nid}.change", given["change"]
+    for k in ("change", "first", "last"):
+        if any(True for _ in wires_of(given[k])):
+            raise GraphError(f"{nid}.{k}: it is written here, not wired")
+    target, _, name = text.partition(".")
+    if target not in nodes or target == nid:
+        raise GraphError(f"{where}: {text!r}: no node {target!r}; write it node.input; nodes: "
+                         f"{', '.join(n for n in nodes if n != nid)}")
+    block = get_block(nodes[target]["block"])
+    name = block.old_names.get(name, name)
+    port = next((p for p in block.inputs if p.name == name), None)
+    if port is None:
+        raise GraphError(f"{where}: {text!r}: {block.name} has no input {name!r}; inputs: {', '.join(p.name for p in block.inputs)}")
+    if any(True for _ in wires_of((nodes[target].get("inputs") or {}).get(name))):
+        raise GraphError(f"{where}: {text} is wired: change what feeds it")
+    for end in ("first", "last"):
+        _check_literal(f"{nid}.{end}", given[end], port.type)
+
+    feeds = {n: {wire_source(w)[0] for v in (nodes[n].get("inputs") or {}).values() for w in wires_of(v)} for n in nodes}
+
+    def before(n: str) -> set:
+        seen, todo = set(), [n]
+        while todo:
+            for u in feeds[todo.pop()] - seen:
+                seen.add(u)
+                todo.append(u)
+        return seen
+    up = before(nid)
+    if target not in up:
+        raise GraphError(f"{where}: {text}: {target} does not lead to what {nid} watches")
+    again = [n for n in order if n in up and (n == target or target in before(n))]
+    nested = [n for n in again if get_block(nodes[n]["block"]).reruns]
+    if nested:
+        raise GraphError(f"{nid}: {nested[0]} is between {text} and here, and works things out again itself")
+    return target, name, again
 
 
 def new_graph(notes: str = "") -> Dict[str, Any]:
@@ -275,4 +343,4 @@ def save_graph(doc: Dict[str, Any], path: Union[str, Path]) -> Path:
 
 
 __all__ = ["GRAPH_VERSION", "GraphError", "SUPPORTED_VERSIONS", "check_graph", "free_id", "is_wire", "load_graph",
-           "new_graph", "save_graph", "wire_source", "wires_of"]
+           "new_graph", "rerun_of", "save_graph", "wire_source", "wires_of"]

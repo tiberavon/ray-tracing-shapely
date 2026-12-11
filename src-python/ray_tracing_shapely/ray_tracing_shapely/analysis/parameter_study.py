@@ -62,8 +62,8 @@ TRANSFORMS: Tuple[str, ...] = ("rotate_deg", "move_x", "move_y")
 MEASURES: Tuple[str, ...] = ("power", "share", "centroid", "profile")
 #: How many points one study may have.
 MAX_POINTS = 400
-#: Source types, by the JavaScript simulator's names.
-SOURCE_TYPES: Tuple[str, ...] = ("AngleSource", "PointSource", "Beam", "SingleRay", "RaySetSource")
+#: Source types, the JavaScript simulator's and this package's own.
+SOURCE_TYPES: Tuple[str, ...] = ("AngleSource", "PointSource", "Beam", "FlatLamp", "RoundLamp", "SingleRay", "RaySetSource")
 
 
 class StudyError(ValueError):
@@ -385,13 +385,14 @@ def read_detector(scene: Any, result: Any, detector: str, *, profile: bool = Fal
     Returns:
         ``power`` (the detector's own: a `Detector`'s is signed by the crossing's direction,
         a `Photodetector`'s is the absorbed power, C-DET-01), ``emitted`` (the sources' rays' brightness at their
-        start), ``share`` (power over emitted), ``centroid`` (the power-weighted mean distance
+        start), ``share`` (power over emitted), ``mW`` (its share of the lamps' power, if each light of the scene has one), ``centroid`` (the power-weighted mean distance
         from the detector's ``p1``, None without hits), ``hits``, and with ``profile`` the power
         in each of the detector's bins (``bin_size`` along it, from ``p1``).
     """
     det = next((o for o in scene.objs if getattr(o, "name", None) == detector), None)
     if det is None or not hasattr(det, "get_hit_records"):
         raise StudyError(f"no detector named {detector!r} in the scene")
+    from ..optical_elements.sources import lamps_power  # noqa: PLC0415
     records = det.get_hit_records()
     emitted = sum(s.brightness_s + s.brightness_p for s in result.segments
                   if getattr(s, "parent_uuid", None) is None)
@@ -400,6 +401,9 @@ def read_detector(scene: Any, result: Any, detector: str, *, profile: bool = Fal
     centroid = (sum(w * r["position"] for w, r in zip(weights, records)) / total) if total else None
     out: DetectorReading = {"power": det.power, "emitted": emitted, "share": det.power / emitted if emitted else None,
                            "centroid": centroid, "hits": len(records)}
+    total_mw = lamps_power(scene)
+    if total_mw is not None and emitted:
+        out["mW"] = det.power / emitted * total_mw
     if profile:
         bins = det.bin_count if det.bin_size > 0 else 0
         values = [0.0] * bins

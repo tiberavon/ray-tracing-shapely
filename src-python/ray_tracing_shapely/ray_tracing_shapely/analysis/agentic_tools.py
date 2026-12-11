@@ -944,7 +944,7 @@ def list_detectors() -> Dict[str, Any]:
 
 
 #: The scene objects that emit rays, by type.
-SOURCE_TYPES = ('AngleSource', 'PointSource', 'Beam', 'SingleRay', 'RaySetSource')
+SOURCE_TYPES = ('AngleSource', 'PointSource', 'Beam', 'FlatLamp', 'RoundLamp', 'SingleRay', 'RaySetSource')
 
 
 def list_sources() -> Dict[str, Any]:

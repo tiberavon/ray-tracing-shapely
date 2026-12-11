@@ -100,13 +100,15 @@ def _graph_class() -> type:
     return GraphCanvas
 
 
-def graph_editor(doc: Optional[Dict[str, Any]] = None, path: Optional[str] = None, runner: Any = None) -> Any:
+def graph_editor(doc: Optional[Dict[str, Any]] = None, path: Optional[str] = None, runner: Any = None,
+                 preview: bool = True) -> Any:
     """A graph editor widget over the document `doc`, or over the graph file at `path`.
 
-    `runner` is what **Run** uses (`GraphRunner`; give it an executor for long nodes). Needs the
+    `runner` is what **Run** uses (`GraphRunner`; give it an executor for long nodes). `preview`: the optics drawn live
+    under the canvas as they are added (`graph.preview`); the page's **Preview** button turns it off. Needs the
     ``widgets`` extra.
     """
-    return _graph_class()(GraphEditor(doc, path=path, runner=runner))
+    return _graph_class()(GraphEditor(doc, path=path, runner=runner, preview=preview))
 
 
 _ESM = r"""
@@ -198,6 +200,10 @@ function toValue(t, raw) {
   if (s === "") return null;
   const k = t.type === "optional" ? t.of.type : t.type;
   if (k === "number" || k === "integer") { const n = Number(s); return Number.isNaN(n) ? s : n; }
+  if (k === "quantity" && /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) {    // a bare number: in the unit the field asks for
+    const unit = (t.type === "optional" ? t.of : t).unit;
+    return unit ? `${s} ${unit}` : s;
+  }
   if (["quantity", "text", "rayfile", "profile", "trace", "rayfile_slice"].includes(k)) return s;
   try { return JSON.parse(s); } catch (e) { return s; }
 }
@@ -211,8 +217,9 @@ function briefValue(v) {
 const cut = (text, room) => text.length <= room ? text : text.slice(0, room - 1) + "…";
 const shownValue = (v) => v === null || v === undefined ? "" : (typeof v === "string" ? v : JSON.stringify(v));
 
-// A form field for an input; calls done(value), null for "the block's default".
-function field(p, done) {
+// A form field for an input; calls done(value, raw text), null for "the block's default". ``key`` names it, so a redraw
+// finds it again (focus, what is being typed); ``typed`` is text refused, shown in place of the value.
+function field(p, done, key = "", typed = null) {
   const t = p.type.type === "optional" ? p.type.of : p.type;
   const dflt = p.required ? "required" : `default: ${shownValue(p.default) || "none"}`;
   if (t.type === "bool" || t.type === "choice") {
@@ -224,24 +231,45 @@ function field(p, done) {
     s.addEventListener("change", () => done(s.value === "" ? null : opts[Number(s.value)]));
     return s;
   }
+  if (Array.isArray(p.choices)) {                     // worked out by the block from its other inputs, on each change
+    const opts = p.choices.slice();
+    const gone = p.value != null && !opts.includes(p.value);
+    if (gone) opts.push(p.value);
+    const s = el("select", { "data-key": key, class: gone ? "rg-refused" : "" },
+      el("option", { value: "" }, `(${p.required ? "required" : "default: " + (shownValue(p.default) || "the first")})`),
+      opts.map((o, i) => el("option", { value: String(i) }, gone && i === opts.length - 1 ? `${o} (not offered now)` : String(o))));
+    const at = opts.findIndex((o) => o === p.value);
+    s.value = at < 0 ? "" : String(at);
+    s.addEventListener("change", () => done(s.value === "" ? null : opts[Number(s.value)]));
+    return s;
+  }
+  if (p.choices && p.choices.error) {
+    const i = field({ ...p, choices: undefined }, done, key, typed);
+    return el("span", {}, i, el("div", { class: "rg-hint" }, `no list yet: ${p.choices.error}`));
+  }
   if (t.type === "position" || t.type === "direction") {
     const v = Array.isArray(p.value) ? p.value : ["", ""];
-    const xi = el("input", { type: "number", step: "any", value: shownValue(v[0]), placeholder: "x" });
-    const yi = el("input", { type: "number", step: "any", value: shownValue(v[1]), placeholder: "y" });
+    const xi = el("input", { type: "number", step: "any", value: shownValue(v[0]), placeholder: "x", "data-key": key + ".x" });
+    const yi = el("input", { type: "number", step: "any", value: shownValue(v[1]), placeholder: "y", "data-key": key + ".y" });
     const go = () => done(xi.value === "" && yi.value === "" ? null : [Number(xi.value), Number(yi.value)]);
     xi.addEventListener("change", go); yi.addEventListener("change", go);
     return el("span", { class: "rg-pair" }, xi, yi);
   }
   const long = ["list", "json", "glass_vertex", "scene_entry", "scene"].includes(t.type);
   const i = el(long ? "textarea" : "input", { type: long ? undefined : "text", rows: long ? 2 : undefined,
-    value: shownValue(p.value), placeholder: t.type === "quantity" && p.required ? `in ${t.unit}` : dflt });
-  i.addEventListener("change", () => done(toValue(p.type, i.value)));
+    value: typed === null ? shownValue(p.value) : typed, "data-key": key, class: typed === null ? "" : "rg-refused",
+    placeholder: t.type === "quantity" && p.required ? `in ${t.unit}` : dflt });
+  if (long) i.value = typed === null ? shownValue(p.value) : typed;       // a textarea's value is not an attribute
+  i.addEventListener("change", () => done(toValue(p.type, i.value), i.value));
   return i;
 }
 
 function render({ model, el: root }) {
   const send = (m) => model.send(m);
-  const memo = { filter: "", path: null, notebook: "", wire: null, vb: null };
+  const memo = { filter: "", path: null, notebook: "", wire: null, vb: null, typed: null,   // typed: {key, raw, error} refused
+                 page: 1, followed: null };                    // the page shown; the selection it last went to
+  const onPage = (x) => (x.page || 1) === memo.page;
+  const pageCols = (t) => (t.pages && (t.pages[memo.page - 1] || t.pages[0])) || t.columns;
   let drag = null;
   let canvasBox = null, svg = null;
   const cur = () => model.get("state");
@@ -251,15 +279,17 @@ function render({ model, el: root }) {
     const p = pt.matrixTransform(m || svg.getScreenCTM().inverse()); return { x: p.x, y: p.y }; };
 
   function fit(s) {
-    if (!s.nodes.length && !s.table) return [0, 0, 900, 480];
-    const xs = s.nodes.flatMap((n) => [n.at[0], n.at[0] + W]);
-    const ys = s.nodes.flatMap((n) => [n.at[1], n.at[1] + nodeHeight(n)]);
-    for (const b of s.slots || []) { xs.push(b.at[0], b.at[0] + W); ys.push(b.at[1], b.at[1] + SLOT); }
-    if (s.table) {                                      // the whole table: the same view of every graph of a layout
-      const end = s.table.columns[s.table.columns.length - 1];
-      xs.push(s.table.columns[0].x - 10, end.x + end.width + 10); ys.push(s.table.rows[0].y - 26);
+    const shown = s.nodes.filter(onPage), blanks = (s.slots || []).filter(onPage);
+    if (!shown.length && !blanks.length && !s.table) return [0, 0, 900, 480];
+    const xs = shown.flatMap((n) => [n.at[0], n.at[0] + W]);
+    const ys = shown.flatMap((n) => [n.at[1], n.at[1] + nodeHeight(n)]);
+    for (const b of blanks) { xs.push(b.at[0], b.at[0] + W); ys.push(b.at[1], b.at[1] + SLOT); }
+    if (s.table) {                                      // the whole page: the same view of every graph of a layout
+      const cols = pageCols(s.table), end = cols[cols.length - 1];
+      xs.push(cols[0].x - 40, end.x + end.width + 40); ys.push(s.table.rows[0].y - 26);
     }
-    for (const w of s.wires || []) if (w.via) xs.push(w.via[2]);   // a wire round the left edge
+    if (!xs.length) return [0, 0, 900, 480];
+    for (const w of s.wires || []) if (w.via && w.pages[0] === memo.page) xs.push(w.via[2]);   // a wire round the left edge
     const x0 = Math.min(...xs) - 30, y0 = Math.min(...ys) - 30;
     const w = Math.max(Math.max(...xs) - x0 + 30, 400), h = Math.max(Math.max(...ys) - y0 + 30, 240);
     return [x0, y0, w, Math.max(h, w * 0.45)];
@@ -276,14 +306,15 @@ function render({ model, el: root }) {
       canvasBox.focus();
       canvasBox.setPointerCapture(evt.pointerId);
       const p = toSvg(evt), t = evt.target;
+      const flag = t.closest && t.closest(".rg-flag");
+      if (flag) {                                       // a wire's end on another page: go there, to what is at its end
+        drag = null; goTo(Number(flag.dataset.page), flag.dataset.id); return;
+      }
       const out = t.closest && t.closest(".rg-out"), wire = t.closest && t.closest(".rg-wire-hit"),
             node = t.closest && t.closest(".rg-node");
       if (out) {
         drag = { kind: "wire", from: out.dataset.end, start: portOf(out), now: p };
-        const n = byId()[out.dataset.end.split(".")[0]];
-        const port = n && n.outputs.find((o) => o.name === out.dataset.end.split(".")[1]);
-        for (const e of svg.querySelectorAll(".rg-in"))
-          if (port && port.targets.includes(e.dataset.end)) e.classList.add("rg-ok");
+        light(drag.from);
       } else if (wire) {
         memo.wire = { to: wire.dataset.to, index: wire.dataset.index === "" ? null : Number(wire.dataset.index),
                       from: wire.dataset.from };
@@ -302,6 +333,16 @@ function render({ model, el: root }) {
         memo.vb = [drag.vb[0] - dx, drag.vb[1] - dy, drag.vb[2], drag.vb[3]]; setViewBox(); return;
       }
       drag.now = toSvg(evt);
+      if (drag.kind === "wire") {                       // over a page's tab: that page opens, the wire still in hand
+        const under = document.elementFromPoint(evt.clientX, evt.clientY);
+        const tab = under && under.closest && under.closest(".rg-tab");
+        if (tab && Number(tab.dataset.page) !== memo.page) {
+          memo.page = Number(tab.dataset.page); memo.vb = null; paint(cur()); light(drag.from);
+          drag.start = { x: memo.vb[0], y: memo.vb[1] + memo.vb[3] / 2 };          // it comes in from the page's left
+          for (const t of root.querySelectorAll(".rg-tab")) t.classList.toggle("rg-tab-on", t === tab);
+          return;
+        }
+      }
       if (drag.kind === "node") {
         drag.g.setAttribute("transform", `translate(${drag.now.x - drag.start.x} ${drag.now.y - drag.start.y})`);
       } else if (drag.kind === "wire") {
@@ -317,6 +358,12 @@ function render({ model, el: root }) {
       if (d.kind === "pan") {
         if (d.moved * scale < 3) { memo.wire = null; send({ type: "select", id: null }); }
         return;
+      }
+      const dropped = document.elementFromPoint(evt.clientX, evt.clientY);
+      const tab = dropped && dropped.closest && dropped.closest(".rg-tab");
+      if (d.kind === "node" && tab) {                   // a node dropped on a tab goes to that page
+        d.g.removeAttribute("transform");
+        send({ type: "page", id: d.id, page: Number(tab.dataset.page) }); return;
       }
       if (d.kind === "node") {
         const dx = d.now.x - d.start.x, dy = d.now.y - d.start.y, n = byId()[d.id] || slotById(d.id);
@@ -350,18 +397,47 @@ function render({ model, el: root }) {
     return canvasBox;
   }
   const portOf = (e) => ({ x: Number(e.getAttribute("cx")), y: Number(e.getAttribute("cy")) });
+  function light(from) {                               // the inputs a wire from this output may go to
+    const [nid, name] = from.split("."), n = byId()[nid], port = n && n.outputs.find((o) => o.name === name);
+    for (const e of svg.querySelectorAll(".rg-in")) if (port && port.targets.includes(e.dataset.end)) e.classList.add("rg-ok");
+  }
+  function goTo(page, id) {                            // a page shown, and a node on it selected
+    memo.page = page; memo.vb = null; memo.followed = id || null;
+    redraw();
+    if (id) send({ type: "select", id });
+  }
+  // The page's tabs: each with the wires that come into it and go out of it, a node dropped on one goes there.
+  function tabs(s) {
+    const pages = s.pages || [{ page: 1, title: "Page 1", in: 0, out: 0 }];
+    if (pages.length < 2 && !memo.extra && memo.page === 1) return null;
+    const all = memo.page > pages.length ? [...pages, { page: memo.page, title: "a new page", in: 0, out: 0 }] : pages;
+    return el("div", { class: "rg-row rg-tabs" },
+      all.map((p) => el("button", { class: "rg-tab" + (p.page === memo.page ? " rg-tab-on" : ""), "data-page": p.page,
+        title: `${p.in} wire(s) in, ${p.out} out; drop a node here to put it on this page; double-click to rename`,
+        onclick: () => { memo.page = p.page; memo.vb = null; redraw(); },
+        ondblclick: () => { const t = prompt("The page's title", p.title); if (t !== null) send({ type: "rename_page", page: p.page, title: t }); } },
+        `${p.page} · ${p.title}`, (p.in || p.out) ? el("span", { class: "rg-tab-wires" }, ` →${p.in} ${p.out}→`) : "")),
+      !s.layout && el("button", { class: "rg-tab", title: "a new page: what is added now goes on it",
+        onclick: () => { memo.page = pages.length + 1; memo.extra = true; memo.vb = null; redraw(); } }, "+"));
+  }
+  // A wire's end whose other end is on another page: a flag naming that page, which goes there.
+  function flag(x, y, page, id, right) {
+    return svgEl("text", { x, y: y + 4, class: "rg-flag", "data-page": page, "data-id": id, "text-anchor": right ? "start" : "end" },
+      right ? `▸ p${page}` : `p${page} ▸`, svgEl("title", {}, `on page ${page}: ${id}; click to go there`));
+  }
 
   // A layout's table, under the nodes: a strip a column with its heading, and row 1, the axes'.
   function tableGround(t) {
-    const g = svgEl("g", { class: "rg-table" }), last = t.rows[t.rows.length - 1], end = t.columns[t.columns.length - 1];
+    const cols = pageCols(t);
+    const g = svgEl("g", { class: "rg-table" }), last = t.rows[t.rows.length - 1], end = cols[cols.length - 1];
     const axes = t.rows[0], top = axes.y + axes.height + 8, bottom = last.y + last.height + 12;
-    for (const c of t.columns) {
+    for (const c of cols) {
       g.append(svgEl("rect", { x: c.x - 10, y: top, width: c.width + 20, height: bottom - top, rx: 6, class: "rg-column" }),
                svgEl("text", { x: c.x, y: top + 17, class: "rg-column-title" }, c.title));
     }
-    g.append(svgEl("rect", { x: t.columns[0].x - 10, y: axes.y - 24, width: end.x + end.width + 20 - t.columns[0].x,
+    g.append(svgEl("rect", { x: cols[0].x - 10, y: axes.y - 24, width: end.x + end.width + 20 - cols[0].x,
                              height: axes.height + 28, rx: 6, class: "rg-axes" }),
-             svgEl("text", { x: t.columns[0].x, y: axes.y - 8, class: "rg-column-title" }, "axes"));
+             svgEl("text", { x: cols[0].x, y: axes.y - 8, class: "rg-column-title" }, "axes"));
     return g;
   }
 
@@ -373,7 +449,7 @@ function render({ model, el: root }) {
     const nodes = byId(), wires = svgEl("g", {}), boxes = svgEl("g", {});
     for (const w of s.wires) {
       const [src, out] = w.from.split("."), [dst, inp] = w.to.split(".");
-      if (!nodes[src] || !nodes[dst]) continue;
+      if (!nodes[src] || !nodes[dst] || w.pages[0] !== memo.page || w.pages[1] !== memo.page) continue;
       const a = portAt(nodes[src], "out", out), b = portAt(nodes[dst], "in", inp, w.index || 0);
       const d = w.via ? viaPath(a, b, w.via) : wirePath(a, b);
       const on = memo.wire && memo.wire.to === w.to && memo.wire.index === w.index && memo.wire.from === w.from;
@@ -384,7 +460,7 @@ function render({ model, el: root }) {
                                    "data-index": w.index === null ? "" : w.index },
                          svgEl("title", {}, `${w.net}: ${w.from} \u2192 ${w.to}`)));
     }
-    for (const n of s.nodes) {
+    for (const n of s.nodes.filter(onPage)) {
       const g = svgEl("g", { class: "rg-node" + (s.selected === n.id ? " rg-selected" : ""), "data-id": n.id });
       const [x, y] = n.at, h = nodeHeight(n);
       g.append(svgEl("rect", { x, y, width: W, height: h, rx: 5, class: "rg-box rg-" + n.kind }));
@@ -404,6 +480,8 @@ function render({ model, el: root }) {
           const c = svgEl("circle", { cx: at.x, cy: at.y, r: 5, class: "rg-in" + (p.list ? " rg-list" : ""),
                                       "data-end": `${n.id}.${p.name}`, style: `stroke: ${wireColour(net)}` });
           c.append(svgEl("title", {}, `${p.name}: ${typeText(p.type)}` + (p.doc ? `\n${p.doc}` : "")));
+          const there = nodes[source.split(".")[0]];
+          if (there && there.page !== n.page) g.append(flag(at.x - 28, at.y, there.page, there.id, false));
           g.append(c, wireNumber(at.x - 17, at.y, net),
             svgEl("text", { x: at.x + 9, y: at.y + 4, class: "rg-port" }, cut(`${p.name} \u2190 ${p.from_names[k]}`, 31),
               svgEl("title", {}, `${p.name} \u2190 ${source}` + (p.doc ? `\n${p.doc}` : ""))));
@@ -426,12 +504,14 @@ function render({ model, el: root }) {
         g.append(c, svgEl("text", { x: at.x - 9, y: at.y + 4, class: "rg-port rg-port-out" }, feeds(p),
                           svgEl("title", {}, [p.name, ...(p.to || []).map((e) => `\u2192 ${e}`)].join("\n"))));
         if (p.net) g.append(wireNumber(at.x + 17, at.y, p.net));
+        const away = (p.to || []).map((e) => nodes[e.split(".")[0]]).filter((m) => m && m.page !== n.page);
+        if (away.length) g.append(flag(at.x + 28, at.y, away[0].page, away[0].id, true));
       });
       if (n.picture) g.append(svgEl("image", { x: x + 4, y: y + portsHeight(n), width: W - 8, height: PICTURE - 4,
                                               href: pictureUrl(n.picture), class: "rg-picture" }));
       boxes.append(g);
     }
-    for (const b of s.slots || []) {                     // a template's blank: click it to choose its block
+    for (const b of (s.slots || []).filter(onPage)) {    // a template's blank: click it to choose its block
       const [x, y] = b.at;
       const g = svgEl("g", { class: "rg-node rg-slot" + (s.selected === b.id ? " rg-selected" : ""), "data-id": b.id });
       g.append(svgEl("rect", { x, y, width: W, height: SLOT, rx: 5, class: "rg-box" }),
@@ -448,20 +528,45 @@ function render({ model, el: root }) {
       const f = memo.filter.toLowerCase();
       list.replaceChildren(...s.palette.map((group) => {
         const blocks = group.blocks.filter((b) => !f || b.name.toLowerCase().includes(f));
-        return blocks.length ? el("div", {}, el("div", { class: "rg-group" }, group.kind + "s"),
+        return blocks.length ? el("div", {}, el("div", { class: "rg-group" }, group.title || group.kind + "s"),
           blocks.map((b) => el("button", { class: "rg-tool", title: b.doc, onclick: () => {
             const blank = s.selected && slotById(s.selected);
             if (blank && blank.blocks.some((x) => x.name === b.name)) {       // a blank is selected: this fills it
               send({ type: "choose", id: blank.id, block: b.name }); return;
             }
             const vb = memo.vb || [0, 0, 900, 480];
-            send({ type: "add", block: b.name, at: [Math.round(vb[0] + vb[2] / 2 - W / 2), Math.round(vb[1] + vb[3] / 3)] });
+            send({ type: "add", block: b.name, page: memo.page, at: [Math.round(vb[0] + vb[2] / 2 - W / 2), Math.round(vb[1] + vb[3] / 3)] });
           } }, b.name))) : null;
       }));
     };
     fill();
     return [el("input", { type: "search", placeholder: "Find a block", value: memo.filter,
                           oninput: (e) => { memo.filter = e.target.value; fill(); } }), list];
+  }
+
+  // Which page a node is on: the layout's, one of the pages, or a new one.
+  function pageChoice(s, x) {
+    const pages = s.pages || [];
+    if (pages.length < 2 && !memo.extra && !s.layout) return null;
+    const c = el("select", { title: "the page this node is drawn on; a wire to another page is the same wire",
+                             onchange: (e) => send({ type: "page", id: x.id, page: e.target.value === "" ? null : Number(e.target.value) }) },
+      s.layout && el("option", { value: "" }, `the layout's (now ${x.page})`),
+      pages.map((p) => el("option", { value: String(p.page) }, `${p.page} · ${p.title}`)),
+      el("option", { value: String(pages.length + 1) }, "a new page"));
+    c.value = s.layout && !x.page_given ? "" : String(x.page || 1);
+    return el("label", { class: "rg-param" }, "Page", c);
+  }
+  // The outputs, on any page, that a wire into this input may come from.
+  function wireFrom(s, n, p) {
+    const end = `${n.id}.${p.name}`, t = p.type.type === "optional" ? p.type.of : p.type;
+    if (t.type === "json") return null;                // it takes anything: a list of every output says nothing
+    const from = s.nodes.flatMap((m) => m.outputs.filter((o) => (o.targets || []).includes(end))
+      .map((o) => ({ end: `${m.id}.${o.name}`, page: m.page }))).filter((f) => !p.wired.includes(f.end));
+    if (!from.length || (p.wired.length && !p.list)) return null;
+    return el("select", { class: "rg-wire-from", title: "wire it from an output, on this page or another",
+                          onchange: (e) => e.target.value && send({ type: "connect", from: e.target.value, to: end }) },
+      el("option", { value: "" }, p.wired.length ? "add a wire from…" : "wire from…"),
+      from.map((f) => el("option", { value: f.end }, f.page === n.page ? f.end : `${f.end} (page ${f.page})`)));
   }
 
   function inspector(s) {
@@ -475,6 +580,7 @@ function render({ model, el: root }) {
     if (blank) return el("div", {},
       el("div", { class: "rg-title" }, blank.id),
       el("div", { class: "rg-hint" }, `Choose ${blank.title}. It is wired to the rest as it goes in.`),
+      pageChoice(s, blank),
       el("div", { class: "rg-choices" }, blank.blocks.map((b) => el("button", { class: "rg-tool", title: b.doc,
         onclick: () => send({ type: "choose", id: blank.id, block: b.name }) }, b.name))),
       el("button", { class: "rg-danger", onclick: () => send({ type: "delete", id: blank.id }) }, "Leave it out"));
@@ -491,13 +597,18 @@ function render({ model, el: root }) {
         ? el("div", {}, p.wired.map((f, k) => el("div", { class: "rg-wired" }, `← ${f} `,
             el("button", { title: "remove the wire", onclick: () => send({ type: "disconnect", to: `${n.id}.${p.name}`,
                                                                           index: p.list ? k : null }) }, "×"))))
-        : field(p, (v) => send({ type: "set", id: n.id, input: p.name, value: v }));
-      return el("label", { class: "rg-param" }, label, body);
+        : field(p, (v, raw) => { memo.typed = { key: `${n.id}.${p.name}`, raw, sent: true };
+                                 send({ type: "set", id: n.id, input: p.name, value: v }); },
+                `${n.id}.${p.name}`, memo.typed && memo.typed.key === `${n.id}.${p.name}` && memo.typed.error ? memo.typed.raw : null);
+      const refused = memo.typed && memo.typed.key === `${n.id}.${p.name}` && memo.typed.error;
+      return el("label", { class: "rg-param" }, label, body, wireFrom(s, n, p),
+                refused && el("div", { class: "rg-error" }, memo.typed.error));
     });
     const name = el("input", { type: "text", value: n.id, onchange: (e) => send({ type: "rename", id: n.id, to: e.target.value }) });
     return el("div", {},
       el("label", { class: "rg-param" }, el("span", { class: "rg-title" }, "Node"), name),
       el("div", { class: "rg-type", title: n.origin || "" }, `${n.block} (${n.kind})`),
+      pageChoice(s, n),
       el("div", { class: "rg-doc" }, n.doc || ""),
       el("div", { class: "rg-runline rg-run-text-" + n.status }, n.status === "running" ? `running (${n.where})` : n.status),
       n.error && el("div", { class: "rg-error" }, n.error),
@@ -533,6 +644,20 @@ function render({ model, el: root }) {
       (s.templates || []).map((x) => el("option", { value: x.name }, x.title)));
   }
 
+  // The optics the graph makes, drawn live as blocks are added, and traced quickly where there is light (graph.preview).
+  function previewPanel(s) {
+    const p = s.preview;
+    if (!p) return null;
+    const waiting = (p.waiting || []).length ? `; waiting for inputs: ${p.waiting.join(", ")}` : "";
+    const said = p.drawn.length
+      ? `${p.drawn.join(", ")}${p.traced ? ", traced quickly" : ": no light yet"}${waiting}`
+      : `nothing to draw yet${waiting}`;
+    return el("div", { class: "rg-preview" },
+      el("div", { class: "rg-preview-head" }, el("b", {}, "Preview"), " ", el("span", { class: "rg-hint" }, said)),
+      p.error && el("div", { class: "rg-error" }, p.error),
+      p.picture && el("img", { src: pictureUrl(p.picture), class: "rg-full", alt: "the optics the graph makes" }));
+  }
+
   function toolbar(s) {
     const hosted = s.host === "vscode";              // the host keeps the file: no New, Open or Save here
     const path = el("input", { type: "text", list: "rg-files", value: memo.path ?? s.path ?? "design.graph.json",
@@ -543,6 +668,8 @@ function render({ model, el: root }) {
       el("button", { disabled: !s.can_undo, onclick: () => send({ type: "undo" }) }, "Undo"),
       el("button", { disabled: !s.can_redo, onclick: () => send({ type: "redo" }) }, "Redo"),
       el("button", { onclick: () => { memo.vb = fit(s); setViewBox(); } }, "Fit"),
+      el("button", { class: s.preview ? "rg-on" : "", title: "draw the optics live under the canvas, as blocks are added",
+                     onclick: () => send({ type: "preview", on: !s.preview }) }, "Preview"),
       layoutChoice(s), templateChoice(s),
       !hosted && [
         el("button", { onclick: () => { memo.path = null; memo.vb = null; send({ type: "new" }); } }, "New"),
@@ -560,6 +687,11 @@ function render({ model, el: root }) {
   function redraw() {
     const s = cur();
     if (!s || !s.nodes) { root.replaceChildren(el("div", {}, "…")); return; }
+    // the field being typed in, and what is in it: a redraw makes the form again, and must not take them away
+    const active = root.contains(document.activeElement) && document.activeElement.dataset
+      ? document.activeElement : null;
+    const keep = active && active.dataset.key
+      ? { key: active.dataset.key, value: active.value, from: active.selectionStart, to: active.selectionEnd } : null;
     canvas();
     paint(s);
     const status = [s.error && el("span", { class: "rg-error" }, s.error),
@@ -568,9 +700,18 @@ function render({ model, el: root }) {
                              : `${s.nodes.length} nodes; not finished: ${s.missing.join("; ")}`)];
     root.replaceChildren(el("div", { class: "rg" },
       toolbar(s),
-      el("div", { class: "rg-main" }, el("div", { class: "rg-left" }, palette(s)), canvasBox,
+      el("div", { class: "rg-main" }, el("div", { class: "rg-left" }, palette(s)),
+         el("div", { class: "rg-center" }, tabs(s), canvasBox, previewPanel(s)),
          el("div", { class: "rg-right" }, inspector(s))),
       el("div", { class: "rg-status" }, status)));
+    if (keep) {
+      const again = root.querySelector(`[data-key="${CSS.escape(keep.key)}"]`);
+      if (again) {
+        again.value = keep.value;
+        again.focus();
+        try { again.setSelectionRange(keep.from, keep.to); } catch (e) { /* a number field has no caret to set */ }
+      }
+    }
   }
   let pollTimer = null;
   const poll = () => {                         // a job is out: ask again until the run takes it on
@@ -581,7 +722,18 @@ function render({ model, el: root }) {
   model.on("change:state", () => {
     const s = cur();
     poll();
+    const count = (s.pages || []).length || 1;
+    if (count >= memo.page) memo.extra = false;            // a new page has its first node
+    if (memo.page > count + (memo.extra ? 1 : 0)) { memo.page = count; memo.vb = null; }
+    const sel = s.selected && (s.nodes.find((n) => n.id === s.selected) || (s.slots || []).find((b) => b.id === s.selected));
+    if (sel && s.selected !== memo.followed && (sel.page || 1) !== memo.page) { memo.page = sel.page || 1; memo.vb = null; }
+    memo.followed = s.selected || null;
     if (memo.wire && !s.wires.some((w) => w.to === memo.wire.to && w.from === memo.wire.from)) memo.wire = null;
+    if (memo.typed && memo.typed.sent) {        // the answer to a field's value: refused, it stays in the field with why
+      memo.typed.sent = false;
+      memo.typed.error = s.error || null;
+      if (!memo.typed.error) memo.typed = null;
+    }
     redraw();
   });
   redraw();
@@ -597,10 +749,22 @@ _CSS = r"""
 .rg-main { display: grid; grid-template-columns: 13em 1fr 17em; gap: 8px; align-items: start; }
 .rg-left { display: flex; flex-direction: column; gap: 4px; max-height: 560px; }
 .rg-blocks { overflow-y: auto; display: flex; flex-direction: column; }
-.rg-group { font-weight: 600; color: #555; margin: 6px 0 2px; text-transform: capitalize; }
+.rg-group { font-weight: 600; color: #555; margin: 8px 0 2px; border-bottom: 1px solid #ddd; }
+.rg-tabs { gap: 2px; margin-bottom: -1px; }
+.rg-tab { border: 1px solid #ccc; border-bottom: none; border-radius: 5px 5px 0 0; background: #f2f2f2; padding: 3px 10px; }
+.rg-tab-on { background: #fff; font-weight: 600; }
+.rg-tab-wires { color: #777; font-weight: normal; font-size: 11px; }
+.rg-flag { font-size: 10px; font-weight: 600; fill: #444; cursor: pointer; }
+.rg-flag:hover { fill: #2b6cb0; text-decoration: underline; }
+.rg-wire-from { margin-top: 2px; font-size: 11px; color: #555; }
 .rg-tool { text-align: left; display: block; width: 100%; }
 .rg-canvas { border: 1px solid #ccc; background: #fbfbfb; min-height: 360px; outline: none; }
 .rg-canvas:focus { border-color: #2b6cb0; }
+.rg-center { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.rg-preview { border: 1px solid #ccc; background: white; padding: 4px; }
+.rg-preview-head { font-size: 12px; margin-bottom: 2px; }
+.rg-preview img { display: block; width: 100%; max-height: 340px; object-fit: contain; border: none; }
+.rg-on { background: #2b6cb0; color: white; }
 .rg-canvas svg { width: 100%; height: 520px; display: block; touch-action: none; user-select: none; }
 .rg-box { fill: white; stroke: #888; stroke-width: 1; }
 .rg-box.rg-function { fill: #eef5ff; }
@@ -610,6 +774,7 @@ _CSS = r"""
 .rg-picture { pointer-events: none; }
 .rg-full { width: 100%; background: white; border: 1px solid #ddd; }
 .rg-selected .rg-box { stroke: #d69e2e; stroke-width: 2.5; }
+.rg-refused { border: 1px solid #c53030; background: #fff5f5; }
 .rg-head { font-weight: 600; font-size: 12px; }
 .rg-block { font-size: 10px; fill: #666; }
 .rg-port { font-size: 11px; fill: #333; }

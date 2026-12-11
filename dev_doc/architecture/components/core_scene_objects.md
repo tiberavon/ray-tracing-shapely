@@ -71,7 +71,7 @@ component implements them rather than consuming them.
 | Contract | This component's part |
 |---|---|
 | `C-CORE-01` | **Implements** it. Each object owns its physics. |
-| `C-CORE-02` | **Makes** it. A detector never ends a ray. A crossing that is not absorbed changes nothing on the detector and nothing on the ray. |
+| `C-CORE-02` | **Makes** it. A detector never ends a ray (a sensor that absorbs does: `C-DET-01`). A crossing that is not absorbed changes nothing on the detector and nothing on the ray. |
 | `C-DET-01` | **Makes** it. `Detector.power` is the signed flux across the line: both directions by default (`twoSided`, as the JavaScript simulator's), so light going both ways partly cancels; with `twoSided: false` only rays from the front (`absorbingSide`) meet it at all. A sensor's reading is `Photodetector.power`, the absorbed power, never negative. |
 | `C-HIT-01` | **Makes** it. A hit record carries wavelength and incidence angle. The angle recorded there is the angle at the detector, and is a different field from the one recorded on a ray when it hits a surface and stops. |
 | `C-BEAM-01` | **Makes** it. `emisAngle` is a full divergence angle. A negative value used to be accepted silently and flipped the sign of every ray's brightness; it now raises. |

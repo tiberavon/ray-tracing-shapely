@@ -33,6 +33,8 @@ import json
 import warnings
 
 import numpy as np
+import math
+
 import pytest
 
 pytest.importorskip("pint")
@@ -509,3 +511,36 @@ def test_probes_etendue_falls_where_light_is_stopped():
 def test_probes_a_beam_that_does_not_spread_has_no_etendue():
     found = _along()
     assert _of(found, "etendue") == [0.0] * 9 and "étendue" not in found["picture"].svg
+
+
+def test_a_round_detector_s_block_stands_on_an_axis_and_is_read():
+    from ray_tracing_shapely.blocks import call_block
+    axis = call_block("axis", {"point": [0, 10], "direction": [0, -1]})["axis"]
+    tube = call_block("RoundDetector", {"radius": "2 mm", "along": "10 mm", "name": "tube"}, {"axis": axis})["entry"]
+    assert tube["object"]["center"] == {"x": 0, "y": 0}
+    beam = call_block("Beam", {"p1": [-4, 10], "p2": [4, 10]})["entry"]
+    scene = call_block("assemble", {"entries": [tube, beam], "ray_density": 5})["scene"]
+    trace = call_block("trace", {}, {"scene": scene})["trace"]
+    assert call_block("detector_reading", {"detector": "tube"}, {"trace": trace})["reading"]["share"] == pytest.approx(0.5, abs=0.02)
+    parts = call_block("evenness", {"detector": "tube", "parts": 2}, {"trace": trace})["parts"]
+    assert parts[-1]["to"] == pytest.approx(4 * math.pi) and parts[1]["light"] == pytest.approx(0, abs=1e-9)
+    assert "<circle" in call_block("scene_view", {}, {"scene": scene, "trace": trace})["picture"].svg
+
+
+def test_assemble_is_told_how_many_rays_and_finds_the_density():
+    from ray_tracing_shapely.blocks.chain import launched
+    beam = call_block("Beam", {"p1": [-6, 3], "p2": [6, 3], "emisAngle": "3.8 deg", "name": "beam"})["entry"]
+    for wanted in (500, 20000):                       # a beam that spreads: its rays go as the density squared
+        scene = call_block("assemble", {"entries": [beam], "rays": wanted})["scene"]
+        assert launched(scene) == pytest.approx(wanted, rel=0.05)
+    with pytest.raises(BlockTypeError, match="rays or ray_density, not both"):
+        call_block("assemble", {"entries": [beam], "rays": 100, "ray_density": 2})
+    with pytest.raises(BlockTypeError, match="launch no rays"):
+        call_block("assemble", {"entries": [], "rays": 100})
+
+
+def test_a_pilot_judges_a_trace_by_the_rays_there_are():
+    from ray_tracing_shapely.blocks.chain import trace_seconds
+    beam = call_block("Beam", {"p1": [-6, 3], "p2": [6, 3], "name": "beam"})["entry"]
+    scene = call_block("assemble", {"entries": [beam], "rays": 200})["scene"]
+    assert 0.0 < trace_seconds(scene, 10 ** 7) < 1.0          # 200 rays, one segment each: far from 10 million

@@ -20,7 +20,8 @@ since: 0.2
 # C-CORE-02 — A detector never stops a ray
 
 **Assumptions.** A detector is a line that counts light crossing it. It is
-not a wall.
+not a wall. A sensor that is one says so: a `Photodetector` with `absorbs` on, or
+a `RoundDetector` (`C-DET-01`), which are outside this contract.
 
 **Guarantees.** A ray that crosses a detector continues past it,
 unchanged. The detector records the crossing — or not, depending on which

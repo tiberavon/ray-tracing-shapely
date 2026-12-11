@@ -555,7 +555,7 @@ class PatchPrediction:
 
 
 def _source_segment(scene: Any) -> Tuple[Tuple[XY, XY], float, str]:
-    beams = [o for o in getattr(scene, "objs", []) if type(o).__name__ == "Beam" and getattr(o, "lambert", False)]
+    beams = [o for o in getattr(scene, "objs", []) if type(o).__name__ in ("Beam", "FlatLamp") and getattr(o, "lambert", False)]
     if len(beams) != 1:
         raise ValueError(f"the scene needs exactly one Lambertian beam as its source, found {len(beams)}")
     b = beams[0]

@@ -40,6 +40,9 @@ an axis, and distances along it and off it, in place of coordinates.
   after it, which starts at the mirror: what is further along is placed on it.
   `split` does so with a beam splitter, and gives two axes.
 
+- **On a face.** `layer_on` lays a glass, or a liquid, on a flat face of one
+  already placed.
+
 An element that declares no places is refused by name.
 
 Several elements as one wire: `array_of` repeats an element, round a point or
@@ -269,6 +272,60 @@ def _plate(kind: str, name: str, p1: XY, p2: XY, **more: Any) -> Dict[str, Any]:
     return {"object": {"type": kind, **ends, **more}, "name": name}
 
 
+def _outline(entry: Dict[str, Any], who: str) -> Any:
+    """The element an entry makes, where it is, if it is a glass with an outline."""
+    from ..analysis import scene_file as sf  # noqa: PLC0415
+    kind = entry.get("recipe") or (entry.get("object") or {}).get("type")
+    try:
+        objs = sf.assemble([copy.deepcopy(entry)]).objs
+    except sf.SceneFileError as exc:
+        raise BlockTypeError(f"{who}: {exc}") from None
+    if not objs or not getattr(objs[0], "path", None):
+        raise BlockTypeError(f"{who}: a {kind} is no glass with an outline")
+    return objs[0]
+
+
+@block(inputs={"entry": (SCENE_ENTRY, "the glass it lies on, where it stands in the scene"),
+               "place": (TEXT, "which of its flat faces (places_of lists them), e.g. measuring surface"),
+               "thickness": (_MM, "how thick it is, out from the face"),
+               "refIndex": (NUMBER, "its refractive index: 1.33 for water, 1.5 for common glass"),
+               "width": (Optional_(_MM), "how far along the face it reaches, about the middle; without it, the whole face"),
+               "name": (TEXT, "its name in the scene")},
+       outputs={"entry": (SCENE_ENTRY, "the layer: wire it into assemble's entries, with the glass's own")})
+def layer_on(entry: Dict[str, Any], place: str, thickness: float, refIndex: float = 1.5, width: Optional[float] = None,  # noqa: N803 -- the Glass block's own name for it
+             name: str = "layer") -> Dict[str, Any]:
+    """A layer of another glass, or of a liquid, lying on a flat face of a glass, touching it: the light goes from one into the other.
+
+    Raises:
+        BlockTypeError: No place of that name, one that is not a flat face of a glass, or a size that is not positive.
+    """
+    if not thickness > 0.0:
+        raise BlockTypeError(f"layer_on: the thickness must be positive, got {thickness:g} mm")
+    if width is not None and not width > 0.0:
+        raise BlockTypeError(f"layer_on: the width must be positive, got {width:g} mm")
+    at = _place(entry, place, "layer_on")
+    path = _outline(entry, "layer_on").path
+    n = len(path)
+    corners = [(float(v["x"]), float(v["y"])) for v in path]
+    inside = sum(corners[k - 1][0] * corners[k][1] - corners[k][0] * corners[k - 1][1] for k in range(n))   # > 0: to the left
+    for k in range(n):
+        if path[k].get("arc") or path[(k + 1) % n].get("arc") or path[k].get("curve"):
+            continue
+        a, b = corners[k], corners[(k + 1) % n]
+        long = math.dist(a, b)
+        if math.dist(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), at.point) < 1e-6 * max(long, 1.0):
+            break
+    else:
+        raise BlockTypeError(f"layer_on: its {place} is not a flat face of the glass: a layer has nothing flat to lie on there")
+    ux, uy = (b[0] - a[0]) / long, (b[1] - a[1]) / long
+    if width is not None:
+        mx, my = at.point
+        a, b = (mx - width / 2 * ux, my - width / 2 * uy), (mx + width / 2 * ux, my + width / 2 * uy)
+    out = math.copysign(thickness, inside)                        # the outward normal is to the right of a counter-clockwise outline
+    far = [(x + out * uy, y - out * ux) for x, y in (b, a)]
+    return {"object": {"type": "Glass", "refIndex": refIndex, "path": [{"x": x, "y": y, "arc": False} for x, y in (a, b, *far)]}, "name": name}
+
+
 _TURN = (Quantity("deg"), "how far it turns the light, counter-clockwise: 90 deg, from right to up; "
                           "-90 deg, from right to down")
 _CATCH = (Optional_(_MM), "how wide a beam along the axis it catches: it is itself longer, as it stands slanted. "
@@ -390,4 +447,4 @@ def array_of(entry: Any, count: int, about: Optional[XY] = None, turn: Optional[
     return out
 
 
-__all__ = ["across_axis", "array_of", "axis", "axis_at", "fold", "list_of", "on_axis", "places_of", "split"]
+__all__ = ["across_axis", "array_of", "axis", "axis_at", "fold", "layer_on", "list_of", "on_axis", "places_of", "split"]

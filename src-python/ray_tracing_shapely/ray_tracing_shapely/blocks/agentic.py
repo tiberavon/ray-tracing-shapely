@@ -54,9 +54,9 @@ from __future__ import annotations
 import copy
 import json
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
-from .registry import Port, get_block, list_blocks
+from .registry import Block, Port, get_block, list_blocks
 from .types import BlockTypeError, ListOf, Optional_, ValueType, block_warnings
 
 #: The longest JSON form `block_run` and `block_value` put in a reply, in characters (`KA8`).
@@ -91,7 +91,7 @@ def _resolve(port: Port, value: Any, where: str) -> Any:
             if not t.accepts(kept["type"]):
                 raise BlockTypeError(f"{at}: {v['ref']} is a {kept['type'].describe()}, which cannot feed "
                                      f"{t.describe()}")
-            return kept["live"]
+            return t.receive(kept["live"])
         if isinstance(t, Optional_) and v is not None:
             return go(t.inner, v, at)
         if isinstance(t, ListOf) and isinstance(v, list) and any(_has_ref(x) for x in v):
@@ -190,9 +190,12 @@ def block_run(name: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, A
     if inputs is not None and not isinstance(inputs, dict):
         return _error(f"{name}: inputs must be an object of input name -> value, got {type(inputs).__name__}")
     try:
-        live = b._inputs(dict(inputs or {}), _resolve)
-        with block_warnings() as warned:
-            outputs = b.call(live)
+        if b.reruns:
+            outputs, warned = _run_again(b, dict(inputs or {}))
+        else:
+            live = b._inputs(dict(inputs or {}), _resolve)
+            with block_warnings() as warned:
+                outputs = b.outputs_from(live)
     except BlockTypeError as e:
         return _error(str(e))
     except Exception as e:  # noqa: BLE001 -- a block's own failure, reported
@@ -203,6 +206,29 @@ def block_run(name: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, A
     return _ok({"outputs": {p.name: (None if outputs.get(p.name) is None
                                      else _keep(p.type, outputs[p.name], made_by, call, p.name))
                             for p in b.outputs}, **({"warnings": warned} if warned else {})})
+
+
+def _run_again(b: Block, inputs: Dict[str, Any]) -> Tuple[Dict[str, Any], List[str]]:
+    """A block that works things out again (`sweep`), run as the graph of the calls its handles come from; its live outputs
+    and what it warned of."""
+    from ..graph.document import GraphError  # noqa: PLC0415 -- graph builds on blocks
+    from ..graph.runner import GraphRunner, RunnerError  # noqa: PLC0415
+    b._inputs(inputs, _resolve)                           # its inputs refused as any block's are
+    refs = [r for v in inputs.values() for r in _refs_in(v)]
+    if not refs:
+        raise BlockTypeError(f"{b.name}: nothing to watch: give it the handle of a kept value")
+    call = f"c{len(_CALLS) + 1}"
+    _CALLS[call] = {"block": b.name, "inputs": copy.deepcopy(inputs), "outputs": {}}
+    try:
+        doc, node = graph_of_calls([*_calls_for(refs), call])
+    finally:
+        del _CALLS[call]
+    runner = GraphRunner(inline_limit_s=None)
+    try:
+        runner.run(doc)
+    except (GraphError, RunnerError) as e:
+        raise BlockTypeError(str(e)) from None
+    return runner.outputs(node[call]), runner.warnings[node[call]]
 
 
 def block_value(ref: str, path: Optional[str] = None) -> Dict[str, Any]:
@@ -269,14 +295,22 @@ def graph_of_values(refs: Optional[List[str]] = None, notes: Optional[str] = Non
     Raises:
         BlockTypeError: If nothing is kept, or a handle is unknown.
     """
-    from ..graph.document import GRAPH_VERSION, free_id  # noqa: PLC0415 -- graph builds on blocks
-
     if not _CALLS:
         raise BlockTypeError("nothing is kept yet: block_run keeps the values a graph is written from")
     for r in refs or []:
         if r not in _STORE:
             raise BlockTypeError(f"no kept value {r!r}; block_values lists them")
     calls = _calls_for(list(refs)) if refs else list(_CALLS)
+    doc, node_of = graph_of_calls(calls)
+    values = {ref: f"{node_of[c]}.{port}" for c in calls for port, ref in _CALLS[c]["outputs"].items()}
+    if notes is None:
+        notes = f"Written by block_graph from {len(calls)} block_run call(s) kept in the kernel."
+    return {"doc": {**doc, "notes": notes}, "values": values}
+
+
+def graph_of_calls(calls: List[str]) -> Tuple[Dict[str, Any], Dict[str, str]]:
+    """Kept calls as a graph document, and each call's node."""
+    from ..graph.document import GRAPH_VERSION, free_id  # noqa: PLC0415 -- graph builds on blocks
     node_of: Dict[str, str] = {}
     for call in calls:
         given = _CALLS[call]["inputs"].get("name")
@@ -291,12 +325,16 @@ def graph_of_values(refs: Optional[List[str]] = None, notes: Optional[str] = Non
             return [wire(v) for v in value]
         return copy.deepcopy(value)
 
+    def literal(block: str, name: str, value: Any) -> Any:
+        if name == "change" and isinstance(value, str) and get_block(block).reruns:      # a handle's input: its node's
+            head, dot, rest = value.partition(".")
+            made = _STORE.get(head, {}).get("call")
+            return f"{node_of[made]}{dot}{rest}" if made in node_of else value
+        return wire(value)
+
     nodes = [{"id": node_of[c], "block": _CALLS[c]["block"],
-              "inputs": {k: wire(v) for k, v in _CALLS[c]["inputs"].items()}} for c in calls]
-    values = {ref: f"{node_of[c]}.{port}" for c in calls for port, ref in _CALLS[c]["outputs"].items()}
-    if notes is None:
-        notes = f"Written by block_graph from {len(calls)} block_run call(s) kept in the kernel."
-    return {"doc": {"graph_version": GRAPH_VERSION, "nodes": nodes, "notes": notes}, "values": values}
+              "inputs": {k: literal(_CALLS[c]["block"], k, v) for k, v in _CALLS[c]["inputs"].items()}} for c in calls]
+    return {"graph_version": GRAPH_VERSION, "nodes": nodes}, node_of
 
 
 def block_graph(path: str, refs: Optional[List[str]] = None, notes: Optional[str] = None) -> Dict[str, Any]:

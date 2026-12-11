@@ -53,24 +53,34 @@ from __future__ import annotations
 
 import copy
 import re
+import warnings
+from dataclasses import replace
 from typing import Any, Dict, List, Tuple
 
 from .explanations import INPUTS, PLACES, block_doc, entry_doc, recipe_docs
 from .registry import Block, Port, _REGISTRY, add_block
+from .formula import check_formula, check_glass
 from .standing import LINES, WITH_AXIS, own_places, ports as placing_ports, set_down, stand
 from .types import (
     BOOL, DIRECTION, GLASS_VERTEX, INTEGER, JSON, NUMBER, POSITION, SCENE_ENTRY, TEXT, BlockTypeError,
-    Choice, ListOf, Optional_, Quantity, ValueType,
+    BlockWarning, Choice, ListOf, Optional_, Quantity, ValueType,
 )
+from .ways import WAYS, either_of, points_of
 
 LENGTH = Quantity("mm")
 DEGREES = Quantity("deg")
 
 #: A primitive's numbers that are lengths, though its schema gives no unit (upstream's labels have none).
-PRIMITIVE_LENGTHS = {"focalLength", "binSize"}
+PRIMITIVE_LENGTHS = {"focalLength", "binSize", "radius", "stepSize"}
+
+#: A primitive's properties that do nothing here, or that no one need set: not its block's inputs.
+UNSHOWN = {"plotFns", "intersectTol"}
+
+#: A primitive's formulas, as a person writes them: what is drawn in the block in place of the class's LaTeX.
+PLAIN = {("GrinGlass", "refIndexFn"): "1.1 + 0.1 cos(0.1 y)", ("CircleGrinGlass", "refIndexFn"): "1 + exp(-(x^2 + y^2)/50^2)"}
 
 #: Units in a property schema, as the quantities they are.
-SCHEMA_UNITS = {"nm": Quantity("nm"), "°": DEGREES, "μm²": Quantity("um^2")}
+SCHEMA_UNITS = {"nm": Quantity("nm"), "°": DEGREES, "μm²": Quantity("um^2"), "mW": Quantity("mW")}
 
 
 #: A recipe's argument whose name and annotation do not give its type: (recipe, argument) -> type.
@@ -179,9 +189,29 @@ def _check_built(entry: Dict[str, Any], who: str) -> None:
     from ..analysis import scene_file as sf  # noqa: PLC0415
     from ..core.scene import Scene  # noqa: PLC0415
     try:
-        sf._build_entry(Scene(), copy.deepcopy(entry))
+        built = sf._build_entry(Scene(), copy.deepcopy(entry))
     except sf.SceneFileError as exc:
         raise BlockTypeError(_refusal(who, exc)) from None
+    where = _crossing(built)
+    if where:
+        warnings.warn(f"{who}: its outline crosses itself near {where}: no such part can be made, and what is traced of it is wrong "
+                      "there. Change its inputs", BlockWarning, stacklevel=2)
+
+
+def _crossing(element: Any) -> str:
+    """Where a glass's outline crosses itself, or ''."""
+    from shapely.geometry import Polygon  # noqa: PLC0415
+    from shapely.validation import explain_validity  # noqa: PLC0415
+    from ..core.glass_spans import outline_coords  # noqa: PLC0415
+    path = getattr(element, "path", None)
+    if not path or len(path) < 3:
+        return ""
+    ring = outline_coords(path, max_sag=1e-3)
+    if len(ring) < 3:
+        return ""
+    why = explain_validity(Polygon(ring))
+    found = re.match(r"Self-intersection\[(\S+) (\S+)\]", why)
+    return f"x = {float(found.group(1)):.4g}, y = {float(found.group(2)):.4g} mm" if found else ""
 
 
 def _refusal(who: str, exc: Exception) -> str:
@@ -203,6 +233,15 @@ def _with_form(doc: str, t: ValueType) -> str:
     return f"{doc}; {form}" if doc and form else doc or form
 
 
+#: Inputs whose block says another name than the constructor does, so that one thing has one name: what the constructor says ->
+#: what the block does. A graph that says the old name is read still. Those of every element, then those of one.
+SAID: Dict[str, str] = {"theta_deg": "half_angle_deg"}
+SAID_IN: Dict[str, Dict[str, str]] = {
+    "CircularArcMirror": {"axis": "axis_direction"}, "ConicMirror": {"axis": "axis_direction"},      # elsewhere an axis is a wire
+    "Trumpet": {"source_width": "target_width"},                                                     # it has no source
+}
+
+
 def _recipe_block(recipe: str) -> Block:
     from ..analysis import scene_file as sf  # noqa: PLC0415
     cls = sf.recipe_class(recipe)
@@ -216,6 +255,11 @@ def _recipe_block(recipe: str) -> Block:
         inputs.append(Port(p["name"], t, required=p["required"], default=default,
                            doc=_with_form(docs.get(p["name"], ""), t)))
     arg_names = [p.name for p in inputs]
+    required = {p.name for p in inputs if p.required}
+    ways = recipe in WAYS
+    if ways:
+        inputs = [Port(p.name, Optional_(p.type), required=False, doc=p.doc) if p.name in WAYS[recipe][0] else p for p in inputs]
+        inputs = [Port(k, t, required=False, doc=doc) for k, t, doc in WAYS[recipe][2]] + inputs
     placed = recipe in PLACES and "axis" not in arg_names       # it has places: it can be set down on an axis
     if placed:
         inputs += [Port(k, t, required=False, default=v, doc=doc) for k, t, v, doc in placing_ports(recipe, place=True)]
@@ -223,9 +267,15 @@ def _recipe_block(recipe: str) -> Block:
     # a base entry is written as its constructor reads it: an element it is given, or a dict it builds itself
     bases = {p["name"]: not str(p["annotation"]).startswith("Dict") for p in sf.recipe_parameters(recipe)
              if any(q.name == p["name"] and q.type == SCENE_ENTRY for q in inputs)}
-    required = {p.name for p in inputs if p.required}
+
+    said = {old: new for old, new in {**SAID, **SAID_IN.get(recipe, {})}.items() if old in arg_names and new not in arg_names}
+    own = {new: old for old, new in said.items()}
+    shown = [replace(p, name=said.get(p.name, p.name)) for p in inputs]
 
     def call(live: Dict[str, Any]) -> Dict[str, Any]:
+        live = {own.get(k, k): v for k, v in live.items()}
+        if ways:
+            live = points_of(recipe, live)
         # a required argument goes in even as null (a flat face's radius); an optional one only if set
         args = {k: _json_safe(live.get(k)) for k in arg_names if k in required or live.get(k) is not None}
         for k, as_recipe in bases.items():
@@ -234,12 +284,15 @@ def _recipe_block(recipe: str) -> Block:
         entry: Dict[str, Any] = {"recipe": recipe, "args": args}
         if live.get("name"):
             entry["name"] = live["name"]
-        _check_built(entry, recipe)
+        try:
+            _check_built(entry, recipe)
+        except BlockTypeError as exc:                  # the constructor says its own names
+            raise BlockTypeError(re.sub(r"\w+", lambda m: said.get(m[0], m[0]), str(exc)) if said else str(exc)) from None
         return {"entry": set_down(recipe, entry, live) if placed else entry}
 
-    return Block(recipe, "recipe", inputs, [Port("entry", SCENE_ENTRY, doc=entry_doc(recipe))], call,
-                 doc=block_doc(recipe, cls), origin=f"{cls.__module__}:{cls.__qualname__}",
-                 only_with={k: "axis" for k in WITH_AXIS if placed and k != "width"})
+    return Block(recipe, "recipe", shown, [Port("entry", SCENE_ENTRY, doc=entry_doc(recipe))], call,
+                 doc=block_doc(recipe, cls), origin=f"{cls.__module__}:{cls.__qualname__}", old_names=said,
+                 either=either_of(recipe) if ways else [], only_with={k: "axis" for k in WITH_AXIS if placed and k != "width"})
 
 
 def _port_name(key: str) -> str:
@@ -259,8 +312,12 @@ def _primitive_block(kind: str) -> Block:
     inputs: List[Port] = []
     keys: Dict[str, str] = {}
     own = own_places(kind)
+    ways = kind in WAYS
+    formulas = [e["key"] for e in schema if e["type"] == "equation"]
     for entry in schema:
         key, kind_ = entry["key"], entry["type"]
+        if key in UNSHOWN:
+            continue
         if kind_ == "point":
             t: ValueType = POSITION
         elif kind_ == "array" and key == "path":
@@ -271,19 +328,23 @@ def _primitive_block(kind: str) -> Block:
             t = BOOL
         elif kind_ == "dropdown":
             t = Choice(list(entry.get("options", {})))
-        elif kind_ == "text":
+        elif kind_ in ("text", "equation"):
             t = TEXT
         else:
             t = JSON
-        stands = key in own or _port_name(key) in own           # given here, or worked out from an axis
+        stands = key in own or _port_name(key) in own or ways and _port_name(key) in WAYS[kind][0]   # given, or worked out
         required = kind_ in ("point", "array") and not stands
         default = None
         if not required and not stands:
-            default = _live_default(t, get_by_key_path(defaults, key))
+            default = _live_default(t, PLAIN.get((kind, key), get_by_key_path(defaults, key)))
+            if default is None and kind_ == "number":
+                t = Optional_(t)
         name = _port_name(key)
         keys[name] = key
         doc = INPUTS.get(kind, {}).get(name) or entry.get("label", "")
         inputs.append(Port(name, Optional_(t) if stands else t, required=required, default=default, doc=_with_form(doc, t)))
+    if ways:
+        inputs = [Port(k, t, required=False, doc=doc) for k, t, doc in WAYS[kind][2]] + inputs
     if own:
         inputs += [Port(k, t, required=False, default=v, doc=doc) for k, t, v, doc in placing_ports(kind)]
     inputs.append(Port("name", Optional_(TEXT), required=False, doc="the object's name in the scene"))
@@ -292,6 +353,10 @@ def _primitive_block(kind: str) -> Block:
         from ..core.scene import Scene  # noqa: PLC0415
         if own:
             live = stand(kind, dict(live))
+        if ways:
+            live = points_of(kind, live)
+        if "focalLength" in live and not live["focalLength"]:
+            raise BlockTypeError(f"{kind}: focalLength 0 is no lens or mirror: give how far from it parallel light meets")
         data: Dict[str, Any] = {}
         default_of = {p.name: p.default for p in inputs}
         for name, key in keys.items():
@@ -303,13 +368,18 @@ def _primitive_block(kind: str) -> Block:
             elif isinstance(value, tuple) and len(value) == 2:
                 set_by_key_path(data, key, {"x": value[0], "y": value[1]})
             else:
-                set_by_key_path(data, key, _json_safe(value))
+                set_by_key_path(data, key, check_formula(kind, name, value) if key in formulas else _json_safe(value))
         for i in ARC_POINTS.get(kind, ()):
             data["path"][i]["arc"] = True
         scene = Scene()
-        obj = cls(scene, data)
+        try:
+            obj = cls(scene, data)
+        except ValueError as exc:
+            raise BlockTypeError(f"{kind}: cannot be built: {exc}") from None
         if scene.error:
             raise BlockTypeError(f"{kind}: {scene.error}")
+        if formulas:
+            check_glass(kind, obj)
         entry: Dict[str, Any] = {"object": obj.serialize()}
         if live.get("name"):
             entry["name"] = live["name"]
@@ -318,7 +388,7 @@ def _primitive_block(kind: str) -> Block:
 
     return Block(kind, "primitive", inputs, [Port("entry", SCENE_ENTRY, doc=entry_doc(kind))], call,
                  doc=block_doc(kind, cls), origin=f"{cls.__module__}:{cls.__qualname__}",
-                 either=[list(own), ["axis"]] if own else [],
+                 either=[list(own), ["axis"]] if own else either_of(kind) if ways else [],
                  only_with={k: "axis" for k in WITH_AXIS if own and k != "place" and (k != "width" or kind in LINES)})
 
 

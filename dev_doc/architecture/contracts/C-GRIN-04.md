@@ -50,7 +50,8 @@ symbolically). `stepSize` is the step in arc length.
   flat exit the exit point within 10⁻⁷ (seen 5·10⁻⁹), the exit direction
   10⁻⁹ and the optical path from the lineage 10⁻⁸, at h = 1; on a circle's
   curved exit the point 10⁻⁶ (seen 4·10⁻⁸), the direction 10⁻⁸ and the
-  optical path 10⁻⁷. The error falls as h⁴.
+  optical path 10⁻⁷. The error falls as h⁴. Absorption acts along the whole path, the
+  step cut short at the exit included.
 
 **Not covered.** A ray born inside a GRIN glass (its first step is
 upstream's straight one); a ray that leaves one of two overlapping GRIN

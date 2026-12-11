@@ -1386,6 +1386,14 @@ class SVGRenderer:
                 label, insert=(center['x'], self._normalize_coord(-center['y'] + 0.35 * size)), fill=stroke,
                 font_size=label_font_size, font_family='sans-serif', text_anchor='middle', transform='scale(1, -1)'))
 
+    def _draw_circle(self, obj, label, stroke_width, label_font_size):
+        """A round object: a glass, a detector (in a line's colour, not filled) or a lamp (a source's)."""
+        radius = math.hypot(obj.p2['x'] - obj.p1['x'], obj.p2['y'] - obj.p1['y'])
+        look = {'fill': 'none', 'stroke': 'gray'} if hasattr(obj, 'get_hit_records') else (
+            {'fill': 'orange', 'fill_opacity': 0.2, 'stroke': 'orange'} if hasattr(obj, 'emisAngle') else {})
+        self.draw_glass_circle(obj.p1, radius, label=label, glass_obj=obj, stroke_width=stroke_width,
+                               label_font_size=label_font_size, **look)
+
     # =========================================================================
     # PYTHON-SPECIFIC FEATURE: Edge Label Rendering
     # =========================================================================
@@ -1611,13 +1619,10 @@ class SVGRenderer:
                         self.draw_glass_edge_overlays(obj)
                     if draw_edge_labels:
                         self.draw_glass_edge_labels(obj, font_size=edge_label_font_size)
-                # Round glasses: a centre p1 and a point p2 of the circle
+                # Circles: a centre p1 and a point p2 on it
                 elif isinstance(obj, CircleObjMixin) and obj.p1 and obj.p2:
                     display_name = getattr(obj, 'get_display_name', lambda: None)() if draw_obj_labels else None
-                    self.draw_glass_circle(obj.p1, math.hypot(obj.p2['x'] - obj.p1['x'], obj.p2['y'] - obj.p1['y']),
-                                           label=display_name, glass_obj=obj,
-                                           stroke_width=edge_stroke_width,
-                                           label_font_size=object_label_font_size)
+                    self._draw_circle(obj, display_name, edge_stroke_width, object_label_font_size)
                 # Ideal lenses: have focalLength and p1/p2
                 elif hasattr(obj, 'focalLength') and hasattr(obj, 'p1'):
                     display_name = getattr(obj, 'get_display_name', lambda: None)() if draw_obj_labels else None
@@ -1825,6 +1830,10 @@ class SVGRenderer:
                         self.draw_glass_edge_labels(obj, font_size=edge_label_font_size)
                     if draw_edge_overlays:
                         self.draw_glass_edge_overlays(obj)
+                elif isinstance(obj, CircleObjMixin) and obj.p1 and obj.p2:
+                    display_name = (getattr(obj, 'get_display_name', lambda: None)()
+                                    if draw_obj_labels else None)
+                    self._draw_circle(obj, display_name, edge_stroke_width, object_label_font_size)
                 elif hasattr(obj, 'focalLength') and hasattr(obj, 'p1'):
                     display_name = (getattr(obj, 'get_display_name', lambda: None)()
                                     if draw_obj_labels else None)

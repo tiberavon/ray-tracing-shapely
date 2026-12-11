@@ -117,9 +117,10 @@ def parse_quantity(spec: str, expected_dimensionality: str) -> 'pint.Quantity':
     except Exception as e:
         raise ValueError(f"Could not parse {spec!r} as a physical quantity: {e}") from e
     if not q.check(expected_dimensionality):
+        said = "has no unit" if q.unitless else f"is in {q.units:~P}"
         raise ValueError(
-            f"{spec!r} has dimensionality {q.dimensionality}, expected "
-            f"dimensionality compatible with {expected_dimensionality!r}."
+            f"{spec!r} {said}: give it in {expected_dimensionality} or a unit of the same kind (its dimensionality is "
+            f"{q.dimensionality or 'none'}, expected that of {expected_dimensionality!r})."
         )
     return q
 

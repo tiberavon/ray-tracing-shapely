@@ -95,6 +95,25 @@ class Block:
     either: List[List[str]] = field(default_factory=list)
     #: Inputs that mean something only when another is given: input -> that one.
     only_with: Dict[str, str] = field(default_factory=dict)
+    #: Whether it works what is before it out again (`sweep`): then ``again``, a function of the changed input, is given with
+    #: its inputs, and the name of that input is its input ``change``.
+    reruns: bool = False
+    #: Inputs whose values are offered from the others: input -> a function of the live inputs given (the rest None) that gives
+    #: the values a canvas lists, e.g. the surfaces an axis crosses. It may raise BlockTypeError: then there are none yet.
+    choices: Dict[str, Callable[[Dict[str, Any]], List[Any]]] = field(default_factory=dict)
+    #: Inputs' former names, still read: old -> the name now.
+    old_names: Dict[str, str] = field(default_factory=dict)
+
+    def renamed(self, given: Dict[str, Any]) -> Dict[str, Any]:
+        """Inputs by the names they have now.
+
+        Raises:
+            BlockTypeError: One is given by its old name and its new one.
+        """
+        both = [f"{new!r} and {old!r}, its old name" for old, new in self.old_names.items() if old in given and new in given]
+        if both:
+            raise BlockTypeError(f"{self.name}: {', '.join(both)}, are both given")
+        return {self.old_names.get(k, k): v for k, v in given.items()}
 
     def needed(self, given: Dict[str, Any]) -> List[str]:
         """The inputs still to be given before the block can run; for a thing to be given one of two ways, the first's."""
@@ -140,22 +159,37 @@ class Block:
                 live[port.name] = port.default
         return live
 
-    def call_live(self, inputs: Dict[str, Any], wired: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def outputs_from(self, live: Dict[str, Any]) -> Dict[str, Any]:
+        """The live outputs, from every live input; a quantity knows its unit."""
+        out = dict(self.call(live))
+        for port in self.outputs:
+            if port.name in out:
+                out[port.name] = port.type.mark(out[port.name])
+        return out
+
+    def call_live(self, inputs: Dict[str, Any], wired: Optional[Dict[str, Any]] = None,
+                  again: Optional[Callable[[Any], Dict[str, Any]]] = None) -> Dict[str, Any]:
         """Run with live (or JSON) inputs, each checked by its type; the live outputs.
 
         ``wired`` holds inputs that are another block's live outputs, taken as
-        they are: a quantity's live form is a bare float, which its type would
-        refuse as JSON. A graph checks each wire's type before it compiles
+        they are, but a quantity in the input's own unit (`Measure`). A plain
+        float is taken to be in it already. A graph checks each wire's type before it compiles
         (C-GRAPH-02); a call by hand is trusted.
         """
-        wired = dict(wired or {})
+        inputs, wired = self.renamed(inputs), self.renamed(wired or {})
         both = sorted(set(inputs) & set(wired))
         if both:
             raise BlockTypeError(f"{self.name}: {', '.join(map(repr, both))} given both as an input and wired")
 
         def parse(port: Port, value: Any, where: str) -> Any:
-            return value if port.name in wired else port.type.parse(value, where)
-        return self.call(self._inputs({**inputs, **wired}, parse))
+            return port.type.receive(value) if port.name in wired else port.type.parse(value, where)
+        live = self._inputs({**inputs, **wired}, parse)
+        if self.reruns:
+            if again is None:
+                raise BlockTypeError(f"{self.name}: it works a graph out again, so it runs in one; by hand, give call_block again, "
+                                     "a function of the changed value")
+            live["again"] = again
+        return self.outputs_from(live)
 
     def run(self, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Run from the JSON form of the inputs; the JSON form of the outputs."""
@@ -201,7 +235,8 @@ def _ports(spec: Dict[str, Union[ValueType, Port, tuple]], signature: Optional[i
 
 
 def block(name: Optional[str] = None, *, inputs: Dict[str, Union[ValueType, Port]],
-          outputs: Dict[str, Union[ValueType, Port]], doc: Optional[str] = None) -> Callable:
+          outputs: Dict[str, Union[ValueType, Port]], doc: Optional[str] = None,
+          either: Optional[List[List[str]]] = None, reruns: bool = False) -> Callable:
     """Declare a function a block; it is returned unchanged.
 
     Args:
@@ -212,6 +247,7 @@ def block(name: Optional[str] = None, *, inputs: Dict[str, Union[ValueType, Port
         outputs: Its outputs' types. With one output the function returns the
             value; with several, a dict of them by name.
         doc: A one-line description (default: the docstring's first line).
+        either, reruns: As `Block`'s.
     """
     def register(func: Callable) -> Callable:
         sig = inspect.signature(func)
@@ -227,7 +263,7 @@ def block(name: Optional[str] = None, *, inputs: Dict[str, Union[ValueType, Port
 
         add_block(Block(name or func.__name__, "function", _ports(inputs, sig), out_ports, call,
                         doc=doc or (inspect.getdoc(func) or "").split("\n")[0],
-                        origin=f"{func.__module__}:{func.__qualname__}"))
+                        origin=f"{func.__module__}:{func.__qualname__}", either=either or [], reruns=reruns))
         return func
     return register
 
@@ -242,7 +278,7 @@ def add_block(b: Block) -> Block:
 
 def _ensure() -> None:
     global _GENERATED
-    from . import chain, economics, evenness, library, pairs, placing, probes, view, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
+    from . import chain, crossing, curve_points, economics, evenness, flow_lines, library, pairs, placing, probes, seems_from, sweep, view, which_way, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
     library.constructor_blocks(refresh=not _GENERATED)
     pairs.pair_blocks()
     _GENERATED = True
@@ -250,8 +286,10 @@ def _ensure() -> None:
 
 
 def get_block(name: str) -> Block:
-    """The block named `name`."""
+    """The block named `name`; an element's old name finds it too."""
+    from ..analysis.scene_file import _RECIPE_ALIASES  # noqa: PLC0415
     _ensure()
+    name = _RECIPE_ALIASES.get(name, name) if isinstance(name, str) else name
     if name not in _REGISTRY:
         raise BlockTypeError(f"no block {name!r}; blocks: {', '.join(sorted(_REGISTRY))}")
     return _REGISTRY[name]
@@ -273,9 +311,11 @@ def run_block(name: str, inputs: Dict[str, Any]) -> Dict[str, Any]:
     return get_block(name).run(inputs)
 
 
-def call_block(name: str, inputs: Dict[str, Any], wired: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Run a block with live (or JSON) inputs, and ``wired`` live outputs of other blocks; its live outputs."""
-    return get_block(name).call_live(inputs, wired)
+def call_block(name: str, inputs: Dict[str, Any], wired: Optional[Dict[str, Any]] = None,
+               again: Optional[Callable[[Any], Dict[str, Any]]] = None) -> Dict[str, Any]:
+    """Run a block with live (or JSON) inputs, and ``wired`` live outputs of other blocks; its live outputs. One that works
+    things out again (`sweep`) is given the function that does, ``again``."""
+    return get_block(name).call_live(inputs, wired, again)
 
 
 def wire_accepts(source: Dict[str, Any], target: Dict[str, Any]) -> bool:

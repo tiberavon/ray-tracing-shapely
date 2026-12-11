@@ -45,8 +45,9 @@ from .prisms import (
     RightAnglePrism,
     RefractometerPrism,
     DTIRCPrism,
-    RXIOptic,
+    DomeOverMirror,
     RRLens,
+    SMSIrradianceLens,
     RXConcentrator,
     XRConcentrator,
     XXConcentrator,
@@ -143,8 +144,9 @@ __all__ = [
     'refractometer_prism',
     'dtirc_prism',
     'build_angle_transformer',
-    'RXIOptic',
+    'DomeOverMirror',
     'RRLens',
+    'SMSIrradianceLens',
     'RXConcentrator',
     'XRConcentrator',
     'XXConcentrator',
@@ -218,3 +220,10 @@ __all__ = [
     'c6_iec60825_1',
     'c7_iec60825_1',
 ]
+
+
+def __getattr__(name):
+    if name == "RXIOptic":          # the old name of DomeOverMirror, with a warning
+        from .prisms import rxi
+        return rxi.__getattr__(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

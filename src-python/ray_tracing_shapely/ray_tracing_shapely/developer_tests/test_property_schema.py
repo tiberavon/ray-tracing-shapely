@@ -36,6 +36,8 @@ from ray_tracing_shapely.core.scene import Scene
 from ray_tracing_shapely.core.scene_objs.base_scene_obj import PROPERTY_TYPES
 from ray_tracing_shapely.core.scene_objs.blocker.blocker import Blocker
 from ray_tracing_shapely.core.scene_objs.glass.glass import Glass
+from ray_tracing_shapely.core.scene_objs.glass.circle_grin_glass import CircleGrinGlass
+from ray_tracing_shapely.core.scene_objs.glass.grin_glass import GrinGlass
 from ray_tracing_shapely.core.scene_objs.glass.ideal_lens import IdealLens
 from ray_tracing_shapely.core.scene_objs.glass.spherical_lens import SphericalLens
 from ray_tracing_shapely.core.scene_objs.light_source.angle_source import AngleSource
@@ -53,6 +55,8 @@ from ray_tracing_shapely.optical_elements.sensors import Photodetector
 LINE = [("p1", "point"), ("p2", "point")]
 FILTER = [("filter", "boolean"), ("invert", "boolean"), ("wavelength", "number"), ("bandwidth", "number")]
 BASE_GLASS = [("refIndex", "number"), ("cauchyB", "number"), ("partialReflect", "boolean")]
+GRIN = [("refIndexFn", "equation"), ("absorptionFn", "equation"), ("plotFns", "boolean"), ("stepSize", "number"),
+        ("intersectTol", "number"), ("partialReflect", "boolean")]
 LIGHT = [("brightness", "number"), ("wavelength", "number")]
 
 #: upstream v5.4.0 getPropertySchema, resolved through its class chains
@@ -64,6 +68,8 @@ UPSTREAM = {
     IdealLens: LINE + [("focalLength", "number")],          # LineObjMixin(BaseSceneObj)
     Detector: LINE + [("twoSided", "boolean"), ("irradMap", "boolean"), ("binSize", "number")],
     Glass: [("path", "array")] + BASE_GLASS,
+    GrinGlass: [("path", "array"), ("origin", "point")] + GRIN,
+    CircleGrinGlass: LINE + GRIN + [("origin", "point")],
     SphericalLens: [(f"path.{i}", "point") for i in range(6)] + BASE_GLASS,
     Beam: LINE + LIGHT + [("emisAngle", "number"), ("lambert", "boolean"), ("random", "boolean")],
     PointSource: [("", "point")] + LIGHT,
@@ -74,7 +80,7 @@ UPSTREAM = {
 #: saved keys upstream's schema leaves out too (construction state, or
 #: addressed through another key)
 NOT_SHOWN = {
-    Glass: {"notDone"}, CurvedGlass: {"notDone"},
+    Glass: {"notDone"}, GrinGlass: {"notDone"}, CurvedGlass: {"notDone"},
     SphericalLens: {"defBy", "p1", "p2", "params"},          # its path is shown as path.0 to path.5
     PointSource: {"x", "y"},                                 # its own point, key ""
     Photodetector: {"twoSided"},                             # always false
@@ -92,6 +98,8 @@ OBJECTS = {
     GroundGlass: GroundGlass(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     Glass: Glass(SCENE, {"path": [{"x": 0, "y": 0}, {"x": 1, "y": 0}, {"x": 0, "y": 1}]}),
     CurvedGlass: CurvedGlass(SCENE, {"path": [{"x": 0, "y": 0}, {"x": 1, "y": 0}, {"x": 0, "y": 1}]}),
+    GrinGlass: GrinGlass(SCENE, {"path": [{"x": 0, "y": 0}, {"x": 1, "y": 0}, {"x": 0, "y": 1}]}),
+    CircleGrinGlass: CircleGrinGlass(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     SphericalLens: SphericalLens(SCENE, {"p1": {"x": 0, "y": 10}, "p2": {"x": 0, "y": -10},
                                          "params": {"d": 2, "r1": 20, "r2": -20}}),
     Beam: Beam(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),

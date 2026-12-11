@@ -52,7 +52,7 @@ VIEW_SHARE = 0.45
 #: form cannot give).
 NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
                   "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
-                  "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate")
+                  "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate", "SMSIrradianceLens")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}
@@ -180,8 +180,8 @@ EXAMPLES: Dict[str, Example] = {
         {"r1": [-0.5, 0.0], "r2": [0.5, 0.0], "theta_deg": 2.0, "n": 1.5},
         (-8.21548, -10.0891, 8.21548, 2.0),
         points=("r1", "r2"), lengths=("top_height", "mirror_depth")),
-    "RXIOptic": Example(
-        "An RXI-like dome: a dielectric dome arc s1 over a mirror-coated flat back s2.",
+    "DomeOverMirror": Example(
+        "A dome of glass over a flat mirror, for trying meshes.",
         {"n": 1.5, "phi_edge_deg": 50.0, "size": 30.0, "depth": 45.0, "position": [0.0, 0.0]},
         (-22.9813, -63.4327, 22.9813, 11.5673),
         points=("position",), lengths=("size", "depth", "receiver_half_width")),

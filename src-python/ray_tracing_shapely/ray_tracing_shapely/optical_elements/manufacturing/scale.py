@@ -125,7 +125,7 @@ def _label(element: Any) -> str:
 
 def supported_elements() -> List[str]:
     """The designed elements `characteristic_lengths` knows, sorted."""
-    return sorted(_TWO_FINITE | _AT_INFINITY | _APLANATIC | _LENSES | {"ShellMixer", "CPC", "CEC", "Trumpet",
+    return sorted(_TWO_FINITE | _AT_INFINITY | _APLANATIC | _LENSES | {"ShellMixer", "SMSIrradianceLens", "CPC", "CEC", "Trumpet",
                                                                           "TIRCollimator"})
 
 
@@ -161,6 +161,11 @@ def characteristic_lengths(element: Any) -> Dict[str, DesignLength]:
         put(e, r, DesignLength("source", e.value, e.what, e.ends), DesignLength("target", r.value, r.what, r.ends))
         put(DesignLength("distance", math.dist(_mid(*e.ends), _mid(*r.ends)),
                          "from the emitter's middle to the receiver's", (_mid(*e.ends), _mid(*r.ends))))
+    elif kind == "SMSIrradianceLens":
+        put(DesignLength("source", float(a["source_width"]), "the source's width"),
+            DesignLength("target", float(a["receiver_width"]), "the target's width"),
+            DesignLength("distance", float(a["receiver_distance"]), "from the source's middle to the target's"),
+            DesignLength("aperture", float(a["diameter"]), "the lens's diameter"))
     elif kind == "ShellMixer":
         e = _segment("emitter", a["e1"], a["e2"], "E1E2, the emitter (the target is at infinity)")
         put(e, DesignLength("source", e.value, e.what, e.ends))
@@ -442,7 +447,7 @@ def scale_from_scene(scene: Any, element: Any = None, *, source: Any = None, tar
     """
     origins: List[ScaleOrigin] = []
     notes: List[str] = []
-    src = _find(scene, source_obj, ("Beam",), "light source") if (source is not None or distance is not None) \
+    src = _find(scene, source_obj, ("Beam", "FlatLamp"), "light source") if (source is not None or distance is not None) \
         else None
     tgt = _find(scene, target_obj, ("Detector",), "target") if (target is not None or distance is not None) \
         else None

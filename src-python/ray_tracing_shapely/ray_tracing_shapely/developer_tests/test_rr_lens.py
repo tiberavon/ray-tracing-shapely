@@ -34,6 +34,8 @@ import math
 import sys
 from pathlib import Path
 
+import pytest
+
 src_path = Path(__file__).parent.parent
 if str(src_path) not in sys.path:
     sys.path.insert(0, str(src_path))
@@ -278,3 +280,24 @@ def run_all_tests():
 if __name__ == "__main__":
     success = run_all_tests()
     sys.exit(0 if success else 1)
+
+
+@pytest.mark.parametrize("changes, why", [
+    ({"etendue": 2.0}, "twice the receiver's width, 2"), ({"etendue": 0.0}, "above 0"),
+    ({"e1": (-0.4, 2.0), "e2": (0.4, 2.0), "etendue": 1.7}, "twice the source's width, 1.6"),
+    ({"seed_n_angle_deg": 315.0}, "do not reach the axis"),             # only the first points of each face, at its edge
+    ({"seed_x_angle_deg": 60.0}, "not smooth"),                           # its points run back and forth
+    ({"seed_n_angle_deg": 290.0, "seed_x_angle_deg": 60.0}, "cannot be grown")])
+def test_what_is_no_lens_is_refused(changes, why):
+    from ray_tracing_shapely.core.scene import Scene
+    from ray_tracing_shapely.optical_elements.prisms.rr_lens import RRLens
+    args = {"e1": E1, "e2": E2, "r1": R1, "r2": R2, "seed_n_angle_deg": 303.3, "seed_x_angle_deg": 42.7}
+    with pytest.raises(ValueError, match=why):
+        RRLens(Scene(), **{**args, **changes})
+
+
+@pytest.mark.parametrize("n_points", [1, 2, 20])
+def test_the_book_s_lens_is_not_refused_whatever_its_points(n_points):
+    from ray_tracing_shapely.core.scene import Scene
+    from ray_tracing_shapely.optical_elements.prisms.rr_lens import RRLens
+    RRLens(Scene(), E1, E2, R1, R2, seed_n_angle_deg=303.3, seed_x_angle_deg=42.7, n_points_per_section=n_points)

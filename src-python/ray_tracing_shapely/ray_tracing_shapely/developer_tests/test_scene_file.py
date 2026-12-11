@@ -46,7 +46,7 @@ from ray_tracing_shapely.core.scene_objs.other.detector import Detector
 from ray_tracing_shapely.core.simulator import Simulator
 from ray_tracing_shapely.optical_elements.lenses.tir_collimator import TIRCollimator
 from ray_tracing_shapely.optical_elements.prisms.equilateral import EquilateralPrism
-from ray_tracing_shapely.optical_elements.prisms.rxi import RXIOptic
+from ray_tracing_shapely.optical_elements.prisms.dome_over_mirror import DomeOverMirror
 from ray_tracing_shapely.optical_elements.prisms.xr_concentrator import XRConcentrator
 from ray_tracing_shapely.optical_elements.roles import Role
 
@@ -82,9 +82,10 @@ def _every_recipe(scene):
                                                       measuring_surface_length=20.0),
         "SingletLens": R("SingletLens")(scene, radius_front=60.0, radius_back=-20.0, thickness=5.0,
                                         semi_diameter=10.0, n=1.5),
+        "SMSIrradianceLens": R("SMSIrradianceLens")(scene, 2.0, 200.0, 200.0, 25.0, 8.0),
         "RRLens": R("RRLens")(scene, (-1.0, 2.0), (1.0, 2.0), (-0.5, -2.0), (0.5, -2.0),
                               seed_n_angle_deg=303.3, seed_x_angle_deg=42.7),
-        "RXIOptic": R("RXIOptic")(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16),
+        "DomeOverMirror": R("DomeOverMirror")(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16),
         "RXIOpticDirect": R("RXIOpticDirect")(scene, (-1.0, 0.0), (1.0, 0.0), theta_deg=10.0, n=1.5),
         "RXConcentrator": R("RXConcentrator")(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=2.0),
         "XRConcentrator": R("XRConcentrator")(scene, (-0.5, 0.0), (0.5, 0.0), theta_deg=2.0,
@@ -231,7 +232,7 @@ def test_parts_come_back_as_their_owners_own_objects_once():
     for i, m in enumerate(xr.primary):
         m.name = f"xr_mirror_{i}"
         scene.add_object(m)
-    rxi = RXIOptic(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
+    rxi = DomeOverMirror(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0, s1_segments=16)
     rxi.name = "rxi"
     scene.add_object(rxi)                     # its constructor already added its mirror
 
@@ -261,7 +262,7 @@ def test_an_element_in_the_scene_only_through_its_parts_is_written_not_added():
 @pytest.mark.parametrize("recipe, args, part_type", [
     ("XRConcentrator", {"r1": [-0.5, 0.0], "r2": [0.5, 0.0], "theta_deg": 2.0, "p0": [0.0, -4.0],
                         "n0": [0.0, -1.0], "n": 1.5}, "SplineMirror"),
-    ("RXIOptic", {"n": 1.5, "phi_edge_deg": 50.0, "size": 30.0, "depth": 45.0}, "Mirror"),
+    ("DomeOverMirror", {"n": 1.5, "phi_edge_deg": 50.0, "size": 30.0, "depth": 45.0}, "Mirror"),
 ])
 def test_an_entry_listing_none_of_its_parts_opens_with_them_all_once(recipe, args, part_type):
     # KW-BUILDER-02: an XR's primary and an RXI's coating are part of the optic, so an entry with

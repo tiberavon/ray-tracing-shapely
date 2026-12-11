@@ -39,6 +39,7 @@ The registry and the constructors:
 ===============================================================================
 """
 
+import math
 import json
 
 import re
@@ -123,6 +124,24 @@ def test_the_wire_rule():
     assert T.JSON.accepts(T.SCENE)
 
 
+def test_a_wired_quantity_is_read_in_the_input_s_unit():
+    """An output in degrees or mW/cm^2 wired into an input in radians or W/m^2 is the same quantity there."""
+    import copy
+    import pickle
+    from ray_tracing_shapely.blocks.registry import Block, Port
+    Q = T.Quantity
+    gives = Block("gives", "function", [], [Port("angle", Q("deg")), Port("light", T.Optional_(T.ListOf(Q("mW/cm^2"))))],
+                  lambda live: {"angle": 90.0, "light": [10.0, 20.0]})
+    takes = Block("takes", "function", [Port("angle", Q("rad")), Port("light", T.Optional_(T.ListOf(T.IRRADIANCE)), required=False)], [],
+                  lambda live: live)
+    out = gives.call_live({})
+    assert out == {"angle": 90.0, "light": [10.0, 20.0]} and gives.run({})["angle"] == "90 deg"
+    for angle in (out["angle"], copy.deepcopy(out["angle"]), pickle.loads(pickle.dumps(out["angle"]))):
+        assert takes.call_live({}, {"angle": angle})["angle"] == pytest.approx(math.pi / 2)
+    assert takes.call_live({}, out)["light"] == pytest.approx([100.0, 200.0])
+    assert takes.call_live({}, {"angle": 1.5})["angle"] == 1.5                # a plain number is in the input's unit
+
+
 def test_scenes_and_rayfiles_travel_as_files(tmp_path):
     np = pytest.importorskip("numpy")
     scene = sf.scene_from_dict({"schema": sf.SCHEMA, "version": sf.VERSION, "settings": {}, "objects": [
@@ -171,7 +190,7 @@ RECIPES = [
 UNTYPED = {
     ("FlowLinePair", "segments"): "ends that are points or directions at infinity",
     ("KohlerIrradianceLens", "irradiance"): "samples [x, relative irradiance]",
-    ("RXIOptic", "refinement_spans"): "spans (angle, angle, count)",
+    ("DomeOverMirror", "refinement_spans"): "spans (angle, angle, count)",
     ("SculptedGlass", "edits"): "a list of edits, as data",
 }
 
@@ -179,12 +198,12 @@ UNTYPED = {
 #: a share or a ratio would be typed a length too, the rule for a float being "a length unless".
 LENGTHS = {
     "aperture_height", "aperture_width", "blend_width", "c_rise", "cavity_depth", "cavity_radius", "center_thickness",
-    "d_extension", "depth", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
+    "d_extension", "depth", "diameter", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
     "lens_distance", "max_length", "measuring_surface_length", "min_thickness", "mirror_depth", "mount_length",
     "mount_radius", "outer_radius", "p1_extension", "pitch", "primary_half_width", "q_depth", "radius",
-    "radius_back", "radius_front", "receiver_diameter", "receiver_half_width", "receiver_size", "receiver_width",
-    "rim", "s_cr1", "secondary_decenter", "semi_diameter", "separation", "side_length", "size", "source_distance",
-    "source_width", "step", "thickness", "tip_radius", "top_height", "wavefront_offset",
+    "radius_back", "radius_front", "receiver_diameter", "receiver_distance", "receiver_half_width", "receiver_size", "receiver_width",
+    "rim", "rim_height", "s_cr1", "secondary_decenter", "semi_diameter", "separation", "side_length", "size", "source_distance",
+    "source_width", "step", "target_width", "thickness", "tip_radius", "top_height", "wavefront_offset",
 }
 
 
@@ -315,10 +334,10 @@ def test_refusals_come_back_with_their_reason():
 def test_the_argument_rules():
     types = {p.name: p.type for p in get_block("XRConcentrator").inputs}
     assert types["r1"] == T.POSITION and types["p0"] == T.POSITION and types["n0"] == T.DIRECTION
-    assert types["n"] == T.NUMBER and types["theta_deg"] == T.Quantity("deg")
+    assert types["n"] == T.NUMBER and types["half_angle_deg"] == T.Quantity("deg")
     assert types["wavefront_offset"] == T.Quantity("mm")
     arc = {p.name: p.type for p in get_block("CircularArcMirror").inputs}
-    assert arc["vertex"] == T.POSITION and arc["axis"] == T.DIRECTION
+    assert arc["vertex"] == T.POSITION and arc["axis_direction"] == T.DIRECTION
     singlet = {p.name: p for p in get_block("SingletLens").inputs}
     assert singlet["radius_front"].required and singlet["radius_front"].type == T.Optional_(T.Quantity("mm"))
     assert run_block("SingletLens", {"radius_front": None, "radius_back": "-30 mm", "thickness": "4 mm",

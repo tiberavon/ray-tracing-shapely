@@ -151,6 +151,8 @@ def tolerance_sensitivity(scene: Any, element: str, detector: str, tolerance_set
     det = _element(scene, detector, who)
     if not hasattr(det, "get_hit_records"):
         raise BlockTypeError(f"{who}: {detector!r} is a {type(det).__name__}, not a detector")
+    if hasattr(det, "radius"):
+        raise BlockTypeError(f"{who}: {detector!r} is round; the light is counted on a straight one")
     ends = [[det.p1["x"], det.p1["y"]], [det.p2["x"], det.p2["y"]]]
     # the light a detector's front takes crosses p1 -> p2 from left to right; a receiver's, from right to left
     receiver = ends[::-1] if det.twoSided or det.absorbingSide == 1 else ends

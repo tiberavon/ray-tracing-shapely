@@ -45,6 +45,12 @@ compiler adds nothing else to a call: no default, no conversion, no
 reordering. A node whose block gives a picture names it on its cell's last
 line, so the notebook shows it.
 
+A node that works the graph out again (`blocks.sweep`) has a function first in
+its cell, `_again_<node>(value)`: the calls of the nodes from the one it changes
+up to it, with that input at `value`. Checked with the graph (`rerun_of`): the
+input is there, is given and not wired, takes the values, and leads to what is
+watched; no other such node is between.
+
 **The runner.** `GraphRunner` runs a graph's compiled cells
 (`node_source`) in a namespace of its own, the graph's store, and keeps each
 node's result. A node runs again only when it is stale: its fingerprint, a
@@ -54,7 +60,12 @@ stale. So a run after an edit is the compiled notebook less the cells whose
 results it holds. A node with an estimate (a trace: its segment limit at the
 measured rate) over a minute is sent to an executor (`flows`) as a JSON job
 and comes back through its outputs' types; with no executor it is refused,
-the estimate given, before anything runs.
+the estimate given, before anything runs. A trace's upper bound is its
+`max_rays`: when that is over a minute, the trace is measured instead when its
+scene is there (`MEASURED`), by a pilot of its own rays, so a trace long only on
+paper runs. A sweep's time is known only from how
+long the nodes it runs again took, so it is refused, or sent, when the run comes
+to it; as a job it takes the graph with it.
 
 A block's warnings (`blocks`) are kept with the node's result
 (`NodeRun.warnings`) and come back with a job's. On the canvas a fresh node
@@ -80,11 +91,23 @@ canvas and full size in the inspector.
 task look alike. A document may name one (`"layout": "raytrace_2d"`); the
 toolbar chooses it. Each kind of block has its column: optics, placed, lines
 across, lights and detectors, scene, trace, readings and pictures. The first
-row is the axes'. A graph with two `assemble` nodes has two groups of rows.
+row is the axes', and of what tells about them (`axis_crossing`, `layout.ON_AXES`). A graph with two `assemble` nodes has two groups of rows.
 The table is worked out from the blocks and the wires, so only the order within
 a column is the person's: a node dragged goes back to its column, higher or
 lower. A wire to a column further off runs between the rows, behind no node. A
 layout is drawing only: the compiled notebook is the same without it.
+
+**A graph too wide is drawn on pages** (`graph/layout.py`, `PAGE_COLUMNS = 7`). While the table fits in 7 columns,
+one page. Past that, page 1 "Design" holds the axes, optics, placed, lines across, lights and detectors; page 2
+"Trace and read" the scene, trace, readings and what uses them, up to 7 columns; each page after takes 7 more. A
+person may put a node on another page (`"page": n` in the document, the node's Page choice, or the node dropped
+on a tab) and rename a page (`"pages"`: the titles; a double click on a tab). A free graph's nodes go on the page
+shown when added. Pages are drawing only, as the layout is: a wire between two pages is the same wire, drawn as a
+flag at each end (`▸ p2` at the output, `p1 ▸` at the input, beside the wire's number); a click on a flag opens
+the other page at the node there. Each tab says how many wires come in and go out. A wire to another page is drawn
+by dragging from an output over the page's tab, which opens it, or from the input's **wire from…** list, which
+names every output, on any page, that the input accepts. The preview, Run, choices and compile see the whole
+graph.
 
 **A wire is marked at both ends**, as in a wiring diagram. The wires of one
 output are one net, with a number and a colour. The number stands in a small box
@@ -101,6 +124,20 @@ a blank adds its node and wires it; some change others (a lens is put on the
 axis, with the detector at its focus). The blanks are the document's `"slots"`, so a
 half-chosen graph saves and reopens; it does not run or compile until each blank is
 filled or deleted.
+
+**A design known to work is a template too**, whole: each SMS optic (`sms_rr`,
+`sms_rx`, `sms_xr`, `sms_xx`, `sms_rxi`) with its light, its detector, its trace,
+reading and picture, its free choices the book's.
+
+**The optics are drawn as they are added** (`graph/preview.py`): under the canvas, the
+preview draws every element, light and detector the graph makes, wired into an
+`assemble` or not yet, but not one another remakes (a `SculptedGlass`'s base, what
+`on_axis` sets down): that one's result. Where there is light it is traced quickly,
+from a few hundred of its rays evenly chosen. A node with an input still to be given
+waits, and one refused says why. Its nodes run in a runner of the preview's own, so
+only what changed is worked out again and **Run**'s results are untouched. On in the
+notebook widget and in VS Code (the **Preview** button), off for a `GraphEditor`
+made in code.
 
 **A template feeds another.** Added to a graph that has blocks (`add_template`), a
 template's nodes join it, renamed where a name is taken, and what it takes is wired
@@ -160,8 +197,9 @@ open; the compiled notebook is how they reach a notebook.
 |---|---|
 | `graph/document.py` | `check_graph` (the checks; the run order), `load_graph`, `save_graph`, `new_graph`, `GraphError`, the wire helpers, `free_id` (a node id from a name), `GRAPH_VERSION` and `SUPPORTED_VERSIONS`. |
 | `graph/compile.py` | `compile_graph` (a document to nbformat 4 JSON), `compile_script` (the same as a script), `node_source`, `write_notebook`. |
-| `graph/runner.py` | `GraphRunner` (start, advance, run; stale, estimate_s; outputs, values), `RunReport`, `NodeRun`, `RunnerError`, `ESTIMATES`, `run_node_job` (the executor's procedure). |
-| `graph/editor.py` | `GraphEditor` (the canvas's model: messages, undo, open, save, compile; the state the view draws), `EditorError`. |
+| `graph/preview.py` | `Preview`: the optics a graph makes, drawn and quickly traced as it is edited; `wired_into`, the live values wired into a node (which `Block.choices` are worked out from). |
+| `graph/runner.py` | `GraphRunner` (start, advance, run; stale, estimate_s; outputs, values), `RunReport`, `NodeRun`, `RunnerError`, `ESTIMATES`, `MEASURED` (a trace's pilot), `run_node_job` (the executor's procedure). |
+| `graph/editor.py` | `GraphEditor` (the canvas's model: messages, undo, open, save, compile; the state the view draws), `EditorError`; `PALETTE_GROUPS`, the palette's groups of functions in order: axes, placing elements, what an element works out, scene and trace, readings, views, safety, tolerances and cost; then recipes and primitives. |
 | `graph/widget.py` | `graph_editor`: the `anywidget` view (the `widgets` extra), its page module and style. |
 | `graph/layout.py` | `LAYOUTS`, `arrange` (a document's nodes in its layout's table), `route` (the wires between the rows and columns), `column_of` (a block's column). |
 | `graph/templates.py` | `TEMPLATES`, `template` (a new document begun from one), `add_template` (one put into a graph, which feeds it), `blocks_for` (the blocks a blank takes), `choose` (fills a blank). |

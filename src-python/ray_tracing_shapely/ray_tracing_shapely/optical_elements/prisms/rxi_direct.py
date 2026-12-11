@@ -35,7 +35,8 @@ example exists for section 9.7. What is checked is what defines the design: its
 edge rays reach the receiver's edges, the path lengths it was built on hold at
 every point, and the ray from R2 meets the top at M at the critical angle.
 
-Distinct from RXIOptic (rxi.py): a circular-arc dome with no edge-ray design.
+Distinct from DomeOverMirror (dome_over_mirror.py, once called RXIOptic): a circular-arc dome with no
+edge-ray design.
 
 See dev_doc/architecture/components/nonimaging_design.md
 ===============================================================================

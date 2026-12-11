@@ -50,7 +50,7 @@ import math
 import warnings
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence, Tuple
 
 #: The unit scene coordinates and lengths are in.
 SCENE_UNIT = "mm"
@@ -90,6 +90,21 @@ def _refuse(where: str, expected: str, got: Any) -> BlockTypeError:
     return BlockTypeError(f"{where}: expected {expected}, got {shown}")
 
 
+class Measure(float):
+    """A number that knows its unit: what a block's quantity is on a wire, so that the input it reaches reads it
+    in its own. Arithmetic gives a plain float."""
+
+    unit: str
+
+    def __new__(cls, value: float, unit: str) -> "Measure":
+        made = super().__new__(cls, value)
+        made.unit = unit
+        return made
+
+    def __getnewargs__(self):
+        return (float(self), self.unit)
+
+
 class ValueType:
     """A type a block's port has."""
 
@@ -106,6 +121,14 @@ class ValueType:
     def accepts(self, source: "ValueType") -> bool:
         """Whether an output of type `source` may feed an input of this type."""
         return source.describe() == self.describe()
+
+    def mark(self, live: Any) -> Any:
+        """An output of this type as a wire carries it: a quantity with its unit, the rest as it is."""
+        return live
+
+    def receive(self, live: Any) -> Any:
+        """What a wire carries, as an input of this type takes it: a quantity in this type's unit."""
+        return live
 
     def describe(self) -> Dict[str, Any]:
         """The type as JSON."""
@@ -164,7 +187,33 @@ class _Text(ValueType):
         return value
 
 
-NUMBER, INTEGER, BOOL, TEXT = _Number(), _Integer(), _Bool(), _Text()
+def amount_parts(value: Any) -> Tuple[float, str]:
+    """An amount's number and its unit (``""``: none)."""
+    if isinstance(value, str):
+        import re  # noqa: PLC0415
+        split = re.fullmatch(r"\s*([-+]?(?:\d+\.?\d*|\.\d+)(?:[eE][-+]?\d+)?)\s*(.*?)\s*", value)
+        if split:
+            return float(split[1]), split[2]
+        raise _refuse("value", "a number, with its unit if it has one (e.g. \"10 deg\")", value)
+    return float(value), ""
+
+
+class _Amount(ValueType):
+    """A number, or text with its unit: a value for an input whose type is not known here. It stays as it is given."""
+
+    name = "amount"
+
+    def parse(self, value, where="value"):
+        try:
+            good = not isinstance(value, bool) and isinstance(value, (int, float, str)) and math.isfinite(amount_parts(value)[0])
+        except BlockTypeError:
+            good = False
+        if not good:
+            raise _refuse(where, "a number, with its unit if it has one (e.g. \"10 deg\")", value)
+        return value
+
+
+NUMBER, INTEGER, BOOL, TEXT, AMOUNT = _Number(), _Integer(), _Bool(), _Text(), _Amount()
 
 
 class Choice(ValueType):
@@ -239,6 +288,15 @@ class Quantity(ValueType):
     def accepts(self, source):
         return isinstance(source, Quantity) and source._kind() == self._kind()
 
+    def mark(self, live):
+        return live if live is None else Measure(live, self.unit)
+
+    def receive(self, live):
+        if not isinstance(live, Measure) or live.unit == self.unit:
+            return live
+        from ..optical_elements.units import ureg  # noqa: PLC0415
+        return float(ureg.Quantity(float(live), live.unit).to(self.unit).magnitude)
+
     def describe(self):
         return {"type": self.name, "unit": self.unit, "kind": self._kind()}
 
@@ -301,6 +359,12 @@ class Optional_(ValueType):
             return self.inner.accepts(source.inner)
         return self.inner.accepts(source)
 
+    def mark(self, live):
+        return None if live is None else self.inner.mark(live)
+
+    def receive(self, live):
+        return None if live is None else self.inner.receive(live)
+
     def describe(self):
         return {"type": self.name, "of": self.inner.describe()}
 
@@ -323,6 +387,12 @@ class ListOf(ValueType):
 
     def accepts(self, source):
         return isinstance(source, ListOf) and self.inner.accepts(source.inner)
+
+    def mark(self, live):
+        return [self.inner.mark(v) for v in live]
+
+    def receive(self, live):
+        return [self.inner.receive(v) for v in live] if isinstance(live, (list, tuple)) else live
 
     def describe(self):
         return {"type": self.name, "of": self.inner.describe()}
@@ -574,7 +644,7 @@ DETECTOR_READING = _Record(
     "detector_reading",
     required={"power": NUMBER, "hits": INTEGER},
     optional={"emitted": NUMBER, "share": Optional_(NUMBER), "centroid": Optional_(NUMBER), "profile": JSON,
-              "came_in": Optional_(NUMBER), "arrives": Optional_(NUMBER)},
+              "came_in": Optional_(NUMBER), "arrives": Optional_(NUMBER), "mW": NUMBER},
 )
 #: One vertex of a glass outline: a point, an arc's through-point, or the start of a curved edge.
 GLASS_VERTEX = _Record("glass_vertex", required={"x": NUMBER, "y": NUMBER},
@@ -727,7 +797,7 @@ PICTURE = _Picture()
 # --- the vocabulary, by name ---------------------------------------------------------
 
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
-    NUMBER, INTEGER, BOOL, TEXT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
+    NUMBER, INTEGER, BOOL, TEXT, AMOUNT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
     TRACE, DETECTOR_READING, CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, FAR_FIELD_TALLY,
     PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES)}
 
@@ -762,7 +832,7 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
 
 
 __all__ = [
-    "ACROSS_LINE", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "DETECTOR_READING", "DIRECTION",
+    "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "DETECTOR_READING", "DIRECTION",
     "FAR_FIELD_TALLY", "GLASS_VERTEX", "INTEGER", "PART_ESTIMATE", "PICTURE", "Picture",
     "IRRADIANCE", "JSON", "ListOf", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
     "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TRACE", "Trace", "ValueType", "from_description",

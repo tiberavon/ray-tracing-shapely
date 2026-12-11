@@ -44,7 +44,7 @@ from ray_tracing_shapely.optical_elements.flowline import CPC
 from ray_tracing_shapely.optical_elements.placement import IDENTITY, Placement, parts, placement_of
 from ray_tracing_shapely.optical_elements.prisms.rr_lens import RRLens
 
-DECLARING = ["CEC", "CPC", "DTIRCPrism", "RRLens", "RXConcentrator", "RXIOptic", "RXIOpticDirect", "Trumpet",
+DECLARING = ["CEC", "CPC", "DTIRCPrism", "RRLens", "RXConcentrator", "DomeOverMirror", "RXIOpticDirect", "Trumpet",
              "XRConcentrator"]
 
 

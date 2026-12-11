@@ -193,6 +193,8 @@ class Ray:
         self.incident_angle: Optional[float] = None   # radians, [0, pi/2]
         # the path entry a glass edge starts at, for a glass hit (its span: Glass.edge_finish, functional labels)
         self.hit_edge_index: Optional[int] = None
+        # the object this segment ended on, whatever it is, a detector it went on through included
+        self.met_uuid: Optional[str] = None
 
         # =====================================================================
         # PYTHON-SPECIFIC FEATURE: Optical Path Length (P-RAY-LINEAGE)

@@ -556,6 +556,9 @@ def _geometry(scene: Any, r: Ref) -> Tuple[str, Any]:
     if path and len(path) >= 3:
         return "glass", obj
     p1, p2 = getattr(obj, "p1", None), getattr(obj, "p2", None)
+    from ..core.scene_objs.circle_obj_mixin import CircleObjMixin  # noqa: PLC0415
+    if isinstance(obj, CircleObjMixin):                # p1 its centre, which says where it stands; p2 is any point of it
+        return "point", (float(p1["x"]), float(p1["y"]))
     if isinstance(p1, dict) and isinstance(p2, dict):
         return "points", [(float(p1["x"]), float(p1["y"])), (float(p2["x"]), float(p2["y"]))]
     if callable(getattr(obj, "sample_points", None)):
@@ -582,7 +585,7 @@ def _is_light(scene: Any, r: Ref) -> bool:
     except _Unresolved:
         return False
     module, name = type(obj).__module__, type(obj).__name__
-    return ".light_source." in module or name in ("RaySetSource",) or "Detector" in name
+    return ".light_source." in module or ".optical_elements.sources." in module or "Detector" in name
 
 
 def _shape(kind: str, g: Any, line: Optional[MirrorLine] = None) -> Any:

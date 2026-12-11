@@ -61,6 +61,10 @@ class sech(sp.Function):
         # For symbolic expressions, return unevaluated
         return None
 
+    def fdiff(self, argindex=1):
+        """Its derivative (an index n(x, y) that uses it needs one)."""
+        return -sech(self.args[0]) * sp.tanh(self.args[0])
+
     def _eval_evalf(self, prec):
         """Evaluate numerically."""
         return (1 / sp.cosh(self.args[0])).evalf(prec)

@@ -43,7 +43,8 @@ only what it *returned*.
   hit something. Each of these was once computed and thrown away, and each
   was needed by something built later. The last set costs memory on every
   segment, so it is only recorded when the simulation is started with
-  `record_surface_hits=True`.
+  `record_surface_hits=True`, which also keeps on each segment the object it ended on
+  (`Ray.met_uuid`), a detector it went on through included.
 
 ## Modules
 

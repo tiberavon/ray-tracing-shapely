@@ -100,7 +100,7 @@ def test_the_chain_drawn_by_messages_is_the_document_written_by_hand():
     drawn["nodes"] = sorted(drawn["nodes"], key=lambda n: s["order"].index(n["id"]))
     assert compile_script(drawn) == compile_script(want)
     json.dumps(s)
-    assert {"from": "tir.entry", "to": "scene.entries", "index": 1, "net": 3} in s["wires"]
+    assert {"from": "tir.entry", "to": "scene.entries", "index": 1, "net": 3, "pages": [1, 1]} in s["wires"]
 
 
 def test_a_wrong_wire_is_refused_at_once_with_the_reason_and_changes_nothing():
@@ -218,11 +218,12 @@ def test_the_widget_applies_messages_with_no_browser():
     w.handle({"type": "add", "block": "Detector", "at": [10, 20]})
     s = w.handle({"type": "add", "block": "assemble"})
     s = w.handle({"type": "connect", "from": "detector.entry", "to": "assemble.entries"})
-    assert s["error"] is None and s["wires"] == [{"from": "detector.entry", "to": "assemble.entries", "index": 0, "net": 1}]
+    assert s["error"] is None and s["wires"] == [{"from": "detector.entry", "to": "assemble.entries", "index": 0, "net": 1,
+                                                       "pages": [1, 1]}]
     assert "files" in w.state and w.document()["nodes"][0]["at"] == [10.0, 20.0]
     s = w.handle({"type": "add", "block": "Detector", "at": [10, 20]})
     assert s["nodes"][-1]["at"] == [40.0, 50.0]                   # not on top of the first
-    assert [g["kind"] for g in s["palette"]] == ["function", "recipe", "primitive"]
+    assert list(dict.fromkeys(g["kind"] for g in s["palette"])) == ["function", "recipe", "primitive"]
 
 
 def _node():
@@ -244,7 +245,8 @@ const q = {type: "quantity", unit: "mm"}, n = {type: "number"}, l = {type: "list
 const node = {at: [100, 50], inputs: [{name: "a", shown: true, wired: ["x.y", "z.y"]}, {name: "b", shown: false, wired: []},
               {name: "c", shown: true, wired: []}], outputs: [{name: "out", to: ["p.q", "rst.s"]}]};
 console.log(JSON.stringify({
-  q: toValue(q, " 0.5 mm "), empty: toValue(q, ""), n: toValue(n, "3"), bad: toValue(n, "x"),
+  q: toValue(q, " 0.5 mm "), bare: [toValue(q, "50"), toValue({type: "optional", of: q}, "-2.5e1"), toValue(q, "50 deg")],
+  empty: toValue(q, ""), n: toValue(n, "3"), bad: toValue(n, "x"),
   l: toValue(l, "[1, 2]"), opt: toValue({type: "optional", of: {type: "text"}}, "det"),
   types: [typeText(q), typeText({type: "optional", of: q}), typeText({type: "list", of: {type: "scene_entry"}})],
   brief: [briefValue({a: 2, b: "x"}), briefValue([1.010205144, -10]), briefValue("7 mm")],
@@ -255,6 +257,7 @@ console.log(JSON.stringify({
     done = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, encoding="utf-8", cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
+    assert got["bare"] == ["50 mm", "-2.5e1 mm", "50 deg"]          # a bare number in the field's unit; a wrong unit left to Python
     assert got["q"] == "0.5 mm" and got["empty"] is None and got["n"] == 3 and got["bad"] == "x"
     assert got["feeds"] == ["out \u2192 p, rst", "out \u2192 p +1", "out"]
     assert got["i"]["y"] + 18 == got["second"]["y"] == got["c"]["y"] - 18       # a row a wire
@@ -301,11 +304,12 @@ def test_a_long_node_is_refused_with_its_estimate_or_sent_to_the_executor(rayfil
     from ray_tracing_shapely.flows.executors import InProcessExecutor
     doc = chain_graph(rayfile_path)
     next(n for n in doc["nodes"] if n["id"] == "traced")["inputs"]["max_rays"] = 100000
-    s = _send(GraphEditor(doc), "run")
-    assert "traced: trace is estimated at about 75 seconds" in s["error"]
+    assert _send(GraphEditor(doc), "run")["error"] is None               # long only by its max_rays: its pilot says it is not
+    s = _send(GraphEditor(doc, runner=GraphRunner(inline_limit_s=1e-6)), "run")
+    assert "traced: trace would take about" in s["error"] and "a pilot of its own rays" in s["error"]
 
     next(n for n in doc["nodes"] if n["id"] == "traced")["inputs"]["runs_dir"] = str(tmp_path)
-    e = GraphEditor(doc, runner=GraphRunner(executor=InProcessExecutor(tmp_path / "jobs")))
+    e = GraphEditor(doc, runner=GraphRunner(executor=InProcessExecutor(tmp_path / "jobs"), inline_limit_s=1e-6))
     s = _ok(e, "run")
     assert s["waiting"] == ["traced"] and _status(s)["traced"] == "running" and _status(s)["reading"] == "stale"
     assert s["notice"] == "waiting on traced"
@@ -348,3 +352,18 @@ def test_laid_out_nodes_do_not_overlap():
     for k, n in enumerate(s["nodes"][:-1]):
         tall = node_height(len(n["outputs"]) + sum(p["shown"] for p in n["inputs"]))
         assert tops[k + 1] >= tops[k] + tall + (PICTURE_HEIGHT if n["block"] == "scene_view" else 0)
+
+
+def test_the_palette_groups_the_functions_the_axes_first_and_misses_none():
+    from ray_tracing_shapely.blocks import catalogue
+    from ray_tracing_shapely.graph.editor import PALETTE_GROUPS
+    groups = GraphEditor().palette()
+    assert groups[0]["title"] == "Axes" and [b["name"] for b in groups[0]["blocks"]][:4] == ["axis", "axis_at", "fold", "split"]
+    assert [g["title"] for g in groups][-2:] == ["Recipes", "Primitives"]
+    grouped = [n for _, names in PALETTE_GROUPS for n in names]
+    assert len(grouped) == len(set(grouped))
+    built_in = {b["name"] for b in catalogue() if b["kind"] == "function"
+                and (b.get("origin") or "").startswith("ray_tracing_shapely.")}
+    assert built_in <= set(grouped), f"put these in a group of PALETTE_GROUPS: {sorted(built_in - set(grouped))}"
+    shown = [b["name"] for g in groups for b in g["blocks"]]
+    assert sorted(shown) == sorted(b["name"] for b in catalogue())               # each block once

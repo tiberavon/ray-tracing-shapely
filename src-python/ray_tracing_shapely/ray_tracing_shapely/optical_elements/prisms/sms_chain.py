@@ -388,7 +388,7 @@ def build_sms_chain(
         (seed_surface_points, other_surface_points) -- each an ordered
         point list, half of a symmetric device; the caller mirrors about
         the axis (Chaves Ch. 9) to complete it, exactly as
-        DTIRCPrism/RXIOptic already assemble a symmetric polygon from a
+        DTIRCPrism/DomeOverMirror already assemble a symmetric polygon from a
         computed half-profile.
 
     Raises:

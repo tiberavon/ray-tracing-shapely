@@ -44,6 +44,11 @@ _COLOURS = "only with simulate_colors on in assemble's settings"
 _BRIGHTNESS = ("how much light it gives, in the scene's own units, not watts; above assemble's ray_density it gives less "
                "than asked, so raise both")
 _WAVELENGTH = f"the light's wavelength; {_COLOURS}"
+_LAMP_SPREAD = "the whole angle its light spreads over, at each place of it; 180 deg: every way, as a plain lamp's"
+_LAMP_BRIGHTNESS = "each millimetre of it: " + _BRIGHTNESS
+_LAMP_POWER = ("the light it gives in all, in mW: detectors then read in mW too. Where several lamps have one, it sets how their "
+               "light is shared, and brightness does not")
+_LAMP_RANDOM = "rays leave from random places, at random angles, not evenly spaced ones"
 _FILTER = {
     "filter": f"act only on some wavelengths, and let the others by; {_COLOURS}",
     "invert": "with filter on: act on every wavelength except those",
@@ -62,9 +67,11 @@ _CURVE = ('a corner with "curve" starts an exact curve to the next corner, which
           '{"type": "conic", "vertex": [x, y], "axis": [dx, dy], "radius": mm, "conic": K} (K: 0 a circle, -1 a parabola) or '
           '{"type": "spline", "points": [[x, y], ...], "tangents": [[dx, dy], ...]}, a direction at each point')
 _GRIN = {
-    "refIndex": "no effect: the index follows a function of x and y, which this block leaves at {fn}",
-    "cauchyB": "no effect, as refIndex",
-    "origin": "where the x and y of the index's function are measured from",
+    "refIndexFn": "its index, as a formula in x and y, in mm from the origin: 1.5 - 0.001 y^2, or 1.5 sech(0.03 y), or sqrt(2 - (x^2 + "
+                  "y^2)/20^2). It may use sqrt, exp, log, sin, cos, tanh and the like, and lambda, the wavelength in nm",
+    "absorptionFn": "how much of the light it absorbs, as a formula: the part lost in each mm, for a little one; 0: none",
+    "origin": "where the x and y of its formulas are measured from",
+    "stepSize": "how far the light goes in each step along its curve; make it smaller for a small glass, or an index that changes fast",
 }
 _DETECTOR = {
     "p1": "one end; light counts as positive when it crosses from the left to the right of the way from p1 to p2 "
@@ -82,25 +89,32 @@ _DETECTOR = {
 BLOCKS: Dict[str, str] = {
     "AngleSource": "A point that gives light over part of the circle, evenly.",
     "Beam": "A line that gives light on one side: straight ahead, or spread over an angle. Give it an axis "
-            "to light an element's opening or to tilt it: the light then goes along the axis.",
+            "to light an element's opening or to tilt it: the light then goes along the axis. A plain lamp is a FlatLamp.",
     "BeamSplitter": "A line that lets a share of the light through, straight on, and reflects the rest.",
     "Blocker": "A line that absorbs the light that meets it.",
-    "CircleGrinGlass": "A round piece of glass whose index changes from place to place.",
+    "CircleGrinGlass": "A round piece of glass whose index changes from place to place, by a formula: light curves in it.",
     "CurvedGlass": "A piece of glass of any outline, its edges straight, arcs or exact curves.",
-    "Detector": "A line that measures the light crossing it, and lets it through: to stop the light too, put a Blocker "
-                "behind it. Give it an axis to face it to the light.",
+    "Detector": "A line that measures the light crossing it, and lets it through: to stop the light too, take a "
+                "Photodetector that absorbs. Give it an axis to face it to the light.",
+    "FlatLamp": "A flat lamp, as a plain LED: a line that shines on one side, every way, dimmer aslant. Give it an axis "
+                "to face it along the light's way. A lamp twice as long gives twice the light.",
     "Glass": "A piece of glass of any outline, its edges straight or arcs.",
-    "GrinGlass": "A piece of glass with straight edges whose index changes from place to place.",
+    "GrinGlass": "A piece of glass with straight edges whose index changes from place to place, by a formula: light "
+                 "curves in it.",
     "GroundGlass": "A line that scatters the light that meets it.",
     "IdealLens": "A perfect thin lens, drawn as a line.",
     "IdealMirror": "A perfect focusing mirror, drawn as a straight line.",
     "Mirror": "A straight mirror, both sides reflecting.",
     "Photodetector": "A one-sided detector: it measures the light that meets its front, and lets it "
-                     "through. Give it an axis to face it to the light.",
+                     "through, or with absorbs on stops it, as a solar cell does. Give it an axis to face it to the light.",
     "PointSource": "A point that gives light all round, evenly.",
+    "RoundDetector": "A round detector that stops the light: a tube, as a solar collector's. It measures the light that "
+                     "meets it from outside.",
+    "RoundLamp": "A round lamp, as a tube seen end on: a circle that shines outward all round. A lamp twice as big gives "
+                 "twice the light.",
     "SingleRay": "One ray of light.",
-    "SphericalLens": "A lens with two round faces, given by six points of its outline: the two ends and the middle of each "
-                     "face. SingletLens takes radii and a thickness instead.",
+    "SphericalLens": "A lens with two round faces, between two points: give its ends, its thickness and its radii. Or the six points "
+                     "of its outline: the two ends and the middle of each face.",
     # designed elements
     "AplanaticOptic": "A lens or mirror that focuses light coming straight down onto a small receiver without coma "
                       "(Chaves 11.2-11.3).",
@@ -115,6 +129,8 @@ BLOCKS: Dict[str, str] = {
     "PeriodicKohlerLens": "A Köhler integrator of equal channels side by side, as two microlens arrays.",
     "PeriodicKohlerPlate": "One of two equal lenslet arrays that steer a beam when one is shifted. PeriodicKohlerPlatePair makes "
                            "both.",
+    "SMSIrradianceLens": "A lens that lights a wide target evenly from a small flat lamp, such as an LED: its two faces are designed "
+                         "together (SMS, Chaves 9.3 and 10.2).",
     "RRLens": "A lens whose two faces are designed together to send the edges of a source to the edges of a receiver "
               "(SMS, Chaves 9.2).",
     "RXConcentrator": "A glass piece with a refracting top and a mirrored bottom, onto a receiver in the glass facing down "
@@ -127,7 +143,8 @@ BLOCKS: Dict[str, str] = {
     "TIRCollimator": "A collimator for an LED: a lens in the middle, total internal reflection round it (US 7,762,697 B2).",
     "SculptedGlass": "A designed glass with its curves edited by hand.",
     "SingletLens": "A lens with two round or flat faces, from their radii and its thickness.",
-    "RXIOptic": "A simplified RXI, for trying meshes: a glass dome over a flat mirror, with no design behind its shape.",
+    "DomeOverMirror": "A glass dome over a flat mirror, for trying meshes; no design is behind its shape."
+                      " For an RXI, use RXIOpticDirect.",
     "RXIOpticDirect": "An RXI concentrator: light refracts in at the top, reflects at the mirrored bottom, then inside the "
                       "top, and reaches a receiver in a cavity (Chaves 9.7).",
     "ShellMixer": "A glass shell over an emitter that makes its light seem to come from all of it at once (Chaves 12.5).",
@@ -214,6 +231,16 @@ INPUTS: Dict[str, Dict[str, str]] = {
         "lambert": "dimmer away from straight ahead, by the cosine of the angle, as a plain LED",
         "random": "rays leave from random places along the line, not evenly spaced ones",
     },
+    "FlatLamp": {
+        "p1": "one end of the lamp; it shines to the right of the way from p1 to p2 (p1 below p2: to the right; p1 on "
+              "the left of p2: down). With an axis, both ends are worked out",
+        "p2": "the other end; swap the two to turn the lamp round",
+        "emisAngle": _LAMP_SPREAD, "brightness": _LAMP_BRIGHTNESS, "wavelength": _WAVELENGTH, "random": _LAMP_RANDOM,
+        "power": _LAMP_POWER},
+    "RoundLamp": {
+        "center": "its middle", "radius": "how far from its middle to its edge",
+        "emisAngle": _LAMP_SPREAD, "brightness": _LAMP_BRIGHTNESS, "wavelength": _WAVELENGTH, "random": _LAMP_RANDOM,
+        "power": _LAMP_POWER},
     "PointSource": {"position": "where the light comes from", "brightness": _BRIGHTNESS, "wavelength": _WAVELENGTH},
     "SingleRay": {"p1": "where the ray starts", "p2": "a point it goes through", "wavelength": _WAVELENGTH,
                   "brightness": "how much light it carries, in the scene's own units, not watts"},
@@ -221,7 +248,13 @@ INPUTS: Dict[str, Dict[str, str]] = {
     "Photodetector": {**_DETECTOR,
                       "p1": "one end; its front is the left of the way from p1 to p2 (p1 below p2: it meets light "
                             "going right; p1 on the left of p2: light going down)",
-                      "absorbingSide": "which side is its front: 1, the left of the way from p1 to p2; -1, the right"},
+                      "absorbingSide": "which side is its front: 1, the left of the way from p1 to p2; -1, the right",
+                      "absorbs": "stop the light that meets it, from either side, and count what meets its front, as a solar "
+                                 "cell does; false: the light goes on through it"},
+    "RoundDetector": {"center": "its middle", "radius": "how far from its middle to its edge",
+                      "irradMap": "also keep the power in each stretch round it (the profile)", "binSize": _DETECTOR["binSize"],
+                      "absorbingSide": "which face counts the light it stops: 1, the outside; -1, the inside, as of a wall "
+                                       "round a light"},
     "Blocker": {**_LINE, **_FILTER},
     "Mirror": {**_LINE, **_FILTER},
     "BeamSplitter": {**_LINE, **_FILTER, "transRatio": "the share of the light that goes through, from 0 to 1"},
@@ -238,10 +271,10 @@ INPUTS: Dict[str, Dict[str, str]] = {
     },
     "Glass": {"path": _PATH, **_GLASS},
     "CurvedGlass": {"path": _PATH + "; " + _CURVE, **_GLASS},
-    "GrinGlass": {"path": 'the corners in order round the glass, each {"x": ..., "y": ...} in mm', **_GLASS, **_GRIN,
-                  "refIndex": _GRIN["refIndex"].format(fn="1.1 + 0.1 cos(0.1 y)")},
-    "CircleGrinGlass": {"p1": "the centre", "p2": "any point on the circle", **_GLASS, **_GRIN,
-                        "refIndex": _GRIN["refIndex"].format(fn="1 + exp(-(x^2 + y^2) / 50^2)")},
+    "GrinGlass": {"path": 'the corners in order round the glass, each {"x": ..., "y": ...} in mm', **_GRIN,
+                  "partialReflect": _GLASS["partialReflect"]},
+    "CircleGrinGlass": {"p1": "the centre", "p2": "any point on the circle", **_GRIN,
+                        "partialReflect": _GLASS["partialReflect"]},
     "SphericalLens": {
         "path_0": "one end of the second face", "path_1": "one end of the first face, beside path_0 on the rim",
         "path_2": "the middle of the first face", "path_3": "the first face's other end",
@@ -309,7 +342,7 @@ INPUTS: Dict[str, Dict[str, str]] = {
                                                  "a prism that has one (this has none)"},
     "EquilateralPrism": {**_LINE_PRISM, "position": "where its anchor goes",
                          "anchor": 'what position says: "centroid", the middle of its corners; "apex", its top corner'},
-    "RXIOptic": {
+    "DomeOverMirror": {
         **_LINE_PRISM,
         "n": "the glass's refractive index", "phi_edge_deg": "how far round the dome reaches, to each side of its top",
         "size": "the dome's radius", "depth": "how far below the dome's centre the mirror is",
@@ -346,13 +379,21 @@ INPUTS: Dict[str, Dict[str, str]] = {
                        "n0": "the direction square to the glass face there: straight down, [0, -1]",
                        "p1_extension": "how far the primary's first point lies from p0, along the ray from r2 refracted out "
                                        "there: the design's free choice"},
+    "SMSIrradianceLens": {
+        "source_width": "how wide the lamp is", "receiver_width": "how wide the target is",
+        "receiver_distance": "how far the target is from the lamp", "diameter": "how wide the lens is, from edge to edge",
+        "rim_height": "how far from the lamp the lens's edge is. Nearer, it takes more of the light; too near, no lens can bend it enough",
+        "n": "the refractive index of its glass",
+        "edge_share": "the part of the target, from its middle out, over which the light comes from the whole lens in turn; the rest, "
+                      "at the target's edges, is lit past the lens's edge. Nearer 1 the target's edges are brighter; too near, it cannot be built"},
     "RRLens": {"edges": _SMS["edges"],
                "seed_n_angle_deg": "which point the top face starts from, as an angle: the design's free choice. The "
                                    "book's example takes 303.3; there, more makes a thicker lens, and a few degrees less a "
                                    "far larger one",
                "seed_x_angle_deg": "the same for the bottom face. The book's example takes 42.7; there, less makes a "
                                    "thicker lens, and a few degrees more a far larger one",
-               "etendue": "how much light the lens takes: the étendue, a length in 2D",
+               "etendue": "how much light the lens takes: the étendue, a length in 2D; below twice the width of the source, and of the "
+                          "receiver",
                "n_points_per_section": "points computed on each section of each face; more, a tighter focus"},
     "AplanaticOptic": {
         **_APLANATIC,
@@ -435,9 +476,10 @@ PLACES: Dict[str, Tuple[str, ...]] = {
     "FresnelLens": ("focus",),
     "KohlerPlate": ("entrance", "exit", "emitter", "receiver"),
     "PeriodicKohlerPlate": ("entrance", "exit"),
-    "RXIOptic": ("front", "mirror"),
+    "DomeOverMirror": ("front", "mirror"),
     "RefractometerPrism": ("entrance face", "base", "exit face", "measuring surface"),
     "RightAnglePrism": ("entrance face", "hypotenuse", "exit face"),
+    "SMSIrradianceLens": ("source", "front", "back", "receiver"),
     "SingletLens": ("front", "back", "focus", "front_focus"),
     "SteppedFlowLine": ("opening", "receiver"),
     "TERC": ("opening", "receiver"),

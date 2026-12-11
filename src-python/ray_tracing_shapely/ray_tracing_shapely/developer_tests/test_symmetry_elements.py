@@ -49,7 +49,7 @@ from ray_tracing_shapely.optical_elements.flowline import CEC, CPC, Trumpet
 from ray_tracing_shapely.optical_elements.prisms.angle_transformer import build_angle_transformer
 from ray_tracing_shapely.optical_elements.prisms.dtirc import DTIRCPrism
 from ray_tracing_shapely.optical_elements.prisms.rx_concentrator import RXConcentrator
-from ray_tracing_shapely.optical_elements.prisms.rxi import RXIOptic
+from ray_tracing_shapely.optical_elements.prisms.dome_over_mirror import DomeOverMirror
 from ray_tracing_shapely.optical_elements.prisms.rxi_direct import RXIOpticDirect
 from ray_tracing_shapely.optical_elements.prisms.xr_concentrator import XRConcentrator
 
@@ -66,7 +66,7 @@ EXAMPLES = {
     "rx": (lambda s: RXConcentrator(s, R1, R2, theta_deg=2.0, n=1.5, name="rx"), 140),
     "xr": (lambda s: XRConcentrator(s, R1, R2, theta_deg=2.0, p0=(0.0, -4.0), n0=(0.0, -1.0), n=1.5, name="xr"), 51),
     "rxi": (lambda s: RXIOpticDirect(s, (-1.0, 0.0), (1.0, 0.0), theta_deg=10.0, n=1.5, name="rxi"), 81),
-    "rxi_prism": (lambda s: _named(RXIOptic(s, n=1.5), "rxi_prism"), 11),
+    "rxi_prism": (lambda s: _named(DomeOverMirror(s, n=1.5), "rxi_prism"), 11),
     "dtirc": (lambda s: _named(DTIRCPrism(s, theta_deg=10.0, n=1.5), "dtirc"), 22),
     "cpc": (lambda s: CPC(s, 1.0, 20.0, name="cpc"), 2),
     "trumpet": (lambda s: Trumpet(s, 2.0, 0.6, 3.0, name="trumpet"), 2),
@@ -106,7 +106,7 @@ def test_the_rx_and_the_xr_put_a_point_on_the_axis():
 
 def test_placed_and_turned_the_axis_follows():
     for make, position, rotation in ((lambda s, **k: DTIRCPrism(s, theta_deg=10.0, n=1.5, **k), (2.0, -1.0), 33.0),
-                                     (lambda s, **k: RXIOptic(s, n=1.5, **k), (1.0, 3.0), -20.0)):
+                                     (lambda s, **k: DomeOverMirror(s, n=1.5, **k), (1.0, 3.0), -20.0)):
         element = _named(make(Scene(), position=position, rotation=rotation), "turned")
         own = sym.declared(element)
         line = own.lines["axis"]

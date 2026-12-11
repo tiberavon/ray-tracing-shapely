@@ -87,18 +87,20 @@ class GraphServer:
         host: What the page is told it is hosted in (it hides its own New, Open and Save).
         jobs: Where a long node's job records go; `DEFAULT_JOBS` if not given.
         runner: What runs the graph; one with a `LocalProcessExecutor` over ``jobs`` if not given.
+        inline_limit_s: The seconds a node may take in this process before it goes to a worker; the runner's own if not given.
     """
 
     def __init__(self, host: str = "vscode", jobs: Optional[str] = None,
-                 runner: Optional[GraphRunner] = None) -> None:
+                 runner: Optional[GraphRunner] = None, inline_limit_s: Optional[float] = None) -> None:
         self.host = host
         if runner is None:
             from ..flows.executors import LocalProcessExecutor  # noqa: PLC0415
             root = Path(jobs) if jobs else DEFAULT_JOBS
             root.mkdir(parents=True, exist_ok=True)
-            runner = GraphRunner(executor=LocalProcessExecutor(root))
+            runner = GraphRunner(executor=LocalProcessExecutor(root),
+                                 **({} if inline_limit_s is None else {"inline_limit_s": inline_limit_s}))
         self.runner = runner
-        self.editor = GraphEditor(runner=runner)
+        self.editor = GraphEditor(runner=runner, preview=True)
         self.loaded = True
         self.scene: Optional[str] = None
         self._sent = graph_text(self.editor.document())
@@ -120,11 +122,11 @@ class GraphServer:
         error = None
         try:
             doc = json.loads(text) if text.strip() else new_graph()
-            self.editor = GraphEditor(doc, runner=self.runner)
+            self.editor = GraphEditor(doc, runner=self.runner, preview=self.editor.preview is not None)
             self.editor.path = message.get("path")
             self.loaded = True
         except (ValueError, GraphError, KeyError, TypeError) as exc:
-            self.editor = GraphEditor(runner=self.runner)
+            self.editor = GraphEditor(runner=self.runner, preview=self.editor.preview is not None)
             self.loaded = False                       # never written back over the document
             error = f"this file is not a graph the editor can read: {type(exc).__name__}: {exc}"
         self._sent = graph_text(self.editor.document())
@@ -215,8 +217,10 @@ def main(argv: Optional[list] = None) -> int:
     parser = argparse.ArgumentParser(description="The graph editor, served on standard input and output.")
     parser.add_argument("--host", default="vscode")
     parser.add_argument("--jobs", default=None, help="where long nodes' job records go")
+    parser.add_argument("--inline-limit-s", type=float, default=None,
+                        help="the seconds a node may take here before it goes to a worker (60 unless given)")
     args = parser.parse_args(argv)
-    GraphServer(args.host, args.jobs).serve(sys.stdin, sys.stdout)
+    GraphServer(args.host, args.jobs, inline_limit_s=args.inline_limit_s).serve(sys.stdin, sys.stdout)
     return 0
 
 

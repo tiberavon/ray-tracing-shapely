@@ -528,7 +528,7 @@ def estimate_role_transition(
         search_range: Optional (arc_start, arc_end) restricting which edges
             are considered, in cumulative arc-length units (the same units
             `arc_position` is returned in). Found necessary in practice, not
-            speculative: a symmetric surface (e.g. RXIOptic's dome) can have
+            speculative: a symmetric surface (e.g. DomeOverMirror's dome) can have
             more than one from_type->to_type flip, and -- exactly the
             instability flagged in dev_doc/architecture/components/nonimaging_design.md --
             `edge_index` renumbers across refinement levels as edges are

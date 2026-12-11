@@ -96,6 +96,33 @@ def _moved(entry: dict, x0: float) -> dict:
     return out
 
 
+#: How far a face may turn from one of its points to the next: the sine of its normal to the chord.
+_TURN = 0.35
+#: How near the axis a face must come, as a part of its half-width.
+_TO_THE_AXIS = 0.25
+
+
+def _what_is_wrong(entrance: List[SMSPoint], leaving: List[SMSPoint], per_section: int, y_source: float,
+                   y_receiver: float) -> Optional[str]:
+    """Why two grown faces make no lens, or None if they make one. Each is its right half's points, from the edge inwards."""
+    if min(len(entrance), len(leaving)) <= per_section + 1 or any(
+            q[-1].p[0] > _TO_THE_AXIS * q[0].p[0] for q in (entrance, leaving)):
+        return "its faces do not reach the axis"
+    for face in (entrance, leaving):
+        for a, b in zip(face, face[1:]):
+            cx, cy = b.p[0] - a.p[0], b.p[1] - a.p[1]
+            if max(abs(cx * q.n[0] + cy * q.n[1]) for q in (a, b)) > _TURN * math.hypot(cx, cy):
+                return "its faces are not smooth"
+    right = [q.p for q in entrance] + [q.p for q in reversed(leaving)]
+    from shapely.geometry import LineString  # noqa: PLC0415
+    up = math.copysign(1.0, y_source - y_receiver)
+    if not LineString([*right, right[0]]).is_simple or (entrance[-1].p[1] - leaving[-1].p[1]) * up <= 0.0:
+        return "its faces cross"
+    if not all(min(y_source, y_receiver) < p[1] < max(y_source, y_receiver) for p in right):
+        return "it would reach past the source or the receiver"
+    return None
+
+
 class RRLens(BasePrism):
     """
     RR SMS lens (Chaves Ch. 9 §9.2): two refractive surfaces designed
@@ -116,6 +143,10 @@ class RRLens(BasePrism):
     not default them. n_points_per_section is Example 9.1's own N_p
     (default 5, matching the book's oracle exactly; higher values shrink
     the achieved focus "waist" per the book's own note, line 1887).
+
+    Most seed angles make no lens: the chains never start, or the faces cross.
+    Those are refused (ValueError), as is an etendue of twice the source's or
+    the receiver's width or more (no hyperbola has it).
 
     Note on architecture: unlike most BasePrism subclasses, this class's
     geometry is defined by absolute foci (e1/e2/r1/r2), not a relocatable
@@ -170,11 +201,21 @@ class RRLens(BasePrism):
         self.seed_x_angle_deg = seed_x_angle_deg
         self.n_points_per_section = n_points_per_section
 
-        (
-            seed_N, seed_X, self.n_seed_N, self.n_seed_X,
-            self.S_NR1, self.S_XE1, CO_1, CO_2,
-            n_surface_points, x_surface_points,
-        ) = self._build_profile((e1, e2, r1, r2))
+        for what, (a, b) in (("source", (e1, e2)), ("receiver", (r1, r2))):
+            if not 0.0 < etendue < 2.0 * abs(b[0] - a[0]):
+                raise ValueError(f"etendue must be above 0 and below twice the {what}'s width, {2.0 * abs(b[0] - a[0]):g}: no more "
+                                 f"light than that passes through it; got {etendue:g}")
+        try:
+            (
+                seed_N, seed_X, self.n_seed_N, self.n_seed_X,
+                self.S_NR1, self.S_XE1, CO_1, CO_2,
+                n_surface_points, x_surface_points,
+            ) = self._build_profile((e1, e2, r1, r2))
+        except (ArithmeticError, IndexError, RuntimeError, ValueError) as exc:
+            raise ValueError(self._no_lens("its faces cannot be grown")) from exc
+        wrong = _what_is_wrong(n_surface_points, x_surface_points, n_points_per_section, e1[1], r1[1])
+        if wrong is not None:
+            raise ValueError(self._no_lens(wrong))
         back = lambda q: (q[0] + x0, q[1])  # noqa: E731 -- the lens's frame to the scene's
         local_n, local_x = n_surface_points, x_surface_points
         self.seed_N, self.seed_X = back(seed_N), back(seed_X)
@@ -230,6 +271,10 @@ class RRLens(BasePrism):
         self.auto_label_cardinal()
         if name is not None:
             self.name = name
+
+    def _no_lens(self, why: str) -> str:
+        return (f"no lens for seed_n_angle_deg {self.seed_n_angle_deg:g} and seed_x_angle_deg {self.seed_x_angle_deg:g} with "
+                f"etendue {self.etendue:g}: {why}. Try other seed angles, a few degrees apart, or another etendue")
 
     def _build_profile(self, points):
         """

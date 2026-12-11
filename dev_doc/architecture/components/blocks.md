@@ -27,7 +27,9 @@ dimensionality, then its kind, its base units with radian and steradian
 kept. pint counts those two dimensionless, so dimensionality alone would let
 a radiance pass where an irradiance is wanted, or a bare number pass as an
 angle. Wires are matched by kind too. Scene coordinates stay plain
-numbers in the scene unit, the millimetre, as everywhere in the core.
+numbers in the scene unit, the millimetre, as everywhere in the core. On a
+wire a quantity is a `Measure`, a float that knows its unit, and the input it
+reaches reads it in its own: degrees wired into radians are converted.
 
 **The constructors are blocks too.** A constructor needs a live scene, so its
 block gives the element's scene entry instead (`C-SCENE-01`): a designed
@@ -49,6 +51,9 @@ function as well:
                                                                      |
               classify_iec62471 <- hazard_weighted <- physical_reading
 
+- **`assemble`** takes `ray_density`, or `rays`: about how many rays the sources launch, the density found for it (a beam that
+  spreads launches as many more as the density squared). `trace_seconds` judges a trace by a pilot of its own rays, as the
+  graph runner does for one whose `max_rays` alone is over its limit.
 - **`trace`** reads every named detector when it traces. Saved, its JSON form
   is the run's folder, which holds a run bundle (`P-RUN-BUNDLE`) with
   `scene.json` and `readings.json`, and reads back to the same readings.
@@ -63,6 +68,15 @@ function as well:
   how much crosses each of a row of lines, forward and back, and between which
   edges, and its étendue there. It reads the trace's rays and adds nothing to the scene. It follows the
   light that crosses the first line, by the rays' lineage.
+- **`flow_lines`** (`blocks/flow_lines.py`) draws the light of a part of the scene as a field: its vectors **J**
+  (`measured_field.track_length` on the trace's rays) and its flow lines, with equal power between neighbours. The lines
+  are places of equal summed net power at stations along an axis, not steps along **J**, so noise does not add up along them.
+- **`which_way`** (`blocks/which_way.py`) sorts the light that meets a detector, or all the light, by what it met on its way
+  (glass and face, mirror, total reflection), from the rays' lineage and their hit records, which the `trace` block keeps.
+- **`seems_from`** (`blocks/seems_from.py`) tells where the light seems to come from, seen from along an axis: each ray that
+  passes there is carried straight back to the lamp. `kohler_view.apparent_origins` is its 2D original, with a trace of its own.
+- **In milliwatts.** A `FlatLamp` or `RoundLamp` has a `power`. Where each light of a scene has one, a reading tells its `mW`
+  (its share of their sum), `flow_lines` too, and the 3D trace takes the sum as its power.
 - **`physical_reading`** makes the 2D reading an irradiance for an
   **extruded** scene: power per metre of extrusion over the detector's
   length, so the height cancels. A **revolved** reading needs
@@ -110,9 +124,29 @@ detector, a flat mirror, and any designed element with places have the inputs
 - A primitive takes an axis **or** its own points, never both or neither. A
   block says so in its catalogue entry as `either`: the ways to give one thing,
   of which one is required. `Block.needed(given)` is what is still missing.
+- `layer_on` lays a glass, or a liquid, on a flat face of a glass already placed, named as `places_of` names it: a sample on
+  a refractometer's prism.
 - `turn` turns it from the axis, counter-clockwise: `180 deg` for a detector
   facing the other way, 25° for a light that comes in aslant.
 - A designed element given no axis stays where its own inputs put it.
+- A `RoundDetector`'s or a `RoundLamp`'s `center` goes on the axis, as a `PointSource`'s
+  `position`.
+
+**One thing has one name.** A block may call an input otherwise than its constructor does (`library.SAID`, `SAID_IN`):
+`half_angle_deg` for every acceptance half-angle, a `Trumpet`'s `target_width`, a mirror's `axis_direction`, since elsewhere
+an axis is a wire. The old name is read still (`Block.old_names`): by the block, and in a graph, which is put right as it is
+checked. The scene entry keeps the constructor's names.
+
+**A glass's curves are listed** (`blocks/curve_points.py`): `curve_points` gives each curve's points that a `SculptedGlass`
+edit can move, by face and index, where each is and which way is out, and numbers them on a picture.
+
+**Where an axis crosses a surface** (`blocks/crossing.py`): `axis_crossing` gives how far along the axis
+(`along`, from the axis's own point), the point and the normal where the axis crosses a surface of the elements
+wired to it (or of a scene). Its `surface` names which: a glass's face by the element's place on it (`lens: front`,
+`lens: back`, `prism: measuring surface`), another object by its name. Without it, the first after the axis's
+point. The block offers that list to the canvas (`Block.choices`): the editor works it out for the selected node
+from its other inputs, again at each change of what it stands on (an element added, moved or reshaped, the axis
+moved), and the form gives a list to pick from. A name no longer crossed stays chosen and is marked.
 
 **A pair of plates is one block** (`blocks/pairs.py`): `KohlerPlatePair` and
 `PeriodicKohlerPlatePair` make both plates from one set of numbers, so they fit,
@@ -123,7 +157,22 @@ keeps them with the optics.
 **An element tells what it works out** (`blocks/worked_out.py`): `worked_out`
 takes its entry and gives the numbers its constructor found from those it was
 given, with their units and as a table. `ROWS` lists them by element; nothing
-is traced. A placement's scale is counted in the lengths.
+is traced. A placement's scale is counted in the lengths. `length_of`,
+`angle_of` and `number_of` give one of them by name, times a factor, as a typed
+output to wire on, so what depends on it follows the element.
+
+**One input is tried at many values** (`blocks/sweep.py`): `sweep` is told an
+input (`change`, as `node.input`), a first and a last value, and what to watch,
+wired: a reading or a number. At each value everything after that input is
+worked out again, so what stands on a changed element follows it. It gives the
+best of the values tried, each result, and a plot. A value that fails is left
+out, with its reason. It warns when the best is at an end, or nothing changes.
+
+- A block that works others out again says so (`Block.reruns`), and is given
+  `again`, a function of the changed value, with its inputs. The graph's
+  compiler writes it (`graph`); a call by hand gives it to `call_block`.
+- The values' type, `amount` (a number, or text with a unit), is checked as the
+  changed input's own when the graph is.
 
 **The placing blocks** (`blocks/placing.py`) make axes, and the lines that
 several things share:
@@ -201,17 +250,25 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 |---|---|
 | `blocks/types.py` | The vocabulary. Scalars; `Quantity(unit)`; `Choice`; `Position` and `Direction`; `Optional_` and `ListOf`; `SceneEntry`, `SceneEntries`, `Scene`, `Rayfile`, `RayfileSlice`, `Profile`, `Trace`, `DetectorReading`, `Classification`, `PartEstimate`, `Delivered`, `CostOfLight`, `FarFieldTally`, `GlassVertex`, `Axis`, `Picture`; `JSON` for what is not typed yet, shown as such. Each type has `parse`, `format`, `accepts` (the wire rule), and `describe` / `from_description`. Closed in the core; a satellite adds a type with `register_type`. |
 | `blocks/explanations.py` | What each constructor's block and each of its inputs is, in plain words, where the constructor's own text is missing or not enough. |
-| `blocks/registry.py` | `@block` (declare a function), `Block` and `Port`, `run_block` (JSON in and out), `call_block` (live; `wired` for other blocks' live outputs, taken as they are, which a compiled graph uses), `catalogue()` (every block as JSON), `wire_accepts`. A satellite's blocks come by its entry point in the group `ray_tracing_shapely.blocks` (`ENTRY_POINTS`): a module imported once, when the registry is first read, and left out with a warning if it cannot be. |
+| `blocks/registry.py` | `@block` (declare a function), `Block` and `Port`, `run_block` (JSON in and out), `call_block` (live; `wired` for other blocks' live outputs, taken as they are, which a compiled graph uses), `catalogue()` (every block as JSON), `wire_accepts`. `Block.choices`: for an input, a function of the live inputs giving the values the canvas offers for it. A satellite's blocks come by its entry point in the group `ray_tracing_shapely.blocks` (`ENTRY_POINTS`): a module imported once, when the registry is first read, and left out with a warning if it cannot be. |
 | `blocks/chain.py` | The example chain's blocks: `slice_rayfile`, `source_from_slice`, `assemble`, `trace`, `detector_reading`, `physical_reading`, `hazard_weighted`, `classify_iec62471`. |
 | `blocks/evenness.py` | `evenness`: a detector's length cut into equal parts and their light compared, as numbers and a picture. |
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
 | `blocks/pairs.py` | `KohlerPlatePair`, `PeriodicKohlerPlatePair`. |
-| `blocks/placing.py` | `axis`, `axis_at`, `on_axis`, `across_axis`, `fold`, `split`, `places_of`; `array_of`, `list_of`. |
+| `blocks/placing.py` | `axis`, `axis_at`, `on_axis`, `across_axis`, `fold`, `split`, `places_of`, `layer_on`; `array_of`, `list_of`. |
+| `blocks/crossing.py` | `axis_crossing`: where an axis crosses a chosen surface; `crossings`, `surfaces_of` (the choices offered). |
+| `blocks/curve_points.py` | `curve_points`: the points of a glass's curves, by face and index, as numbers and a numbered picture. |
 | `blocks/standing.py` | The inputs that stand a constructor's element on an axis: `ports` (which a block gets), `stand` (a primitive's points), `set_down` (a designed element's entry). |
 | `blocks/probes.py` | `probes`: the light along an axis, forward and back, how wide, and its étendue, as numbers and pictures. |
 | `blocks/worked_out.py` | `worked_out`: an element's own numbers, and `ROWS`, the list of them. |
+| `blocks/flow_lines.py` | `flow_lines`: the light as a field, its vectors and its flow lines, as numbers and a picture. |
+| `blocks/seems_from.py` | `seems_from`: where the light seems to come from, as numbers and a picture. |
+| `blocks/which_way.py` | `which_way`: the light sorted by what it met, as shares and a picture for each way. |
+| `blocks/sweep.py` | `sweep`: one input tried at many values, plotted, and the best of them. |
 | `blocks/view.py` | `scene_view`: a scene and some of its rays as a picture. |
 | `blocks/agentic.py` | The six construction tools, the store of kept values and of the calls that made them; `graph_of_values`; `register()`. |
+| `blocks/formula.py` | A formula an input is given as, checked before the parser (which runs what it reads) has it: `check_formula`, its names and signs; `check_glass`, that a GRIN glass has an index, a slope and an absorption all over. |
+| `blocks/ways.py` | The constructors whose block takes another way of giving its points (`SphericalLens`: ends, radii, thickness; `PeriodicKohlerLens`: a half-angle; a dish's second stage: its receiver's width), and `points_of`, which works the points out. |
 | `blocks/library.py` | The constructor blocks, generated from the recipe registry and the primitives' schemas, with the argument rules as a table. A recipe registered later by a satellite becomes a block too. |
 
 ## What it needs from elsewhere

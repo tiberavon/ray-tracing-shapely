@@ -182,7 +182,7 @@ def test_a_layout_taken_and_left():
     free = _at(e)
     assert e.state()["table"] is None and all("via" not in w for w in e.state()["wires"])
     s = e.handle({"type": "layout", "name": "raytrace_2d"})
-    assert s["layout"] == "raytrace_2d" and _cells(e) == CELLS and s["table"]["columns"][4]["title"] == "scene"
+    assert s["layout"] == "raytrace_2d" and _cells(e) == CELLS and s["table"]["pages"][0][4]["title"] == "scene"
     kept = _at(e)
     e.handle({"type": "layout", "name": None})
     assert "layout" not in e.doc and _at(e) == kept                     # drawn freely again, from where it stands

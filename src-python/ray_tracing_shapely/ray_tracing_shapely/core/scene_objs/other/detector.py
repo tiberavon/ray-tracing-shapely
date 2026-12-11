@@ -181,6 +181,15 @@ class Detector(LineObjMixin, BaseSceneObj):
                 return None
         return self.check_ray_intersects_shape(ray)
 
+    def _tangent(self, point) -> tuple:
+        """PYTHON-SPECIFIC: the detector's direction at a point of it; light crossing it from its left
+        to its right is positive. A straight one's is p1->p2 everywhere (`RoundDetector`'s is not)."""
+        return self.p2['x'] - self.p1['x'], self.p2['y'] - self.p1['y']
+
+    def _position(self, point) -> float:
+        """PYTHON-SPECIFIC: how far along the detector a point of it is; here, from p1."""
+        return math.hypot(point['x'] - self.p1['x'], point['y'] - self.p1['y'])
+
     def _counted(self, sign: int) -> int:
         """PYTHON-SPECIFIC (C-DET-01): the sign a counted crossing adds to `power` and the
         bins. Here the crossing's own direction, so `power` is a signed flux: positive
@@ -238,8 +247,7 @@ class Detector(LineObjMixin, BaseSceneObj):
         ray_len = math.sqrt(ray_dx * ray_dx + ray_dy * ray_dy)
 
         # Calculate detector direction vector
-        det_dx = self.p2['x'] - self.p1['x']
-        det_dy = self.p2['y'] - self.p1['y']
+        det_dx, det_dy = self._tangent(incident_point)
         det_len = math.sqrt(det_dx * det_dx + det_dy * det_dy)
 
         if ray_len == 0 or det_len == 0:
@@ -277,9 +285,7 @@ class Detector(LineObjMixin, BaseSceneObj):
 
         # Distance from p1 to incident point (along the detector), used both for
         # the irradiance bin and the lineage hit record.
-        dist_x = incident_point['x'] - self.p1['x']
-        dist_y = incident_point['y'] - self.p1['y']
-        dist = math.sqrt(dist_x * dist_x + dist_y * dist_y)
+        dist = self._position(incident_point)
         bin_index = int(dist / self.binSize) if self.binSize > 0 else None
 
         if absorbed:

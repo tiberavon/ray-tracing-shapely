@@ -135,6 +135,8 @@ class BackwardDetectorSource:
             ValueError: If the detector endpoints coincide, or if
                 origin_samples / direction_samples are not positive.
         """
+        if hasattr(detector, 'radius'):
+            raise ValueError("rays are sent back from a straight detector, not a round one.")
         p1 = detector.p1
         p2 = detector.p2
         axis = _unit(p2['x'] - p1['x'], p2['y'] - p1['y'])

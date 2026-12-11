@@ -43,6 +43,7 @@ is a float in its port's unit, the unit named in the port.
 from __future__ import annotations
 
 import json
+import math
 import uuid
 import warnings
 from pathlib import Path
@@ -76,7 +77,7 @@ RAY_DENSITY = 0.5
 
 #: What a detector's reading holds.
 _READING = ("share: the detector's part of all the light the scene's sources made, whether or not it met the optics. power "
-            "and emitted: those two lights, in the scene's own units, not watts. hits: how many rays met it. centroid: "
+            "and emitted: those two lights, in the scene's own units, not watts. mW: the detector's light in milliwatts, where each lamp has a power. hits: how many rays met it. centroid: "
             "where the light's middle falls, in mm from p1. With an entrance: came_in, the part of all the light that came in "
             "there, and arrives, the part of that which this detector met")
 
@@ -123,6 +124,8 @@ def flat(entries: List[Any]) -> List[Dict[str, Any]]:
                "ray_density": (Optional_(NUMBER), "how many rays the sources send, against the usual; 0.5 if not given. "
                                                   "More is slower and smoother. A source brighter than it (0.5 unless "
                                                   "set) gives less light than asked, and a short beam may give none"),
+               "rays": (Optional_(INTEGER), "about how many rays the sources launch in all, in place of ray_density, which is "
+                                            "found for it: a beam that spreads launches as many more as the square of the density"),
                "settings": (Optional_(JSON), "any other settings of the scene, by name, e.g. {\"simulate_colors\": true}"),
                "axes": (ListOf(AXIS), "axes to draw in the scene; they change nothing in the trace"),
                "lines": (ListOf(ACROSS_LINE), "lines across an axis (across_axis) to draw faintly in the scene; they "
@@ -130,9 +133,14 @@ def flat(entries: List[Any]) -> List[Dict[str, Any]]:
        outputs={"scene": SCENE})
 def assemble(entries: List[Any], settings: Optional[Dict[str, Any]] = None,
              axes: Optional[List[Any]] = None, ray_density: Optional[float] = None,
-             lines: Optional[List[Any]] = None) -> Any:
+             lines: Optional[List[Any]] = None, rays: Optional[int] = None) -> Any:
     """A scene from its elements, lights and detectors, no two of the same name."""
     from ..analysis import scene_file as sf  # noqa: PLC0415
+    if rays is not None:
+        if ray_density is not None or "ray_mode_density" in (settings or {}):
+            raise BlockTypeError("assemble: give rays or ray_density, not both")
+        if rays < 1:
+            raise BlockTypeError(f"assemble: rays is 1 or more, got {rays}")
     if ray_density is not None:
         if ray_density <= 0.0:
             raise BlockTypeError(f"assemble: ray_density must be positive, got {ray_density:g}")
@@ -144,9 +152,74 @@ def assemble(entries: List[Any], settings: Optional[Dict[str, Any]] = None,
         settings = {"min_brightness_exp": SPLIT_FLOOR_EXP, **(settings or {})}
     settings = {"ray_mode_density": RAY_DENSITY if ray_density is None else ray_density, **(settings or {})}
     try:
-        return sf.assemble(entries, settings, axes, lines)
+        scene = sf.assemble(entries, settings, axes, lines)
     except sf.SceneFileError as exc:
         raise BlockTypeError(f"assemble: {exc}".replace(" (C-LABEL-01)", "")) from None
+    if rays is not None:
+        _density_for(scene, rays)
+    return scene
+
+
+def launched(scene: Any) -> int:
+    """How many rays the scene's sources launch, at its density; nothing is traced."""
+    from ..core.simulator import Simulator  # noqa: PLC0415
+    return len(Simulator(scene).launched_rays())
+
+
+#: A pilot's rays, and the most segments it traces: what a trace will take is judged from it.
+PILOT_RAYS, PILOT_SEGMENTS = 64, 4000
+
+
+def trace_seconds(scene: Any, max_rays: int) -> float:
+    """How long a trace of ``scene`` will take, from a pilot: some of its own rays, evenly chosen, traced on a copy and timed.
+
+    The segments each makes, times the rays launched, up to ``max_rays``, at the pilot's pace. A pilot stopped by its own limit
+    tells only the pace: then it is ``max_rays`` of them, an upper bound.
+    """
+    import copy as _copy  # noqa: PLC0415
+    import time  # noqa: PLC0415
+    from ..core.simulator import Simulator  # noqa: PLC0415
+    sim = Simulator(_copy.deepcopy(scene), max_rays=PILOT_SEGMENTS, record_surface_hits=True)
+    every = sim.launched_rays()
+    if not every:
+        return 0.0
+    some = every[::max(1, len(every) // PILOT_RAYS)][:PILOT_RAYS]
+    sim.launched_rays = lambda: some                  # the pilot launches only these
+    start = time.perf_counter()
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        segments = len(sim.run())
+    pace = (time.perf_counter() - start) / max(1, segments)
+    stopped = sim.processed_ray_count >= PILOT_SEGMENTS
+    return pace * (max_rays if stopped else min(max_rays, segments / len(some) * len(every)))
+
+
+def _density_for(scene: Any, rays: int) -> None:
+    """The scene's ray density set so that its sources launch about ``rays``: a few steps in log-log, as the count goes as a power
+    of the density (1 for a beam, 2 for one that spreads too)."""
+    d, n = RAY_DENSITY, None
+    for _ in range(40):                               # find some light: a short beam launches none at a low density
+        scene.ray_mode_density = d
+        n = launched(scene)
+        if n:
+            break
+        d *= 2.0
+    if not n:
+        raise BlockTypeError("assemble: its sources launch no rays, at any density: give it a source")
+    best = (abs(math.log(n / rays)), d)
+    k = 1.0
+    for _ in range(8):
+        if abs(math.log(n / rays)) < 0.02:
+            break
+        step = math.log(rays / n) / k
+        d2 = d * math.exp(max(-5.0, min(5.0, step)))
+        scene.ray_mode_density = d2
+        n2 = launched(scene)
+        if n2 and n2 != n:
+            k = max(0.5, min(3.0, math.log(n2 / n) / math.log(d2 / d)))
+        d, n = d2, n2 or n
+        best = min(best, (abs(math.log(n / rays)), d))
+    scene.ray_mode_density = best[1]
 
 
 def _detectors(scene: Any) -> List[Any]:
@@ -173,15 +246,20 @@ def trace(scene: Any, max_rays: int = 50000, runs_dir: Optional[str] = None,
     from ..analysis.parameter_study import read_detector  # noqa: PLC0415
     from ..analysis.run_registry import persist_run_artifacts  # noqa: PLC0415
     from ..core.simulator import Simulator  # noqa: PLC0415
+    from ..optical_elements.sources import FlatLamp, lamps_power  # noqa: PLC0415
 
-    result = Simulator(scene, max_rays=max_rays).run_with_result()
+    result = Simulator(scene, max_rays=max_rays, record_surface_hits=True).run_with_result()
     readings = {d.name: read_detector(scene, result, d.name, profile=bool(getattr(d, "irradMap", False)))
                 for d in _detectors(scene)}
     if not any(getattr(s, "parent_uuid", None) is None for s in result.segments):
         _warn("trace: no source gave any light. Add a source, or raise assemble's ray_density (a short beam needs more)")
     elif result.hit_ray_limit:
         _warn(f"trace: stopped at max_rays ({max_rays}) with light still to follow, so what it reads is too low. "
-              "Raise max_rays, or lower assemble's ray_density")
+              f"Its sources launched {sum(s.parent_uuid is None for s in result.segments)} rays or more, each of which makes a segment at every face it meets. Raise max_rays, "
+              "or give assemble fewer rays")
+    if any(getattr(o, "power", None) for o in scene.objs if isinstance(o, FlatLamp)) and lamps_power(scene) is None:
+        _warn("trace: some of the scene's lights have a power and some have none, so nothing is told in mW. Give each one, "
+              "as lamps (FlatLamp, RoundLamp)")
     folder = None
     if runs_dir is not None:
         folder = persist_run_artifacts(scene, result, out_dir=Path(runs_dir).expanduser(), design_id="blocks",
@@ -201,7 +279,7 @@ def _check_reading(trace: Trace, name: str, reading: Dict[str, Any]) -> None:
     if hits == 0:
         if lit:                                       # with no light at all the trace has said so
             _warn(f"detector_reading: no light reached {name!r}. Look at the picture: the light may go elsewhere, or be stopped on "
-                  "the way" + ("" if two_sided else ". Or it comes from behind, where this detector does not count it: "
+                  "the way" + ("" if two_sided or hasattr(det, "radius") else ". Or it comes from behind, where this detector does not count it: "
                                "then swap its p1 and p2"))
     elif power < -1e-9 * abs(reading.get("emitted") or 1.0) and (two_sided or side == 1):
         _warn(f"detector_reading: {name!r} reads negative: most of its light crosses it from the back. "
@@ -214,8 +292,8 @@ def _check_reading(trace: Trace, name: str, reading: Dict[str, Any]) -> None:
 @block(inputs={"trace": (TRACE, "the trace it is in"), "detector": (TEXT, "the detector's name"),
                "profile": (BOOL, "add the power in each bin (the detector needs irradMap on)"),
                "entrance": (Optional_(TEXT), "the name of a second detector, across the opening: the reading then tells how "
-                                             "much of the light that came in there arrives here. A detector does not stop "
-                                             "the light. Make it a Photodetector, which counts only what goes in")},
+                                             "much of the light that came in there arrives here. It must let the light "
+                                             "through. Make it a Photodetector that does not absorb, which counts only what goes in")},
        outputs={"reading": (DETECTOR_READING, _READING)})
 def detector_reading(trace: Trace, detector: str, profile: bool = False,
                      entrance: Optional[str] = None) -> Dict[str, Any]:

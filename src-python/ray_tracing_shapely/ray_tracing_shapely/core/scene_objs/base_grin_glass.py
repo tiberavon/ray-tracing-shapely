@@ -135,6 +135,17 @@ class BaseGrinGlass(BaseGlass):
         super().__init__(scene, json_obj)
         self.init_fns()
 
+    @classmethod
+    def property_schema(cls, obj_data=None, scene=None):
+        """Upstream BaseGrinGlass: the index and the absorption, as functions, and the steps."""
+        from ray_tracing_shapely.core.scene_objs.base_scene_obj import schema_entry as e
+        return [e('refIndexFn', 'equation', 'n(x,y)', variables=['x', 'y', 'lambda'], differentiable=True),
+                e('absorptionFn', 'equation', 'α(x,y)', variables=['x', 'y', 'lambda']),
+                e('plotFns', 'boolean', 'Plot the functions'),
+                e('stepSize', 'number', 'Step size'),
+                e('intersectTol', 'number', 'Intersection tolerance'),
+                e('partialReflect', 'boolean', 'Simulate partial reflections')]
+
     def populate_obj_bar(self, obj_bar):
         """
         Populate the object bar with GRIN glass controls.
@@ -581,9 +592,9 @@ class BaseGrinGlass(BaseGlass):
         if chord > 0:
             ray.medium_index = state['opl'] / chord
 
-    def _absorb(self, ray, a, b, length) -> None:
-        """Absorption over a step from a to b of arc length ``length`` (Simpson's rule)."""
-        fn_alpha = ray.body_merging_obj['fn_alpha']
+    def _absorb(self, ray, a, b, length, medium=None) -> None:
+        """Absorption over a step from a to b of arc length ``length`` (Simpson's rule), in ``medium`` (the ray's)."""
+        fn_alpha = (medium or ray.body_merging_obj)['fn_alpha']
         z = _wavelength(ray)
         mid = (0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]))
         alpha = (fn_alpha(x=a[0], y=a[1], z=z) + 4 * fn_alpha(x=mid[0], y=mid[1], z=z)
@@ -704,14 +715,14 @@ class BaseGrinGlass(BaseGlass):
             return None
         return state['exit']
 
-    def _grin_arrive(self, ray, exit_state, incident_point) -> None:
-        """An RK4 ray at the boundary it left the glass by: its last segment's index and absorption,
-        and the curve's tangent as its direction (for refract)."""
+    def _grin_arrive(self, ray, exit_state, incident_point, medium) -> None:
+        """An RK4 ray at the boundary it left the glass by: its last segment's index and absorption (in
+        ``medium``, the one it leaves), and the curve's tangent as its direction (for refract)."""
         here = _xy(incident_point)
         chord = math.dist(exit_state['origin'], here)
         if chord > 0:
             ray.incident_medium_index = exit_state['opl'] / chord
-        self._absorb(ray, exit_state['origin'], here, exit_state['h'])
+        self._absorb(ray, exit_state['origin'], here, exit_state['h'], medium)
         tx, ty = exit_state['t1']
         ray.p1 = geometry.point(here[0] - tx, here[1] - ty)
         ray.p2 = geometry.point(*here)

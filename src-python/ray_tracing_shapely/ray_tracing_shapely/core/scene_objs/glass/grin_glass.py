@@ -64,10 +64,10 @@ class GrinGlass(BaseGrinGlass):
 
     @classmethod
     def property_schema(cls, obj_data=None, scene=None):
-        """Upstream GrinGlass: the vertices, BaseGrinGlass's, and the coordinate origin."""
+        """Upstream GrinGlass: the vertices, the coordinate origin, and BaseGrinGlass's."""
         from ray_tracing_shapely.core.scene_objs.base_scene_obj import schema_entry as e
         return [e('path', 'array', 'Vertices', itemSchema=[e('', 'point', 'Vertex')]),
-                *super().property_schema(obj_data, scene), e('origin', 'point', 'Coordinate Origin')]
+                e('origin', 'point', 'Coordinate Origin'), *super().property_schema(obj_data, scene)]
 
     def move(self, diff_x, diff_y):
         for point in self.path:
@@ -168,7 +168,7 @@ class GrinGlass(BaseGrinGlass):
                     # To prevent shooting the ray to a wrong direction, absorb the ray
                     return {'isAbsorbed': True, 'isUndefinedBehavior': True}
                 if exit_state is not None:
-                    self._grin_arrive(ray, exit_state, incident_point)
+                    self._grin_arrive(ray, exit_state, incident_point, r_body_merging_obj)
                 result = self.refract(ray, ray_index, incident_data['s_point'], incident_data['normal'], n1,
                                       surface_merging_objs, r_body_merging_obj, verbose=verbose)
                 return self._grin_start(result, ray, incident_type, r_body_merging_obj)

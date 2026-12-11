@@ -24,8 +24,9 @@ The graph runner: the compiled cells, re-run only where stale (KA10)
 - a node taken out of the graph leaves the store;
 - a node that fails stops the run, with the node and the reason, and what
   is downstream stays stale;
-- a long node is refused with its estimate when there is no executor, before
-  anything runs; with one, it goes as a job (in process, and in a worker
+- a long node is refused with its estimate when there is no executor: before
+  anything runs from its inputs, a trace when its scene is there, from a pilot
+  of its rays (a trace long only by its max_rays runs); with one, it goes as a job (in process, and in a worker
   process) and its outputs come back equal to the kernel's.
 ===============================================================================
 """
@@ -136,13 +137,13 @@ def test_a_failing_node_stops_the_run_with_the_reason(rayfile, tmp_path):
 def test_a_long_node_is_refused_with_its_estimate_without_an_executor(rayfile):
     doc = chain_graph(rayfile)
     _node(doc, "traced")["inputs"]["max_rays"] = 100000
-    runner = GraphRunner()
-    with pytest.raises(RunnerError, match=r"traced: trace is estimated at about 75 seconds .*executor"):
+    assert GraphRunner().estimate_s(_node(doc, "traced")) == pytest.approx(75.0)          # its upper bound
+    report = GraphRunner().run(doc)                          # but its few rays take a moment: a pilot of them says so
+    assert report.done and report.failed() is None and report.nodes["traced"].where == "kernel"
+    runner = GraphRunner(inline_limit_s=1e-6)
+    with pytest.raises(RunnerError, match=r"traced: trace would take about .*, going by a pilot of its own rays: .*executor"):
         runner.run(doc)
-    assert list(runner.namespace) == ["call_block"]          # refused before anything ran
-    _node(doc, "traced")["inputs"]["max_rays"] = 20000
-    assert runner.estimate_s(_node(doc, "traced")) == pytest.approx(15.0)
-    assert runner.run(doc).done
+    assert "slice" in runner.namespace                     # what came before it ran
 
 
 def _small_chain(rayfile, runs):
@@ -158,7 +159,7 @@ def test_a_long_node_goes_to_an_executor_and_comes_back_equal(rayfile, tmp_path)
     doc = _small_chain(rayfile, runs)
     no_folder = copy.deepcopy(doc)
     del _node(no_folder, "traced")["inputs"]["runs_dir"]
-    runner = GraphRunner(executor=InProcessExecutor(tmp_path / "jobs"))
+    runner = GraphRunner(executor=InProcessExecutor(tmp_path / "jobs"), inline_limit_s=1e-6)   # its pilot is over that
     with pytest.raises(RunnerError, match="traced: a trace run by an executor comes back as its run folder"):
         runner.run(no_folder)
     report = runner.run(doc)
@@ -173,11 +174,11 @@ def test_a_long_node_runs_in_a_worker_process(rayfile, tmp_path):
     runs = tmp_path / "runs"
     runs.mkdir()
     doc = _small_chain(rayfile, runs)
-    runner = GraphRunner(executor=LocalProcessExecutor(tmp_path / "jobs", nice=0), poll_s=0.2)
+    runner = GraphRunner(executor=LocalProcessExecutor(tmp_path / "jobs", nice=0), poll_s=0.2, inline_limit_s=1e-6)
     first = runner.start(doc)
     assert not first.done and runner.waiting == ["traced"]
     assert first.nodes["traced"].state == "submitted" and first.nodes["reading"].state == "waiting"
-    assert first.nodes["traced"].estimate_s == pytest.approx(75.0)
+    assert 0.0 < first.nodes["traced"].estimate_s < 75.0     # its pilot's, under the upper bound
     deadline, report = time.time() + 120, first
     while not report.done:                    # the job followed by its executor's record
         assert time.time() < deadline, runner.waiting

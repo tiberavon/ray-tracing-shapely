@@ -56,8 +56,9 @@ from .right_angle import RightAnglePrism
 from .refractometer import RefractometerPrism
 from .dtirc import DTIRCPrism
 from .angle_transformer import build_angle_transformer
-from .rxi import RXIOptic
+from .dome_over_mirror import DomeOverMirror
 from .rr_lens import RRLens
+from .sms_irradiance import SMSIrradianceLens
 from .rx_concentrator import RXConcentrator
 from .xr_concentrator import XRConcentrator
 from .xx_concentrator import XXConcentrator
@@ -264,8 +265,9 @@ __all__ = [
     'RightAnglePrism',
     'RefractometerPrism',
     'DTIRCPrism',
-    'RXIOptic',
+    'DomeOverMirror',
     'RRLens',
+    'SMSIrradianceLens',
     'RXConcentrator',
     'XRConcentrator',
     'XXConcentrator',
@@ -283,3 +285,10 @@ __all__ = [
     'nonimaging_geometry',
     'sms_chain',
 ]
+
+
+def __getattr__(name):
+    if name == "RXIOptic":          # the old name of DomeOverMirror, with a warning
+        from . import rxi
+        return rxi.__getattr__(name)
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

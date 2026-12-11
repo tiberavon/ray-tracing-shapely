@@ -430,7 +430,7 @@ def test_two_sided_restores_signed_net_flux():
 
 
 def test_rxi_receiver_acceptance_curve_matches_15_bidirectional_3_4():
-    """The RXI receiver-cavity fixture from test_rxi.py's
+    """The RXI receiver-cavity fixture from test_dome_over_mirror.py's
     test_rxi_receiver_cavity_collects_light, swept over the beam's
     incidence angle. dev_doc/architecture/components/analysis_bidirectional.md: this exact geometry
     previously showed "non-monotonic,
@@ -440,14 +440,14 @@ def test_rxi_receiver_acceptance_curve_matches_15_bidirectional_3_4():
     goes negative somewhere in the sweep), and the new one-sided default
     does not (power stays >= 0 for every angle swept)."""
     from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
-    from ray_tracing_shapely.optical_elements.prisms.rxi import RXIOptic
+    from ray_tracing_shapely.optical_elements.prisms.dome_over_mirror import DomeOverMirror
 
     def _receiver_power(incidence_deg: float, two_sided: bool) -> float:
         scene = Scene()
         scene.ray_density = 10
         scene.min_brightness_exp = 3
 
-        rxi = RXIOptic(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0,
+        rxi = DomeOverMirror(scene, n=1.5, phi_edge_deg=50.0, size=30.0, depth=45.0,
                         s1_segments=16, mirror_band_deg=(-10.0, 10.0),
                         receiver_half_width=3.0)
         rxi.name = 'rxi'

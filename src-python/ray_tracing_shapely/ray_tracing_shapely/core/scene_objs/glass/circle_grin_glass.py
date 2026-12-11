@@ -128,7 +128,7 @@ class CircleGrinGlass(CircleObjMixin, BaseGrinGlass):
                     # To prevent shooting the ray to a wrong direction, absorb the ray
                     return {'isAbsorbed': True, 'isUndefinedBehavior': True}
                 if exit_state is not None:
-                    self._grin_arrive(ray, exit_state, incident_point)
+                    self._grin_arrive(ray, exit_state, incident_point, r_body_merging_obj)
                 result = self.refract(ray, ray_index, incident_point, normal, n1, surface_merging_objs,
                                       r_body_merging_obj, verbose=verbose)
                 return self._grin_start(result, ray, incident_type, r_body_merging_obj)

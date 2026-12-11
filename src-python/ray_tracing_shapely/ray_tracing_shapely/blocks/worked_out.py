@@ -28,6 +28,11 @@ steep sides waste. `worked_out` tells them, as numbers and as a table.
 - **A moved or turned element tells the same;** one scaled, its lengths so.
 - **An element not listed is refused,** by name, as a primitive is.
 
+**One number goes on by a wire:** `length_of`, `angle_of` and `number_of` give
+one of them, named, to another block's input, so a change to the element is
+followed. There is one block for each kind, since a wire's type is known before
+anything runs: an angle cannot be wired into a length.
+
 A satellite adds an element's rows to `ROWS`.
 ===============================================================================
 """
@@ -36,11 +41,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Any, Callable, Dict, List, Union
+from typing import Any, Callable, Dict, List, Tuple, Union
 from xml.sax.saxutils import escape
 
 from .registry import block
-from .types import JSON, PICTURE, SCENE_ENTRY, BlockTypeError, Picture
+from .types import JSON, NUMBER, PICTURE, SCENE_ENTRY, TEXT, BlockTypeError, Picture, Quantity
 
 
 @dataclass(frozen=True)
@@ -96,7 +101,8 @@ _TIMES = Row("concentration", "x", _WIDER, "concentration")
 _TALL = [Row("height", "mm", "how tall it is, from the receiver to the opening", "height"),
          Row("full_height", "mm", "how tall it would be, not cut short", "full_height")]
 _ROUND = Row("concentration", "x", "how many times wider the opening is than the way round the receiver", "concentration")
-_DISH = [Row("receiver_width", "mm", "how wide the receiver must be", "receiver_size"),
+_DISH = [Row("half_angle", "deg", "how far from straight down the sky it takes reaches", "half_angle_deg"),
+         Row("receiver_width", "mm", "how wide the receiver must be", "receiver_size"),
          Row("concentration", "x", "how many times wider the dish is than the receiver", "concentration"),
          Row("focal_length", "mm", "the dish's focal length", "focal_length")]
 _CHANNELS = Row("channels", "", "how many channels each side of the axis", lambda o: len(o.march.channels))
@@ -137,6 +143,10 @@ ROWS: Dict[str, List[Row]] = {
         Row("wasted", "share", "the part of that light that meets the grooves' steep sides", lambda o: o.groove_light()["wasted"]),
         Row("groove_spread", "deg", "how far from straight a groove's light leaves, at the most", lambda o: o.groove_light()["spread_deg"]),
         Row("groove_depth", "mm", "how deep the deepest groove is", "design.depth")],
+    "SMSIrradianceLens": [
+        Row("light_taken", "share", "the part of the lamp's light that meets the lens", "light_taken"),
+        Row("thickness", "mm", "how thick it is in the middle", "thickness"),
+        Row("gap", "mm", "from the lamp to the middle of its face", lambda o: o.height_of("N"))],
     "KohlerChannelledLens": _KOHLER,
     "KohlerIrradianceLens": _KOHLER,
     "KohlerLens": _KOHLER,
@@ -232,6 +242,29 @@ def _table(kind: str, rows: Dict[str, Dict[str, Any]]) -> Picture:
                    '<rect width="100%" height="100%" fill="white"/>' + "".join(out) + "</svg>")
 
 
+def _numbers(entry: Dict[str, Any], asking: str) -> Tuple[str, Dict[str, Dict[str, Any]]]:
+    """An element's kind and its numbers, for the block that asks."""
+    from ..analysis import scene_file as sf  # noqa: PLC0415
+    from ..core.scene import Scene  # noqa: PLC0415
+    kind = entry.get("recipe") or (entry.get("object") or {}).get("type")
+    if kind not in ROWS:
+        raise BlockTypeError(f"{asking}: a {kind} works nothing out that it can tell; those that do: {', '.join(sorted(ROWS))}")
+    try:
+        obj = sf._build_entry(Scene(), {k: v for k, v in entry.items() if k not in ("placement", "attachment")})
+    except sf.SceneFileError as exc:
+        raise BlockTypeError(f"{asking}: {exc}") from None
+    scale = float((entry.get("placement") or {}).get("scale", 1.0))
+    rows: Dict[str, Dict[str, Any]] = {}
+    for row in ROWS[kind]:
+        value = row.read(obj)
+        if value is None or (isinstance(value, float) and not math.isfinite(value)):
+            continue
+        if not isinstance(value, (str, int)):
+            value = float(value) * (scale if row.unit == "mm" else 1.0)
+        rows[row.name] = {"value": value, "unit": row.unit, "what": row.what}
+    return kind, rows
+
+
 @block(inputs={"entry": (SCENE_ENTRY, "the designed element")},
        outputs={"numbers": (JSON, "by name, each number's value, its unit (mm, deg; share: a part of 1; x: so many times) and what "
                                   "it is"),
@@ -248,25 +281,61 @@ def worked_out(entry: Dict[str, Any]) -> Dict[str, Any]:
     Raises:
         BlockTypeError: An element that has nothing to tell (no rows in `ROWS`).
     """
-    from ..analysis import scene_file as sf  # noqa: PLC0415
-    from ..core.scene import Scene  # noqa: PLC0415
-    kind = entry.get("recipe") or (entry.get("object") or {}).get("type")
-    if kind not in ROWS:
-        raise BlockTypeError(f"worked_out: a {kind} works nothing out that it can tell; those that do: {', '.join(sorted(ROWS))}")
-    try:
-        obj = sf._build_entry(Scene(), {k: v for k, v in entry.items() if k not in ("placement", "attachment")})
-    except sf.SceneFileError as exc:
-        raise BlockTypeError(f"worked_out: {exc}") from None
-    scale = float((entry.get("placement") or {}).get("scale", 1.0))
-    rows: Dict[str, Dict[str, Any]] = {}
-    for row in ROWS[kind]:
-        value = row.read(obj)
-        if value is None or (isinstance(value, float) and not math.isfinite(value)):
-            continue
-        if not isinstance(value, (str, int)):
-            value = float(value) * (scale if row.unit == "mm" else 1.0)
-        rows[row.name] = {"value": value, "unit": row.unit, "what": row.what}
+    kind, rows = _numbers(entry, "worked_out")
     return {"numbers": rows, "picture": _table(kind, rows)}
 
 
-__all__ = ["ROWS", "Row", "worked_out"]
+_WHICH = (TEXT, "which number: its name in worked_out's table")
+_TIMES_IN = "what to multiply it by"
+
+
+def _one(asking: str, kinds: str, units: Tuple[str, ...], entry: Dict[str, Any], which: str, times: float) -> float:
+    """One of an element's numbers, by name, times ``times``. ``kinds``: what such numbers are called."""
+    kind, rows = _numbers(entry, asking)
+    fit = [name for name, r in rows.items() if r["unit"] in units and not isinstance(r["value"], str)]
+    if which not in fit:
+        other = rows.get(which)
+        why = f"works out no {which!r}" if other is None else f"tells {which!r} in words" if isinstance(other["value"], str) else (
+            f"gives {which!r} as {_said(other['value'], other['unit'])}: {_BLOCK_OF[other['unit']]} gives that")
+        raise BlockTypeError(f"{asking}: a {kind} {why}; its {kinds}: {', '.join(fit) or 'none'}")
+    return float(rows[which]["value"]) * times
+
+
+_BLOCK_OF = {"mm": "length_of", "deg": "angle_of", "share": "number_of", "x": "number_of", "": "number_of"}
+
+
+@block(inputs={"entry": (SCENE_ENTRY, "the designed element"), "which": _WHICH, "times": (NUMBER, _TIMES_IN)},
+       outputs={"length": (Quantity("mm"), "that length")})
+def length_of(entry: Dict[str, Any], which: str, times: float = 1.0) -> float:
+    """One length an element works out, such as a concentrator's opening, to wire into another block.
+
+    Raises:
+        BlockTypeError: The element works out no length of that name.
+    """
+    return _one("length_of", "lengths", ("mm",), entry, which, times)
+
+
+@block(inputs={"entry": (SCENE_ENTRY, "the designed element"), "which": _WHICH,
+               "times": (NUMBER, _TIMES_IN + ": 2 makes a half angle a whole one")},
+       outputs={"angle": (Quantity("deg"), "that angle")})
+def angle_of(entry: Dict[str, Any], which: str, times: float = 1.0) -> float:
+    """One angle an element works out, such as how far a luminaire lights evenly, to wire into another block.
+
+    Raises:
+        BlockTypeError: The element works out no angle of that name.
+    """
+    return _one("angle_of", "angles", ("deg",), entry, which, times)
+
+
+@block(inputs={"entry": (SCENE_ENTRY, "the designed element"), "which": _WHICH, "times": (NUMBER, _TIMES_IN)},
+       outputs={"number": (NUMBER, "that number; a share is a part of 1")})
+def number_of(entry: Dict[str, Any], which: str, times: float = 1.0) -> float:
+    """One plain number an element works out, such as a concentration or a share of the light, to wire into another block.
+
+    Raises:
+        BlockTypeError: The element works out no plain number of that name.
+    """
+    return _one("number_of", "plain numbers", ("share", "x", ""), entry, which, times)
+
+
+__all__ = ["ROWS", "Row", "angle_of", "length_of", "number_of", "worked_out"]

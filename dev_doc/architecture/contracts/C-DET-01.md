@@ -1,14 +1,14 @@
 ---
 id: C-DET-01
-title: Detector.power is signed flux, both directions by default as the JavaScript simulator's (twoSided), one side when twoSided is false; Photodetector.power is the light absorbed on its front face, never negative
+title: Detector.power is signed flux, both directions by default as the JavaScript simulator's (twoSided), one side when twoSided is false; Photodetector.power is the light absorbed on its front face, never negative, and one that absorbs (absorbs, RoundDetector) ends the ray
 parties:
-  provides: core_scene_objects (Detector), optical_elements_physics (Photodetector)
+  provides: core_scene_objects (Detector), optical_elements_physics (Photodetector, RoundDetector)
   relies:   analysis_bidirectional, analysis_lineage, agentic_layer, analysis_run_registry
 port: P-HIT-RECORD
 viewpoint: radiometric
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_upstream_alignment.py::test_a_detector_is_two_sided_by_default_and_reads_the_signed_net_flux; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_upstream_alignment.py::test_a_one_sided_detector_is_not_met_by_rays_from_its_back; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_a_front_crossing_counts_by_default; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_non_absorbing_side_is_a_complete_no_op; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_absorbing_side_flip_recovers_the_hit; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_two_sided_restores_signed_net_flux; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_rxi_receiver_acceptance_curve_matches_15_bidirectional_3_4; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_detector_reads_the_crossing_direction_as_the_sign_of_its_power; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_reads_absorbed_power_whichever_way_its_line_is_drawn; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_ignores_light_on_its_back_face; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_is_one_sided
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_upstream_alignment.py::test_a_detector_is_two_sided_by_default_and_reads_the_signed_net_flux; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_upstream_alignment.py::test_a_one_sided_detector_is_not_met_by_rays_from_its_back; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_a_front_crossing_counts_by_default; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_non_absorbing_side_is_a_complete_no_op; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_absorbing_side_flip_recovers_the_hit; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_two_sided_restores_signed_net_flux; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_detector_hit_records.py::test_rxi_receiver_acceptance_curve_matches_15_bidirectional_3_4; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_detector_reads_the_crossing_direction_as_the_sign_of_its_power; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_reads_absorbed_power_whichever_way_its_line_is_drawn; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_ignores_light_on_its_back_face; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_photodetector_is_one_sided; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_one_that_absorbs_ends_the_light_on_either_face_and_counts_its_front; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_round_one_stops_light_on_either_face_and_counts_its_front; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_photodetector.py::test_a_round_one_is_measured_round_it_from_its_right; src-python/ray_tracing_shapely_optiland/tests/test_blocks_3d.py::test_a_detector_that_absorbs_ends_the_light
 witness: null
 tracked_by: null
 conflicts_with: null
@@ -22,7 +22,7 @@ since: 0.2
 **Two objects, two questions.** A `Detector` is a flux probe: a line put
 anywhere in a design to learn how much light crosses it, and which way. A
 `Photodetector`, built on it, is a sensor: it reads the light its front face
-absorbs. Both pass every ray on (`C-CORE-02`).
+absorbs. Both pass every ray on (`C-CORE-02`), but for a sensor that absorbs.
 
 **Assumptions.** A detector's `twoSided` (default `true`, as the JavaScript
 simulator's) says whether both crossing directions count. When it is false,
@@ -49,8 +49,15 @@ detector drawn the other way round. A detector used as a sensor says
   sign, to `power` and to the bins, so `power` is the absorbed power: never
   negative, whichever way the line is drawn. Its hit records still carry each
   crossing's `sign`.
+- **A `Photodetector` with `absorbs` on** (false by default) is solid: the ray
+  ends on it. Light on its front is counted; light on its back meets it too, and
+  ends uncounted. A 3D trace of the scene cuts each ray where it first meets one.
+- **`RoundDetector`** is such a sensor, a circle: its front is the outside
+  (`absorbingSide` `+1`) or the inside (`-1`). A hit's `position` is the arc from
+  its rightmost point, counter-clockwise.
 
-**Invariants.** The ray always continues through either. The side decides
+**Invariants.** The ray always continues through a detector that does not
+absorb, and never through one that does. The side decides
 only whether a crossing is counted, and, one-sided, whether the ray meets
 the line at all.
 
@@ -78,4 +85,5 @@ ray only, the other ray's segment not split at the line. Tests in
 negative reading, swept across incidence angle: two-sided goes negative at
 ±30°, one-sided does not. Tests in `test_photodetector.py`: a `Detector` reads
 light crossing its `-1` way as negative power, a `Photodetector` in the same
-place as positive, one ignores its back face and refuses `twoSided`.
+place as positive, one ignores its back face and refuses `twoSided`; and
+one that absorbs, flat or round, ends the light on either face.

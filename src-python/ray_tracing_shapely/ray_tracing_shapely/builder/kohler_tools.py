@@ -213,7 +213,7 @@ def kohler_report(element: str, measured: bool = False, seed: int = 1) -> Dict[s
 
 
 def _sources(scene: Any) -> List[Any]:
-    return [o for o in scene.objs if ".light_source." in type(o).__module__]
+    return [o for o in scene.objs if any(m in type(o).__module__ for m in (".light_source.", ".sources.lamps"))]
 
 
 def _move(value: Any, i: int) -> Dict[str, float]:

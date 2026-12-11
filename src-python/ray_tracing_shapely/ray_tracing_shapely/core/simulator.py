@@ -142,27 +142,7 @@ class Simulator:
         self.scene.warning = None
 
         # Step 1: Initialize all optical objects
-        for obj in self.scene.optical_objs:
-            if hasattr(obj, 'on_simulation_start'):
-                result = obj.on_simulation_start()
-                if result:
-                    # Handle dict return format from PointSource
-                    if isinstance(result, dict) and 'newRays' in result:
-                        rays = result['newRays']
-                    else:
-                        rays = result
-
-                    # Convert dict rays to Ray objects if needed
-                    if rays:
-                        if isinstance(rays, list):
-                            for ray_data in rays:
-                                ray = self._dict_to_ray(ray_data)
-                                if ray:
-                                    self.pending_rays.append(ray)
-                        else:
-                            ray = self._dict_to_ray(rays)
-                            if ray:
-                                self.pending_rays.append(ray)
+        self.pending_rays.extend(self.launched_rays())
 
         # Step 2: Process all rays
         self._process_rays()
@@ -176,6 +156,30 @@ class Simulator:
             warnings.warn(self._absorbed_summary(), RuntimeWarning, stacklevel=2)
 
         return self.ray_segments
+
+    def launched_rays(self) -> List[Ray]:
+        """PYTHON-SPECIFIC: step 1 of `run`, on its own: every object started, and the rays the sources launch.
+
+        A caller may count them, or trace some of them (a pilot), without tracing the rest.
+        """
+        out: List[Ray] = []
+        for obj in self.scene.optical_objs:
+            if hasattr(obj, 'on_simulation_start'):
+                result = obj.on_simulation_start()
+                if result:
+                    # Handle dict return format from PointSource
+                    if isinstance(result, dict) and 'newRays' in result:
+                        rays = result['newRays']
+                    else:
+                        rays = result
+
+                    # Convert dict rays to Ray objects if needed
+                    if rays:
+                        for ray_data in rays if isinstance(rays, list) else [rays]:
+                            ray = self._dict_to_ray(ray_data)
+                            if ray:
+                                out.append(ray)
+        return out
 
     def _absorbed_summary(self) -> str:
         """PYTHON-SPECIFIC (KW-CORE-06): the rays objects absorbed as undefined, in one sentence."""
@@ -682,6 +686,7 @@ class Simulator:
                     # computes a normal).
                     if self.record_surface_hits:
                         incident_segment = self.ray_segments[segment_index]
+                        incident_segment.met_uuid = obj.uuid
                         for _hit_attr in ('hit_surface_uuid', 'hit_point',
                                           'hit_normal', 'incident_angle', 'hit_edge_index'):
                             if hasattr(output_ray_geom, _hit_attr):

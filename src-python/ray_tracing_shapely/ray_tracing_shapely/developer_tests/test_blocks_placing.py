@@ -174,7 +174,7 @@ def test_each_element_with_places_names_them_in_its_text():
 
 @pytest.mark.parametrize("kind", ["CEC", "Trumpet", "SteppedFlowLine", "AngleRotator", "CECSecondary",
                                   "TrumpetSecondary", "TERC", "EdgeRayLuminaire", "TubularLuminaire", "DTIRCPrism",
-                                  "TIRCollimator", "FresnelLens", "RXIOptic"])
+                                  "TIRCollimator", "FresnelLens", "DomeOverMirror"])
 def test_an_element_s_places_go_with_it(kind):
     from ray_tracing_shapely.builder.starters import EXAMPLES
     from ray_tracing_shapely.blocks.explanations import PLACES
@@ -480,6 +480,34 @@ def test_the_numbers_are_the_element_s():
     assert math.sin(math.radians(prism["critical_angle_from"])) * 1.72 == pytest.approx(1.3)
     with pytest.raises(BlockTypeError, match="worked_out: a Detector works nothing out that it can tell; those that do: AplanaticOptic"):
         run_block("worked_out", {"entry": run_block("Detector", {"p1": [0, 0], "p2": [1, 0]})["entry"]})
+
+
+def test_one_number_goes_on_by_a_wire():
+    cpc = {"recipe": "CPC", "args": {"receiver_width": 2.0, "half_angle_deg": 30.0}}
+    assert call_block("length_of", {"entry": cpc, "which": "opening_width", "times": 1.5})["length"] == pytest.approx(6.0)
+    assert run_block("number_of", {"entry": cpc, "which": "concentration"}) == {"number": pytest.approx(2.0)}
+    for block, which, why in (
+            ("angle_of", "opening_width", "gives 'opening_width' as 4 mm: length_of gives that; its angles: none"),
+            ("length_of", "opening", "works out no 'opening'; its lengths: opening_width")):
+        with pytest.raises(BlockTypeError, match=f"{block}: a CPC {why}"):
+            run_block(block, {"entry": cpc, "which": which})
+
+
+def test_what_takes_the_number_follows_the_element():
+    from ray_tracing_shapely.graph import graph_editor
+    canvas = graph_editor({"graph_version": 1, "nodes": [
+        {"id": "optic", "block": "CPC", "inputs": {"receiver_width": "2 mm", "half_angle_deg": "30 deg"}},
+        {"id": "wide", "block": "length_of", "inputs": {"entry": {"from": "optic.entry"}, "which": "opening_width"}},
+        {"id": "axis", "block": "axis", "inputs": {"point": [0, 9], "direction": [0, -1]}},
+        {"id": "beam", "block": "Beam", "inputs": {"axis": {"from": "axis.axis"}, "along": "0 mm", "width": {"from": "wide.length"}}}]})
+
+    def width():
+        assert canvas.handle({"type": "run"})["error"] is None
+        at = canvas.editor.runner.outputs("beam")["entry"]["object"]
+        return math.dist((at["p1"]["x"], at["p1"]["y"]), (at["p2"]["x"], at["p2"]["y"]))
+    assert width() == pytest.approx(4.0)
+    canvas.handle({"type": "set", "id": "optic", "input": "half_angle_deg", "value": "20 deg"})
+    assert width() == pytest.approx(2.0 / math.sin(math.radians(20.0)))
 
 
 def test_the_numbers_as_a_table():

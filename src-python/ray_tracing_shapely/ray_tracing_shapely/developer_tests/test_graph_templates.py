@@ -24,7 +24,8 @@ A template is a graph begun, its choices left blank
   its opening and read at its receiver: each gives the share it should;
 - a graph with a blank is neither run nor compiled, but is saved and reopened;
 - a blank is moved, deleted, and follows a node renamed; undo brings it back;
-- a block a blank does not take, and a blank that cannot be read, are refused.
+- a block a blank does not take, and a blank that cannot be read, are refused;
+- each SMS optic's template is whole, and gives the share its notes say.
 ===============================================================================
 """
 
@@ -193,7 +194,7 @@ def test_the_wrong_block_is_refused():
     e = _begun()
     before = e.document()
     assert e.handle({"type": "choose", "id": "light", "block": "Mirror"})["error"] == (
-        "light: 'Mirror' is not a light; it takes Beam, PointSource, AngleSource, SingleRay")
+        "light: 'Mirror' is not a light; it takes Beam, FlatLamp, RoundLamp, PointSource, AngleSource, SingleRay")
     assert "no blank 'x'" in e.handle({"type": "choose", "id": "x", "block": "Beam"})["error"]
     assert "the id 'optic' is taken" in e.handle({"type": "add", "block": "CPC", "id": "optic"})["error"]
     assert e.document() == before
@@ -295,3 +296,13 @@ def test_a_pair_of_plates_fills_the_optic_s_blank_by_one_wire():
     doc = e.doc
     entries = next(n for n in doc["nodes"] if n["id"] == "setup")["inputs"]["entries"]
     assert {"from": "optic.entries"} in entries and {"from": "optic.entry"} not in entries
+
+
+@pytest.mark.parametrize("name, share", [("sms_rr", 0.91), ("sms_rx", 0.96 * 11 / 12), ("sms_xr", 1 - 14 / 42), ("sms_xx", 1 - 4.27 / 5.9),
+                                         ("sms_rxi", None)])
+def test_an_sms_optic_s_template_runs_whole(name, share):
+    e = GraphEditor()
+    _ok(e, "template", name=name)
+    assert "slots" not in e.doc
+    got = _reading(e)["share"]
+    assert got > 0.25 if share is None else got == pytest.approx(share, abs=0.05)
