@@ -22,10 +22,10 @@ eq. 12.7, Fig. 12.37-12.44), `C-KOH-02` and `C-KOH-03`
   wavefronts, sampled here by tracing the rays from E1 and E2 through it;
 - the channels keep U1 = U2 = U3; each exit lenticulation sends the ray from
   its focus out along its wavefront's ray (the bisector's, or w1's);
-- traced: with the whole emitter the Köhler lens's pattern is the smooth
-  lens's; with a small source moved inside the emitter the smooth lens's
-  pattern changes its shape and the Köhler lens's keeps it;
 - the refusals, and the scene-file round trip the measuring tools rely on.
+
+That it keeps the smooth lens's pattern, and its shape as a source moves, is
+shown, traced, in the notebook 32_kohler_optics_example (section 4).
 
 The smooth lens is `test_irradiance_lens.py`'s: an emitter 0.5 wide, a flat
 receiver 6 wide 6 above it, a uniform irradiance.
@@ -39,7 +39,6 @@ import pytest
 
 from ray_tracing_shapely.analysis import kohler_view as kv
 from ray_tracing_shapely.analysis import scene_file as sf
-from ray_tracing_shapely.analysis.misalignment import pattern_sweep
 from ray_tracing_shapely.core.scene import Scene
 from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.optical_elements.prisms.kohler import KohlerError, march_on_optic
@@ -176,37 +175,3 @@ def _beam(s, a, b):
                     "emisAngle": 179.9, "random": True})
     beam.name = "E"
     s.add_object(beam)
-
-
-def _scene(lens, kind, value, density=2.0):
-    s = Scene()
-    s.ray_density = density
-    s.add_object(lens if kind == "kohler" else lens.smooth_glass(s, name="smooth", partial_reflect=False))
-    a, b = (-0.25, 0.25) if value == "full" else (value - 0.05, value + 0.05)
-    _beam(s, a, b)
-    return s
-
-
-def test_traced_the_koehler_lens_keeps_the_smooth_lenss_pattern_and_its_shape():
-    """Fig. 12.44: with the whole emitter the Köhler lens gives the smooth lens's pattern; a source a
-    fifth as wide, moved inside the emitter, changes the smooth lens's pattern (it images the source)
-    and not the Köhler lens's. Density 2, two seeds, 10 bins: noise about 0.3-0.4 in the rms."""
-    receiver = ((-3.5, 6.0), (3.5, 6.0))
-    values = [-0.15, 0.15, "full"]
-    sweeps = {}
-    for kind in ("smooth", "kohler"):
-        k = KohlerIrradianceLens(Scene(), *EMITTER, *RECEIVER, O1, BLEND, name="koehler", partial_reflect=False)
-        sweeps[kind] = pattern_sweep(lambda v, k=k, kind=kind: _scene(k, kind, v), values, receiver, bins=10,
-                                     seeds=(1, 2), reference=0)
-    moved = {kind: sw.shape_difference(1) for kind, sw in sweeps.items()}
-    # the source moved across the middle of the emitter: 1.37 and 0.25 measured
-    assert moved["smooth"]["rms"] > 0.8 and moved["smooth"]["rms"] > 2.0 * moved["smooth"]["rms_noise"]
-    assert moved["kohler"]["rms"] < 0.4 * moved["smooth"]["rms"]
-    # with the whole emitter the two patterns are one (0.28 measured: the channels' artefacts and the
-    # noise), closer than the smooth lens's own pattern is to its small source's (0.68-0.73)
-    s_full, k_full = sweeps["smooth"].rows[2], sweeps["kohler"].rows[2]
-    apart = float(np.sqrt(np.mean((np.array(k_full.profile) - np.array(s_full.profile)) ** 2)))
-    own = min(type(sweeps["smooth"])(sweeps["smooth"].rows, 2).shape_difference(i)["rms"] for i in (0, 1))
-    assert apart < 0.6 * own
-    # and its power: the channels take 0.905 of the smooth lens's étendue; 0.95 of its power measured
-    assert 0.85 * s_full.power < k_full.power < 1.02 * s_full.power

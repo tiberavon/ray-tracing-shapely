@@ -543,6 +543,48 @@ def run_all_tests():
     return True
 
 
+def test_a_line_s_label_stands_above_its_higher_end():
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+    for p1, p2, at, anchor in (
+            ((50, 40), (50, 60), (55, -64), "start"),        # upright: right of its top
+            ((95, 40), (95, 60), (90, -64), "end"),          # no room to its right
+            ((40, 50), (60, 50), (60, -54), "end"),          # level: over its right end
+            ((40, 55), (60, 50), (40, -59), "start")):       # falling: over its left end, the higher
+        r = SVGRenderer(width=100, height=100, viewbox=(0, 0, 100, 100))
+        r.draw_line_segment(dict(zip("xy", p1)), dict(zip("xy", p2)), label="name", label_font_size="10px")
+        text = r.layer_labels.elements[-1].get_xml()
+        assert (float(text.get("x")), float(text.get("y"))) == at and text.get("text-anchor") == anchor, p1
+
+
+def test_an_ideal_lens_s_symbol_is_sized_by_the_line():
+    from ray_tracing_shapely.core.scene import Scene
+    from ray_tracing_shapely.core.scene_objs.glass.ideal_lens import IdealLens
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+    scene = Scene()
+    scene.add_object(IdealLens(scene, {"p1": {"x": 0, "y": -5}, "p2": {"x": 0, "y": 5}, "focalLength": 40}))
+    r = SVGRenderer(width=100, height=100, viewbox=(-10, -10, 20, 20))
+    r.draw_scene(scene, edge_stroke_width=0.2)           # the line 0.3 wide, the arrows a tenth of their usual 10
+    corners = [tuple(map(float, c.split(","))) for e in r.layer_objects.elements if e.elementname == "polygon"
+               for c in e.get_xml().get("points").split()]
+    assert len(corners) == 6 and all(abs(x) <= 1.0001 and 3.999 <= abs(y) <= 6.0001 for x, y in corners)
+
+
+def test_a_round_glass_is_drawn_round():
+    from ray_tracing_shapely.builder.editor import extent_points
+    from ray_tracing_shapely.core.scene import Scene
+    from ray_tracing_shapely.core.scene_objs.glass.circle_grin_glass import CircleGrinGlass
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+    scene = Scene()
+    ball = CircleGrinGlass(scene, {"p1": {"x": 1, "y": 2}, "p2": {"x": 4, "y": 6}})
+    scene.add_object(ball)
+    r = SVGRenderer(width=100, height=100, viewbox=(-10, -10, 20, 20))
+    r.draw_scene(scene)
+    (circle,) = [e.get_xml() for e in r.layer_objects.elements if e.elementname == "circle"]
+    assert [float(circle.get(k)) for k in ("cx", "cy", "r")] == [1, 2, 5]
+    xs, ys = zip(*extent_points(ball))
+    assert (min(xs), max(xs), min(ys), max(ys)) == (-4, 6, -3, 7)
+
+
 if __name__ == "__main__":
     success = run_all_tests()
     sys.exit(0 if success else 1)

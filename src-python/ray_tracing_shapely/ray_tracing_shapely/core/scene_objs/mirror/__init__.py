@@ -15,7 +15,8 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+from .beam_splitter import BeamSplitter
 from .ideal_mirror import IdealMirror
 from .mirror import Mirror
 
-__all__ = ['IdealMirror', 'Mirror']
+__all__ = ['BeamSplitter', 'IdealMirror', 'Mirror']

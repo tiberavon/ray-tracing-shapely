@@ -128,6 +128,7 @@ One line a module; the longer entries continue under *Module details* below.
 | `overlays.py` | What an element's arguments did, drawn on it as overlays. |
 | `symmetry.py` | Mirror symmetry as declared constraints with measured residuals, and the scene's symmetry axis with elements attached to it. |
 | `placement.py` | `Placement`: where a designed element is relative to where it was built, applied to everything its construction computed. |
+| `places.py` | An element's named places (`Place`: a point, the direction the light goes through it, a width), declared by its `places()`; `places_of` gives them where the element now is. |
 | `generators.py` | How a section becomes a solid (extrude, revolve, free), declared by the element, and which rays a 2D trace is exact for. |
 | `nonimaging_geometry.py` | The book's construction primitives. |
 | `prism_utils.py`, `tir_utils.py` | Dispersion formulas, critical-angle helpers, and the derivation behind the refractometer's constructor. |

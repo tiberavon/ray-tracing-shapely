@@ -33,7 +33,8 @@ as `run_block` parses it. A wire becomes the source node's live output,
 ``slice['slice']``, passed in ``wired`` as it is, since its type was checked
 when the graph was. The compiler adds nothing of its
 own (C-GRAPH-02): no default (an input not given takes the block's), no
-conversion, no order beyond the wires'. A path in the document resolves
+conversion, no order beyond the wires'. A block whose output is a picture has it
+named on the cell's last line, so the notebook shows it. A path in the document resolves
 where the notebook runs.
 ===============================================================================
 """
@@ -78,6 +79,8 @@ def node_source(node: Dict[str, Any]) -> str:
         lines += [head + "{}" + ")"] if not literal else [head + "{", *_dict(literal), "})"]
     else:
         lines += [head + "{", *_dict(literal), "}, wired={", *_dict(wired), "})"]
+    # a picture is the cell's last value, so the notebook shows it
+    lines += [f"{node['id']}[{p.name!r}]" for p in block.outputs if p.type.name == "picture"][-1:]
     return "\n".join(lines)
 
 

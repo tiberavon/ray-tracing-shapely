@@ -201,6 +201,11 @@ class TIRCollimator(BasePrism):
         """F, the point both channels collimate."""
         return (float(self._position[0]), float(self._position[1]))
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``focus``, where its LED goes (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        return {"focus": Place(self.focal_point, self.axis_direction)}
+
     def revolve_axis(self) -> Dict[str, List[float]]:
         """The optical axis as profile.json's ``symmetry.axis`` for a revolve export."""
         return {"point": list(self.focal_point), "direction": list(self.axis_direction)}

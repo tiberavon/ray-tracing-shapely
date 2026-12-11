@@ -254,14 +254,12 @@ def _axial(desc: Dict[str, Any], m: _Map, what: str) -> None:
 
 
 def _descriptor(curve: Dict[str, Any], vertex: np.ndarray, m: _Map, what: str) -> Dict[str, Any]:
-    """The face's curve descriptor after the change (a circle becomes a conic when its sag is scaled)."""
+    """The face's curve descriptor after the change (a circle as the conic it is: no outline
+    edge is built from a circle's descriptor)."""
     kind = curve.get("type")
     d = copy.deepcopy(curve)
     if kind == "circle":
-        centre = np.asarray(curve["center"], float)
-        if m.sag == 1.0:
-            return {"type": "circle", "center": m.point(centre), "radius": float(curve["radius"])}
-        to_c = centre - vertex
+        to_c = np.asarray(curve["center"], float) - vertex
         r = float(np.linalg.norm(to_c))
         d = {"type": "conic", "vertex": [float(vertex[0]), float(vertex[1])], "axis": list(to_c / r), "radius": r,
              "conic": 0.0}

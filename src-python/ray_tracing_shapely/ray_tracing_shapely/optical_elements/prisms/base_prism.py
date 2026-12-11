@@ -410,6 +410,23 @@ class BasePrism(PlacedMixin, CurvedGlass):
                 return i
         return None
 
+    def face_places(self) -> Dict[str, Any]:
+        """Its labelled faces as places (`optical_elements.places`), by their names in small letters: each one's
+        middle, width, and the way light goes through it square, out of the glass at an exit face, else into it."""
+        from ..placement import placement_of  # noqa: PLC0415
+        from ..places import Place  # noqa: PLC0415
+        from ..roles import Role  # noqa: PLC0415
+        built = placement_of(self).inverse()
+        out = {}
+        rows = sorted(enumerate(self._edge_roles), key=lambda kr: kr[1][2] != Role.ENTRANCE)   # the entrance first
+        for k, row in rows:
+            p, q = (built.apply((v['x'], v['y'])) for v in (self.path[k], self.path[(k + 1) % len(self.path)]))
+            width = math.hypot(q[0] - p[0], q[1] - p[1])
+            side = 1.0 if row[2] == Role.EXIT else -1.0   # the outline runs counter-clockwise
+            out[row[1].lower()] = Place(((p[0] + q[0]) / 2, (p[1] + q[1]) / 2),
+                                        (side * (q[1] - p[1]) / width, side * (p[0] - q[0]) / width), width)
+        return out
+
     def get_vertex_label(self, vertex_index: int) -> Optional[Tuple[str, str]]:
         """
         Return (short, long) label for a vertex.

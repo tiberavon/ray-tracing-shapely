@@ -31,14 +31,20 @@ modification time. A node whose fingerprint is not the one it ran under is
 stale, and so is everything downstream of it. A change in the library's own
 code is not seen: `forget()` drops the store.
 
-**Long nodes.** A block may have an estimate (`ESTIMATES`; today the trace:
-its segment limit, ``max_rays``, at the measured rate, an upper bound). A
+**Long nodes.** A block may have an estimate (`ESTIMATES`; today the trace
+and the tolerances, which are many: the segment limit, ``max_rays``, at the
+measured rate, an upper bound). A
 node estimated over ``inline_limit_s`` (a minute) is not run in the kernel:
 it is sent to an executor (`flows.executors`) as a job, its inputs in their
 JSON form, and its outputs come back in theirs, parsed by their types. With
 no executor it is refused before anything runs, the estimate given, so the
 caller decides (an executor, or fewer rays). A job's result must have a JSON
 form: a trace needs its ``runs_dir``.
+
+**Warnings.** A block that gives a result it doubts (a detector turned round,
+a reading from too few rays) warns, and the node's `NodeRun.warnings` keeps
+the text as long as its result is kept. The compiled notebook, which is run
+by Python itself, shows it as Python's own warning.
 
 `run(doc)` runs to the end, waiting on a job by its executor's status.
 `start(doc)` and `advance()` run as far as they can without waiting, for a
@@ -55,8 +61,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from ..blocks import call_block, get_block, run_block
-from ..blocks.types import ListOf, Optional_
+from ..blocks import BlockTypeError, call_block, get_block, run_block
+from ..blocks.types import ListOf, Optional_, block_warnings
 from .compile import node_source
 from .document import _reads_files, check_graph, is_wire, wire_source, wires_of
 
@@ -64,6 +70,10 @@ from .document import _reads_files, check_graph, is_wire, wire_source, wires_of
 INLINE_LIMIT_S = 60.0
 #: The job procedure that runs one node in an executor.
 NODE_PROCEDURE = "ray_tracing_shapely.graph.runner:run_node_job"
+
+
+#: Where a job's answer keeps its block's warnings: no output can be called this.
+_WARNINGS = "__warnings__"
 
 
 def _trace_estimate(inputs: Dict[str, Any]) -> float:
@@ -74,8 +84,18 @@ def _trace_estimate(inputs: Dict[str, Any]) -> float:
     return estimate_s("simulate_2d_segment", float(max_rays))
 
 
+def _sensitivity_estimate(inputs: Dict[str, Any]) -> float:
+    from ..blocks.economics import TRACES_PER_SENSITIVITY  # noqa: PLC0415
+    from ..flows.budgets import estimate_s  # noqa: PLC0415
+    max_rays = inputs.get("max_rays")
+    if max_rays is None:
+        max_rays = next(p.default for p in get_block("tolerance_sensitivity").inputs if p.name == "max_rays")
+    return TRACES_PER_SENSITIVITY * estimate_s("simulate_2d_segment", float(max_rays))
+
+
 #: A block's time estimate from its literal inputs, in seconds: an upper bound.
-ESTIMATES: Dict[str, Callable[[Dict[str, Any]], float]] = {"trace": _trace_estimate}
+ESTIMATES: Dict[str, Callable[[Dict[str, Any]], float]] = {
+    "trace": _trace_estimate, "tolerance_sensitivity": _sensitivity_estimate}
 
 
 class RunnerError(RuntimeError):
@@ -87,7 +107,9 @@ def run_node_job(inputs: Dict[str, Any], ctx: Any = None) -> Dict[str, Any]:
     import os  # noqa: PLC0415
     if inputs.get("cwd"):
         os.chdir(inputs["cwd"])           # a relative path in a literal means what it meant in the kernel
-    return run_block(inputs["block"], inputs["inputs"])
+    with block_warnings() as warned:
+        outputs = run_block(inputs["block"], inputs["inputs"])
+    return {**outputs, _WARNINGS: warned}
 
 
 @dataclass
@@ -100,6 +122,7 @@ class NodeRun:
     estimate_s: Optional[float] = None
     where: str = "kernel"            # "kernel", the executor's kind, or "" when kept
     error: Optional[str] = None
+    warnings: List[str] = field(default_factory=list)   # what its block warned of, kept with its result
 
 
 @dataclass
@@ -137,6 +160,11 @@ def _stamp(value: Any) -> Any:
     return [st.st_size, st.st_mtime_ns]
 
 
+def _why(error: Exception) -> str:
+    """A node's failure, as it shows it: a block's refusal is its own sentence, any other error keeps its type."""
+    return str(error) if isinstance(error, BlockTypeError) else f"{type(error).__name__}: {error}"
+
+
 class GraphRunner:
     """Runs a graph's compiled cells, only the stale ones, keeping each node's result.
 
@@ -154,6 +182,7 @@ class GraphRunner:
         self.poll_s = poll_s
         self.namespace: Dict[str, Any] = {"call_block": call_block}
         self.fingerprints: Dict[str, str] = {}
+        self.warnings: Dict[str, List[str]] = {}         # node -> what its block warned of, while its result is kept
         self._doc: Optional[Dict[str, Any]] = None
         self._report: Optional[RunReport] = None
         self._pending: Dict[str, Any] = {}        # node -> (handle, fingerprint, started)
@@ -208,6 +237,7 @@ class GraphRunner:
         """Drop every kept result, so the next run runs every node."""
         self.namespace = {"call_block": call_block}
         self.fingerprints.clear()
+        self.warnings.clear()
 
     def start(self, doc: Dict[str, Any]) -> RunReport:
         """Begin a run of ``doc``: refuse a long node with no executor, drop what the graph no longer
@@ -229,11 +259,12 @@ class GraphRunner:
         for gone in [n for n in self.fingerprints if n not in nodes]:
             self.fingerprints.pop(gone)
             self.namespace.pop(gone, None)
+            self.warnings.pop(gone, None)
         self._doc = doc
         self._report = RunReport(order=order)
         for nid in order:
             if nid not in stale:
-                self._report.nodes[nid] = NodeRun(nid, "kept", where="")
+                self._report.nodes[nid] = NodeRun(nid, "kept", where="", warnings=self.warnings.get(nid, []))
         return self.advance()
 
     def _wired_live(self, node: Dict[str, Any]) -> Dict[str, Any]:
@@ -275,6 +306,7 @@ class GraphRunner:
             run.state, run.error = "failed", f"{status.state}: {status.error or ''}".strip()
             self.fingerprints.pop(nid, None)
             self.namespace.pop(nid, None)
+            self.warnings.pop(nid, None)
             return True
         node = next(n for n in self._doc["nodes"] if n["id"] == nid)
         result = self.executor.result(handle)
@@ -285,6 +317,7 @@ class GraphRunner:
             outputs[p.name] = None if value is None else t.parse(value, f"{nid}.{p.name}")
         self.namespace[nid] = outputs
         self.fingerprints[nid] = print_
+        self.warnings[nid] = run.warnings = list(result.get(_WARNINGS) or [])
         run.state = "ran"
         return True
 
@@ -321,14 +354,17 @@ class GraphRunner:
                     continue
                 started = time.time()
                 try:
-                    exec(node_source(node), self.namespace)  # noqa: S102 -- the compiled notebook's own cell
+                    with block_warnings() as warned:
+                        exec(node_source(node), self.namespace)  # noqa: S102 -- the compiled notebook's own cell
                 except Exception as e:  # noqa: BLE001 -- any failure of a block is the node's, reported
                     self.namespace.pop(nid, None)
                     self.fingerprints.pop(nid, None)
-                    report.nodes[nid] = NodeRun(nid, "failed", time.time() - started, error=f"{type(e).__name__}: {e}")
+                    self.warnings.pop(nid, None)
+                    report.nodes[nid] = NodeRun(nid, "failed", time.time() - started, error=_why(e))
                     break
                 self.fingerprints[nid] = prints[nid]
-                report.nodes[nid] = NodeRun(nid, "ran", time.time() - started)
+                self.warnings[nid] = warned
+                report.nodes[nid] = NodeRun(nid, "ran", time.time() - started, warnings=warned)
         failed = report.failed()
         if failed is not None:                    # what was not reached is not run, and says why
             for nid in report.order:
@@ -383,7 +419,7 @@ class GraphRunner:
         out = {}
         for p in get_block(found["block"]).outputs:
             value = live.get(p.name)
-            if value is None or (p.type.name == "trace" and getattr(value, "folder", None) is None):
+            if value is None or (p.type.name.startswith("trace") and getattr(value, "folder", None) is None):
                 out[p.name] = None
             else:
                 out[p.name] = p.type.format(value)

@@ -177,6 +177,21 @@ class DTIRCPrism(BasePrism):
         t = math.radians(self._rotation)
         return mirrored_glass(self, axis_line(tuple(self._position), (-math.sin(t), math.cos(t))))
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening``, across the ends of its round face, and its ``receiver`` (`optical_elements.places`)."""
+        from ..placement import placement_of  # noqa: PLC0415
+        from ..places import Place  # noqa: PLC0415
+        built = placement_of(self).inverse()
+        k = self.wall_segments + 1
+
+        def middle(i: int, j: int) -> Tuple[float, float, float]:
+            (ax, ay), (bx, by) = (built.apply((v['x'], v['y'])) for v in (self.path[i], self.path[j]))
+            return (ax + bx) / 2, (ay + by) / 2, math.hypot(bx - ax, by - ay)
+        (ox, oy, opening), (rx, ry, receiver) = middle(k, k + self.entrance_arc_segments), middle(0, 1)
+        far = math.hypot(rx - ox, ry - oy)
+        way = ((rx - ox) / far, (ry - oy) / far)
+        return {"opening": Place((ox, oy), way, opening), "receiver": Place((rx, ry), way, receiver)}
+
     def _compute_path(self) -> List[Dict[str, Union[float, bool]]]:
         """
         Compute vertex path for the DTIRC, per Chaves Ch. 3 Example 3.6.

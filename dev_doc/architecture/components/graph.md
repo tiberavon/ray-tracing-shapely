@@ -41,7 +41,9 @@ graph by any other route (`KA10`), so a graph and its notebook are one run.
 Literals go as their JSON, parsed by their types as `run_block` parses them.
 A wire goes in `wired`, the source node's live output as it is, since a
 quantity's live form is a bare float its type would refuse as JSON. The
-compiler adds nothing else: no default, no conversion, no reordering.
+compiler adds nothing else to a call: no default, no conversion, no
+reordering. A node whose block gives a picture names it on its cell's last
+line, so the notebook shows it.
 
 **The runner.** `GraphRunner` runs a graph's compiled cells
 (`node_source`) in a namespace of its own, the graph's store, and keeps each
@@ -53,6 +55,10 @@ results it holds. A node with an estimate (a trace: its segment limit at the
 measured rate) over a minute is sent to an executor (`flows`) as a JSON job
 and comes back through its outputs' types; with no executor it is refused,
 the estimate given, before anything runs.
+
+A block's warnings (`blocks`) are kept with the node's result
+(`NodeRun.warnings`) and come back with a job's. On the canvas a fresh node
+that has one is marked, and its inspector shows the text.
 
 **The editor.** `GraphEditor` is the canvas's model: the document, changed
 by JSON messages (add, move, delete, rename a node; set an input; connect,
@@ -66,6 +72,46 @@ light them up while a wire is dragged without knowing the rule. Each node's
 state is fresh, stale, running or failed, from the runner.
 `graph_editor` (`widget.py`, the `widgets` extra) is its notebook view: plain
 JavaScript drawing SVG, no build step, as the scene builder's.
+
+A fresh node whose block gives a picture (`scene_view`) shows it, small on the
+canvas and full size in the inspector.
+
+**A layout keeps a graph in a table** (`graph/layout.py`), so graphs of one
+task look alike. A document may name one (`"layout": "raytrace_2d"`); the
+toolbar chooses it. Each kind of block has its column: optics, placed, lines
+across, lights and detectors, scene, trace, readings and pictures. The first
+row is the axes'. A graph with two `assemble` nodes has two groups of rows.
+The table is worked out from the blocks and the wires, so only the order within
+a column is the person's: a node dragged goes back to its column, higher or
+lower. A wire to a column further off runs between the rows, behind no node. A
+layout is drawing only: the compiled notebook is the same without it.
+
+**A wire is marked at both ends**, as in a wiring diagram. The wires of one
+output are one net, with a number and a colour. The number stands in a small box
+where they leave and where each arrives, and the names are written there too:
+`entry → setup` at the output, `trace ← traced` at the input. An input that takes
+several wires has a row for each. On the canvas, the pointer on a wire or its
+number shows the whole net; a chosen node's wires are drawn thick. The numbers
+are worked out from the graph (`editor.py`'s state), not saved in it.
+
+**A template is a graph begun** (`graph/templates.py`): a layout, the blocks every
+graph of its task has, already wired, and blanks for the ones still to be chosen.
+`template("raytrace_2d")` leaves two, the optic and the light. Choosing a block for
+a blank adds its node and wires it; some change others (a lens is put on the
+axis, with the detector at its focus). The blanks are the document's `"slots"`, so a
+half-chosen graph saves and reopens; it does not run or compile until each blank is
+filled or deleted.
+
+**A template feeds another.** Added to a graph that has blocks (`add_template`), a
+template's nodes join it, renamed where a name is taken, and what it takes is wired
+from the graph's output of that type: the selected node's, when several have one. A
+satellite adds its own: `ray_tracing_shapely_optiland`'s `trace_3d` takes a 2D
+scene, makes it solid and traces it in 3D.
+
+**The graph as a picture.** The canvas needs a running kernel.
+`draw_block_graph(graph)` draws a document, finished or not, once, as a picture
+that stays in a saved notebook. It is a function and not a block, which would
+have to be in the graph it draws.
 
 **The agent's graph.** An agent builds by `block_run`, wiring outputs by
 handle (`blocks`); the blocks' store records each call, so `block_graph`
@@ -117,6 +163,9 @@ open; the compiled notebook is how they reach a notebook.
 | `graph/runner.py` | `GraphRunner` (start, advance, run; stale, estimate_s; outputs, values), `RunReport`, `NodeRun`, `RunnerError`, `ESTIMATES`, `run_node_job` (the executor's procedure). |
 | `graph/editor.py` | `GraphEditor` (the canvas's model: messages, undo, open, save, compile; the state the view draws), `EditorError`. |
 | `graph/widget.py` | `graph_editor`: the `anywidget` view (the `widgets` extra), its page module and style. |
+| `graph/layout.py` | `LAYOUTS`, `arrange` (a document's nodes in its layout's table), `route` (the wires between the rows and columns), `column_of` (a block's column). |
+| `graph/templates.py` | `TEMPLATES`, `template` (a new document begun from one), `add_template` (one put into a graph, which feeds it), `blocks_for` (the blocks a blank takes), `choose` (fills a blank). |
+| `graph/picture.py` | `draw_block_graph`: a document, or an editor's, as a picture. |
 | `graph/server.py` | `python -m ray_tracing_shapely.graph.server`: one editor and its runner served on standard input and output, in JSON lines (`builder.server.serve_lines`), for the VS Code editor. The editor's messages less new, open and save, plus `hello` (the page), `load_text` (a document's text as the graph) `refresh` and `open_scene` (a fresh node's scene written to a file for the scene editor). A reply carries the document's text only when the graph changed, and never after a text it could not read; `compiled`, the notebook a compile wrote, and `scene`, the scene file to open, once each. |
 
 ## What it needs from elsewhere

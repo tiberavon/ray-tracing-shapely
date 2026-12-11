@@ -40,4 +40,5 @@ monotonically along the aperture, and a Lambertian emitter in air.
   the smallest-aperture placement folds c₁ or c₂, and is refused, naming the
   angle.
 
-**Checked by.** `test_xtheta_reflector.py`.
+**Checked by.** `test_xtheta_reflector.py`. The cos³ target's trace is
+asserted in the notebook `31_sms_wavefronts_prescribed_output_example` (section 3).

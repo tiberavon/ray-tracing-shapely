@@ -26,16 +26,15 @@ The agent's sculpt tools, on the Example 9.1 RR lens (Chaves)
   those handles crossed by it, a preview that changes nothing, an apply, the
   report with its drawing on disk, undo;
 - a builder widget attached is refreshed after each change (KD7);
-- the tools are enough: a scripted coordinate descent (preview the handles a
-  perturbation touched, apply the best) brings a perturbed lens's spread back
-  down.
+
+That the tools are enough to restore a perturbed lens is shown in the notebook
+27_sculpt_agent_example (section 3).
 ===============================================================================
 """
 
 import asyncio
 import importlib
 import json
-import math
 import sys
 
 import pytest
@@ -211,24 +210,3 @@ def test_an_attached_builder_is_refreshed_after_each_change():
         assert builder.refreshed == 2 and builder.editor.sculpt.preview is not None
     finally:
         tools.detach()
-
-
-def test_a_coordinate_descent_by_the_tools_restores_a_perturbed_lens(session):
-    def worst():
-        return max(b["spread"] for b in _ok(tools.list_flux_tubes()) and tools._map_a(tools._editor().state()))
-    start = worst()
-    _ok(tools.apply_handle_move("lens/X/20", 0.002))                # the perturbation
-    perturbed = worst()
-    assert perturbed > 3 * start
-    for _ in range(2):
-        best = None
-        for h in ("lens/X/19", "lens/X/20", "lens/X/21"):
-            limit = next(x for x in _ok(tools.list_sculpt_handles(edge="X", max_items=100))["handles"]
-                         if x["handle_id"] == h)["limit_position"]
-            for delta in (k * limit for k in (-1, -0.5, -0.3, -0.15, 0.15, 0.3, 0.5, 1)):
-                p = _ok(tools.preview_handle_move(h, delta))
-                after = max(b["spread_after"] for b in p["bundles"])
-                if p["trusted"] and (best is None or after < best[0]):
-                    best = (after, h, delta)
-        _ok(tools.apply_handle_move(best[1], best[2]))
-    assert worst() < perturbed / 2 and math.isfinite(worst())

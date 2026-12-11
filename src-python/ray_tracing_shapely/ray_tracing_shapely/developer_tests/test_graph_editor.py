@@ -100,7 +100,7 @@ def test_the_chain_drawn_by_messages_is_the_document_written_by_hand():
     drawn["nodes"] = sorted(drawn["nodes"], key=lambda n: s["order"].index(n["id"]))
     assert compile_script(drawn) == compile_script(want)
     json.dumps(s)
-    assert {"from": "tir.entry", "to": "scene.entries", "index": 1} in s["wires"]
+    assert {"from": "tir.entry", "to": "scene.entries", "index": 1, "net": 3} in s["wires"]
 
 
 def test_a_wrong_wire_is_refused_at_once_with_the_reason_and_changes_nothing():
@@ -144,7 +144,7 @@ def test_an_output_s_targets_are_the_inputs_that_accept_it():
     irr = next(o for o in nodes["irr"]["outputs"] if o["name"] == "irradiance")["targets"]
     assert "weighted.irradiance" in irr and "irr.reading" not in irr and "reading.trace" not in irr
     shown = {p["name"] for p in nodes["scene"]["inputs"] if p["shown"]}
-    assert shown == {"entries"}                                  # settings (JSON) only once given
+    assert shown == {"entries", "axes", "lines", "ray_density"}                          # settings (JSON) only once given
     assert nodes["scene"]["inputs"][0]["wired"] == ["led.entry", "tir.entry", "det.entry"]
 
 
@@ -218,7 +218,7 @@ def test_the_widget_applies_messages_with_no_browser():
     w.handle({"type": "add", "block": "Detector", "at": [10, 20]})
     s = w.handle({"type": "add", "block": "assemble"})
     s = w.handle({"type": "connect", "from": "detector.entry", "to": "assemble.entries"})
-    assert s["error"] is None and s["wires"] == [{"from": "detector.entry", "to": "assemble.entries", "index": 0}]
+    assert s["error"] is None and s["wires"] == [{"from": "detector.entry", "to": "assemble.entries", "index": 0, "net": 1}]
     assert "files" in w.state and w.document()["nodes"][0]["at"] == [10.0, 20.0]
     s = w.handle({"type": "add", "block": "Detector", "at": [10, 20]})
     assert s["nodes"][-1]["at"] == [40.0, 50.0]                   # not on top of the first
@@ -239,24 +239,30 @@ def test_the_page_module_is_valid_javascript_and_its_fields_give_json(tmp_path):
     checked = subprocess.run([node, "--check", str(tmp_path / "graph.mjs")], capture_output=True, text=True)
     assert checked.returncode == 0, checked.stderr
     (tmp_path / "run.mjs").write_text("""
-import { toValue, typeText, nodeHeight, portAt } from "./graph.mjs";
+import { briefValue, feeds, toValue, typeText, nodeHeight, portAt } from "./graph.mjs";
 const q = {type: "quantity", unit: "mm"}, n = {type: "number"}, l = {type: "list", of: {type: "number"}};
-const node = {at: [100, 50], inputs: [{name: "a", shown: true}, {name: "b", shown: false}, {name: "c", shown: true}],
-              outputs: [{name: "out"}]};
+const node = {at: [100, 50], inputs: [{name: "a", shown: true, wired: ["x.y", "z.y"]}, {name: "b", shown: false, wired: []},
+              {name: "c", shown: true, wired: []}], outputs: [{name: "out", to: ["p.q", "rst.s"]}]};
 console.log(JSON.stringify({
   q: toValue(q, " 0.5 mm "), empty: toValue(q, ""), n: toValue(n, "3"), bad: toValue(n, "x"),
   l: toValue(l, "[1, 2]"), opt: toValue({type: "optional", of: {type: "text"}}, "det"),
   types: [typeText(q), typeText({type: "optional", of: q}), typeText({type: "list", of: {type: "scene_entry"}})],
-  h: nodeHeight(node), c: portAt(node, "in", "c"), o: portAt(node, "out", "out"),
+  brief: [briefValue({a: 2, b: "x"}), briefValue([1.010205144, -10]), briefValue("7 mm")],
+  feeds: [feeds(node.outputs[0]), feeds(node.outputs[0], 10), feeds({name: "out", to: []})], second: portAt(node, "in", "a", 1),
+  h: nodeHeight(node), i: portAt(node, "in", "a"), c: portAt(node, "in", "c"), o: portAt(node, "out", "out"),
 }));
 """, encoding="utf-8")
     done = subprocess.run([node, str(tmp_path / "run.mjs")], capture_output=True, text=True, cwd=tmp_path)
     assert done.returncode == 0, done.stderr
     got = json.loads(done.stdout)
     assert got["q"] == "0.5 mm" and got["empty"] is None and got["n"] == 3 and got["bad"] == "x"
+    assert got["feeds"] == ["out \u2192 p, rst", "out \u2192 p +1", "out"]
+    assert got["i"]["y"] + 18 == got["second"]["y"] == got["c"]["y"] - 18       # a row a wire
     assert got["l"] == [1, 2] and got["opt"] == "det"
     assert got["types"] == ["mm", "mm?", "[scene_entry]"]
     assert got["c"]["x"] == 100 and got["c"]["y"] > 50 and got["o"]["x"] > 100
+    assert got["o"]["y"] < got["i"]["y"] < got["c"]["y"]          # outputs above inputs, each on its own row
+    assert got["brief"] == ["a: 2, b: x", "[1.01, -10]", "7 mm"]
 
 
 # --- running from the canvas ---------------------------------------------------------
@@ -294,6 +300,7 @@ def test_run_runs_the_stale_nodes_and_each_node_says_its_status(rayfile_path):
 def test_a_long_node_is_refused_with_its_estimate_or_sent_to_the_executor(rayfile_path, tmp_path):
     from ray_tracing_shapely.flows.executors import InProcessExecutor
     doc = chain_graph(rayfile_path)
+    next(n for n in doc["nodes"] if n["id"] == "traced")["inputs"]["max_rays"] = 100000
     s = _send(GraphEditor(doc), "run")
     assert "traced: trace is estimated at about 75 seconds" in s["error"]
 
@@ -312,7 +319,7 @@ def test_a_failed_node_says_why(rayfile_path, tmp_path):
     next(n for n in doc["nodes"] if n["id"] == "slice")["inputs"]["rayfile"] = str(tmp_path / "gone.tm25")
     e = GraphEditor(doc, runner=GraphRunner(inline_limit_s=None))
     s = _send(e, "run")
-    assert s["error"].startswith("slice: BlockTypeError") and "gone.tm25" in s["error"]
+    assert s["error"].startswith("slice: slice_rayfile") and "gone.tm25" in s["error"]
     node = next(n for n in s["nodes"] if n["id"] == "slice")
     assert node["status"] == "failed" and "gone.tm25" in node["error"]
     assert _status(s)["led"] == "stale" and _status(s)["tir"] == "fresh"
@@ -329,3 +336,15 @@ def test_the_widget_opens_a_computed_scene_in_the_scene_builder(rayfile_path):
     kept = w.editor.runner.outputs("scene")["scene"]
     builder.handle({"type": "delete", "name": "det"})
     assert any(getattr(o, "name", None) == "det" for o in kept.objs)       # the runner's value is not touched
+
+
+def test_laid_out_nodes_do_not_overlap():
+    """A lens with nine rows, then a view with its picture: each below the one before it."""
+    nodes = [{"id": f"lens{k}", "block": "SphericalLens", "inputs": {}} for k in range(2)]
+    nodes += [{"id": f"view{k}", "block": "scene_view", "inputs": {}} for k in range(2)]
+    s = GraphEditor({"graph_version": 1, "nodes": nodes}).state()
+    from ray_tracing_shapely.graph.editor import PICTURE_HEIGHT, node_height
+    tops = [n["at"][1] for n in s["nodes"]]
+    for k, n in enumerate(s["nodes"][:-1]):
+        tall = node_height(len(n["outputs"]) + sum(p["shown"] for p in n["inputs"]))
+        assert tops[k + 1] >= tops[k] + tall + (PICTURE_HEIGHT if n["block"] == "scene_view" else 0)

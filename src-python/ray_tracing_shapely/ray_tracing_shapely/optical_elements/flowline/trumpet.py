@@ -88,6 +88,13 @@ class Trumpet(FlowLineMirrors):
         x_top = q * math.sqrt(1.0 + H * H / b2)
         self.entrance: Tuple[XY, XY] = ((px - x_top, py + H), (px + x_top, py + H))
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening``, its ``receiver``, and the ``target`` in the receiver's plane: the light it takes heads
+        for the target (`optical_elements.places`)."""
+        from ..places import Place, opening_and_receiver  # noqa: PLC0415
+        return {**opening_and_receiver(self.entrance, self.position, self.receiver_width),
+                "target": Place(self.position, (0.0, -1.0), self.source_width)}
+
     @property
     def concentration(self) -> float:
         """Entrance over receiver width."""

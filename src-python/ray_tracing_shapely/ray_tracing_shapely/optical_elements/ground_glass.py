@@ -33,13 +33,9 @@ import math
 import hashlib
 from typing import Dict, Any, Optional, List
 
-# Handle both relative imports (when used as a module) and absolute imports (when run as script)
-if __name__ == "__main__":
-    from ray_tracing_shapely.core.scene_objs.base_scene_obj import BaseSceneObj, SimulationReturn
-    from ray_tracing_shapely.core.scene_objs.line_obj_mixin import LineObjMixin
-else:
-    from ..core.scene_objs.base_scene_obj import BaseSceneObj, SimulationReturn
-    from ..core.scene_objs.line_obj_mixin import LineObjMixin
+from ..core import geometry
+from ..core.scene_objs.base_scene_obj import BaseSceneObj, SimulationReturn
+from ..core.scene_objs.line_obj_mixin import LineObjMixin
 
 
 class GroundGlass(LineObjMixin, BaseSceneObj):
@@ -102,8 +98,13 @@ class GroundGlass(LineObjMixin, BaseSceneObj):
         Args:
             scene: The scene the object belongs to.
             json_obj: The JSON object to be deserialized, if any.
+
+        Raises:
+            ValueError: a reflected fraction that is not from 0 to 1.
         """
         super().__init__(scene, json_obj)
+        if not 0.0 <= self.reflection_fraction <= 1.0:
+            raise ValueError(f"reflection_fraction is a share of the light, from 0 to 1, got {self.reflection_fraction}")
 
     def check_ray_intersects(self, ray) -> Optional[Any]:
         """
@@ -117,155 +118,68 @@ class GroundGlass(LineObjMixin, BaseSceneObj):
         """
         return self.check_ray_intersects_shape(ray)
 
-    def on_simulate(
+    def on_ray_incident(
         self,
         ray,
         ray_index: int,
         incident_point,
-        surface_merging_objs: List,
-        body_merging_obj
+        surface_merging_objs: Optional[List] = None,
+        verbose: int = 0
     ) -> SimulationReturn:
         """
-        Handle ray interaction with the ground glass surface.
+        Scatter the ray that meets the glass.
 
-        The diffuser scatters the incident ray into multiple directions
-        according to the configured scatter pattern.
+        The light not sent back is shared evenly between ``scatter_rays`` rays, spread about the ray's own
+        direction; the light sent back leaves as one ray, at the mirror's angle.
 
         Args:
-            ray: The incident ray (modified in-place for first output ray).
+            ray: The ray that meets the glass.
             ray_index: Index of the ray in the simulation.
-            incident_point: Point where ray hits the surface.
+            incident_point: Where it meets it.
             surface_merging_objs: Glass objects merged at this surface (unused).
-            body_merging_obj: GRIN glass object for body merging (unused).
+            verbose: Unused.
 
         Returns:
-            SimulationReturn dict with newRays, isAbsorbed, and truncation.
+            The rays that leave, and the brightness of those too weak to follow.
         """
-        # Get incident point coordinates
         if hasattr(incident_point, 'x'):
-            inc_x, inc_y = incident_point.x, incident_point.y
+            x, y = incident_point.x, incident_point.y
         else:
-            inc_x, inc_y = incident_point['x'], incident_point['y']
+            x, y = incident_point['x'], incident_point['y']
 
-        # Calculate surface normal
-        dx = self.p2['x'] - self.p1['x']
-        dy = self.p2['y'] - self.p1['y']
-        length = math.sqrt(dx * dx + dy * dy)
-        if length == 0:
-            return {'isAbsorbed': True}
+        line_x, line_y = self.p2['x'] - self.p1['x'], self.p2['y'] - self.p1['y']
+        ray_x, ray_y = ray.p2['x'] - ray.p1['x'], ray.p2['y'] - ray.p1['y']
+        heading = math.atan2(ray_y, ray_x)
 
-        # Normal perpendicular to surface (pointing "up" relative to p1->p2 direction)
-        normal_x = -dy / length
-        normal_y = dx / length
-        normal_angle = math.atan2(normal_y, normal_x)
+        def leaving(angle: float, share: float, how: str) -> Any:
+            out = geometry.line(geometry.point(x, y), geometry.point(x + math.cos(angle), y + math.sin(angle)))
+            out.brightness_s = ray.brightness_s * share
+            out.brightness_p = ray.brightness_p * share
+            out.wavelength = ray.wavelength
+            out.body_merging_obj = getattr(ray, 'body_merging_obj', None)
+            out.interaction_type = how
+            out.gap = getattr(ray, 'gap', False)
+            return out
 
-        # Calculate incident ray angle
-        ray_dx = ray.p2['x'] - ray.p1['x']
-        ray_dy = ray.p2['y'] - ray.p1['y']
-        ray_angle = math.atan2(ray_dy, ray_dx)
+        if not self.two_sided and line_x * ray_y - line_y * ray_x > 0:
+            return {'newRays': [leaving(heading, 1.0, 'transmit')]}   # from its other side it is clear
 
-        # Determine which side the ray is coming from
-        dot_product = ray_dx * normal_x + ray_dy * normal_y
-        if dot_product > 0:
-            # Ray coming from the normal side - flip normal
-            normal_angle += math.pi
-            if not self.two_sided:
-                # Not two-sided and ray coming from wrong side - ignore
-                return {'isAbsorbed': False}
-
-        # Calculate transmitted direction (straight through for diffuser)
-        transmitted_angle = ray_angle
-
-        # Generate scatter angles
-        scatter_angles = self._generate_scatter_angles(
-            transmitted_angle,
-            ray_index,
-            inc_x,
-            inc_y
-        )
-
-        # Calculate energy per ray
-        total_brightness_s = ray.brightness_s
-        total_brightness_p = ray.brightness_p
-
-        # Handle reflection if configured
-        reflected_brightness_s = total_brightness_s * self.reflection_fraction
-        reflected_brightness_p = total_brightness_p * self.reflection_fraction
-        transmitted_brightness_s = total_brightness_s - reflected_brightness_s
-        transmitted_brightness_p = total_brightness_p - reflected_brightness_p
-
-        # Distribute transmitted energy among scatter rays
-        num_scatter = len(scatter_angles)
-        brightness_per_ray_s = transmitted_brightness_s / num_scatter if num_scatter > 0 else 0
-        brightness_per_ray_p = transmitted_brightness_p / num_scatter if num_scatter > 0 else 0
-
-        new_rays = []
-        truncation = 0.0
-        is_absorbed = True
-
-        # Get brightness threshold from scene
-        brightness_threshold = self.scene.get_min_brightness_threshold()
-
-        # Create scattered rays
-        for i, angle in enumerate(scatter_angles):
-            if i == 0:
-                # Reuse the incident ray for the first scattered ray
-                scattered_ray = ray
-            else:
-                # Create new ray
-                scattered_ray = ray.copy()
-
-            # Set ray position and direction
-            scattered_ray.p1 = {'x': inc_x, 'y': inc_y}
-            scattered_ray.p2 = {
-                'x': inc_x + math.cos(angle),
-                'y': inc_y + math.sin(angle)
-            }
-            scattered_ray.brightness_s = brightness_per_ray_s
-            scattered_ray.brightness_p = brightness_per_ray_p
-
-            # Check brightness threshold
-            total_brightness = scattered_ray.brightness_s + scattered_ray.brightness_p
-            if total_brightness > brightness_threshold:
-                if i == 0:
-                    is_absorbed = False
-                else:
-                    new_rays.append(scattered_ray)
-            else:
-                truncation += total_brightness
-
-        # Create reflected ray if reflection is configured
+        angles = self._generate_scatter_angles(heading, ray_index, x, y)
+        through = (1.0 - self.reflection_fraction) / len(angles)
+        rays = [leaving(angle, through, 'transmit') for angle in angles]
         if self.reflection_fraction > 0:
-            reflected_ray = ray.copy()
-            # Reflect angle about the normal
-            incident_to_normal = ray_angle - normal_angle
-            reflected_angle = normal_angle - incident_to_normal + math.pi
+            rays.append(leaving(2 * math.atan2(line_y, line_x) - heading, self.reflection_fraction, 'reflect'))
 
-            reflected_ray.p1 = {'x': inc_x, 'y': inc_y}
-            reflected_ray.p2 = {
-                'x': inc_x + math.cos(reflected_angle),
-                'y': inc_y + math.sin(reflected_angle)
-            }
-            reflected_ray.brightness_s = reflected_brightness_s
-            reflected_ray.brightness_p = reflected_brightness_p
-
-            total_reflected = reflected_ray.brightness_s + reflected_ray.brightness_p
-            if total_reflected > brightness_threshold:
-                new_rays.append(reflected_ray)
-            else:
-                truncation += total_reflected
-
-        # Disable image detection for multiple rays
-        if len(new_rays) > 0:
-            ray.gap = True
-            for new_ray in new_rays:
-                new_ray.gap = True
-
-        return {
-            'newRays': new_rays,
-            'isAbsorbed': is_absorbed,
-            'truncation': truncation
-        }
+        threshold = self.scene.get_min_brightness_threshold()
+        kept = [r for r in rays if r.brightness_s + r.brightness_p > threshold]
+        truncation = sum(r.brightness_s + r.brightness_p for r in rays) - sum(
+            r.brightness_s + r.brightness_p for r in kept)
+        if not kept:
+            return {'isAbsorbed': True, 'truncation': truncation, 'newRays': []}
+        kept[0].goes_on = True          # the queue follows one ray; image detection cannot follow several
+        for r in kept:
+            r.gap = r.gap or len(kept) > 1
+        return {'newRays': kept, 'truncation': truncation}
 
     def _generate_scatter_angles(
         self,
@@ -370,122 +284,3 @@ class GroundGlass(LineObjMixin, BaseSceneObj):
             angles.append(center_angle + offset)
 
         return angles
-
-
-# Example usage and testing
-if __name__ == "__main__":
-    print("Testing GroundGlass class...\n")
-
-    # Mock scene for testing
-    class MockScene:
-        def __init__(self):
-            self.error = None
-            self.warning = None
-            self.color_mode = 'default'
-            self.min_brightness_exp = -6
-
-        def get_min_brightness_threshold(self):
-            return 10 ** self.min_brightness_exp
-
-    # Mock ray for testing
-    class MockRay:
-        def __init__(self, p1, p2, brightness_s=0.5, brightness_p=0.5):
-            self.p1 = p1
-            self.p2 = p2
-            self.brightness_s = brightness_s
-            self.brightness_p = brightness_p
-            self.wavelength = None
-            self.gap = False
-            self.is_new = True
-            self.body_merging_obj = None
-            self.is_tir_result = False
-            self.caused_tir = False
-            self.tir_count = 0
-            self.source_uuid = None
-            self.source_label = None
-
-        def copy(self):
-            new_ray = MockRay(
-                {'x': self.p1['x'], 'y': self.p1['y']},
-                {'x': self.p2['x'], 'y': self.p2['y']},
-                self.brightness_s,
-                self.brightness_p
-            )
-            new_ray.wavelength = self.wavelength
-            new_ray.gap = self.gap
-            new_ray.is_new = self.is_new
-            return new_ray
-
-    scene = MockScene()
-
-    # Test 1: Basic creation
-    print("Test 1: Basic creation")
-    diffuser = GroundGlass(scene, {
-        'p1': {'x': 100, 'y': 0},
-        'p2': {'x': 100, 'y': 100},
-        'scatter_rays': 5,
-        'scatter_angle': 30
-    })
-    print(f"  Type: {diffuser.type}")
-    print(f"  p1: {diffuser.p1}")
-    print(f"  p2: {diffuser.p2}")
-    print(f"  Scatter rays: {diffuser.scatter_rays}")
-    print(f"  Scatter angle: {diffuser.scatter_angle}°")
-
-    # Test 2: Deterministic angle generation
-    print("\nTest 2: Deterministic scatter angles")
-    angles = diffuser._generate_deterministic_angles(0, math.radians(30), 5)
-    print(f"  Angles (deg): {[f'{math.degrees(a):.1f}' for a in angles]}")
-
-    # Test 3: Pseudorandom angle generation
-    print("\nTest 3: Pseudorandom scatter angles")
-    diffuser.scatter_mode = 'pseudorandom'
-    angles1 = diffuser._generate_pseudorandom_angles(0, math.radians(30), 5, 0, 100.0, 50.0)
-    angles2 = diffuser._generate_pseudorandom_angles(0, math.radians(30), 5, 0, 100.0, 50.0)
-    print(f"  First call (deg): {[f'{math.degrees(a):.1f}' for a in angles1]}")
-    print(f"  Second call (deg): {[f'{math.degrees(a):.1f}' for a in angles2]}")
-    print(f"  Reproducible: {angles1 == angles2}")
-
-    # Test 4: Ray interaction
-    print("\nTest 4: Ray scattering")
-    diffuser.scatter_mode = 'deterministic'
-    diffuser.scatter_rays = 3
-
-    # Create a ray hitting the diffuser
-    ray = MockRay(
-        {'x': 0, 'y': 50},
-        {'x': 100, 'y': 50},
-        brightness_s=0.5,
-        brightness_p=0.5
-    )
-
-    # Simulate intersection point
-    incident_point = {'x': 100, 'y': 50}
-
-    result = diffuser.on_simulate(ray, 0, incident_point, [], None)
-
-    print(f"  Is absorbed: {result.get('isAbsorbed', False)}")
-    print(f"  New rays created: {len(result.get('newRays', []))}")
-    print(f"  Total rays (including modified original): {1 + len(result.get('newRays', []))}")
-
-    # Check energy conservation
-    total_energy = ray.brightness_s + ray.brightness_p
-    for new_ray in result.get('newRays', []):
-        total_energy += new_ray.brightness_s + new_ray.brightness_p
-    total_energy += result.get('truncation', 0)
-    print(f"  Total energy: {total_energy:.4f} (should be ~1.0)")
-
-    # Test 5: Reflection mode
-    print("\nTest 5: With reflection")
-    diffuser.reflection_fraction = 0.2
-    ray2 = MockRay(
-        {'x': 0, 'y': 50},
-        {'x': 100, 'y': 50},
-        brightness_s=0.5,
-        brightness_p=0.5
-    )
-    result2 = diffuser.on_simulate(ray2, 1, incident_point, [], None)
-    print(f"  New rays created: {len(result2.get('newRays', []))}")
-    print(f"  (includes {diffuser.scatter_rays - 1} scattered + 1 reflected)")
-
-    print("\nGroundGlass test completed successfully!")

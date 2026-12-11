@@ -138,7 +138,7 @@ def test_the_chain_runs_in_the_served_process_its_trace_in_a_worker(tmp_path):
     runs = tmp_path / "runs"
     runs.mkdir()
     doc = chain_graph(write_led(tmp_path))
-    next(n for n in doc["nodes"] if n["id"] == "traced")["inputs"]["runs_dir"] = str(runs)
+    next(n for n in doc["nodes"] if n["id"] == "traced")["inputs"].update(runs_dir=str(runs), max_rays=100000)
     proc = subprocess.Popen([sys.executable, "-m", "ray_tracing_shapely.graph.server", "--jobs", str(tmp_path / "jobs")],
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True, cwd=tmp_path)
     counter = iter(range(1, 10**6))

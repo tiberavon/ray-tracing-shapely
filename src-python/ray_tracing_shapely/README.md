@@ -120,12 +120,20 @@ On top of that sit layers the original simulator does not have:
   Several runs are held at once as named contexts, a saved run is reloaded by
   reference, and a package built on the library adds tools of its own beside
   the core's.
-- **Designs as blocks and graphs** — the steps from a rayfile to a risk group
-  (slice a rayfile, make a source, place a collimator and a detector, trace,
-  read, weight for a hazard, classify) as typed blocks, each input with its
+- **Designs as blocks and graphs** — every element, source and detector, and
+  what is done with them, as typed blocks, each input explained and with its
   unit. An agent builds with six generic tools over them, and hands its work
   back as a graph. A person draws the same graph on a canvas, runs only what
-  an edit made stale, and compiles it to the notebook that runs it.
+  an edit made stale, and compiles it to the notebook that runs it. The blocks:
+  - place things along an axis, which a mirror can fold and a beam splitter
+    split, so few coordinates are typed;
+  - draw the scene, and warn of a detector turned round or too few rays;
+  - measure the light: how much of what comes in arrives, how even it is along
+    a detector, and how its power and étendue change along an axis;
+  - tell what an element works out for itself, such as the angle a luminaire
+    lights evenly;
+  - go from a rayfile to a risk group, and from a design to its tolerances,
+    part cost and cost per watt.
 - **Long runs, off the notebook** — a procedure is a flow: a fixed diagram
   whose every step is recorded, so a run that stops can be read back. Its long
   jobs go to local processes or to Modal's serverless containers, each with an
@@ -231,10 +239,13 @@ from ray_tracing_shapely.graph import graph_editor
 graph_editor(path="design.graph.json")   # blocks joined by wires; Compile writes the notebook that runs them
 ```
 
-The graph editor draws a design as blocks joined by wires: a rayfile slice
-feeds a source, the source and a detector feed a scene, the scene a trace,
-and so on to a risk group. A wire of the wrong type is refused as it is
-drawn, with the reason. The graph is saved as a small file and compiled to
+The graph editor draws a design as blocks joined by wires: an optic, a light
+and a detector feed a scene, the scene a trace, the trace a reading. A wire
+of the wrong type is refused as it is drawn, with the reason. The wires of
+one output share a number and a colour, marked at both ends. **Start from a
+template…** begins a graph with its blocks in place and the optic and the
+light left to choose; its layout keeps each kind of block in its own column.
+The graph is saved as a small file and compiled to
 a notebook, one cell per block; the graph runs only as that notebook.
 
 **Run** runs that notebook's cells in the editor and keeps each block's
@@ -379,8 +390,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 484 source files, **39 are translations** of
-that project — the ray-tracing engine and its scene objects — and **445
+Of this distribution's 506 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **466
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

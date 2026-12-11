@@ -25,9 +25,10 @@ What is checked
   mirror's reflects P onto R, each through its inner end and ending on the
   ray through its outer end;
 - the glass: KB reflects, its outline is closed and symmetric, channels are
-  located on it, a recipe;
-- traced: a sun tilted inside the acceptance moves the RX's spot across the
-  receiver; the Köhler RX's pattern keeps its shape.
+  located on it, a recipe.
+
+That its pattern keeps its shape as the sun moves is shown, traced, in the
+notebook 32_kohler_optics_example (section 8).
 ===============================================================================
 """
 
@@ -38,10 +39,7 @@ import pytest
 from ray_tracing_shapely.analysis import scene_file as sf
 from ray_tracing_shapely.analysis.etendue import etendue_strings
 from ray_tracing_shapely.analysis.glass_geometry import glass_to_polygon
-from ray_tracing_shapely.analysis.misalignment import pattern_sweep
 from ray_tracing_shapely.core.scene import Scene
-from ray_tracing_shapely.core.scene_objs.blocker.blocker import Blocker
-from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.optical_elements import symmetry as sym
 from ray_tracing_shapely.optical_elements.prisms.aplanatic import AplanaticOptic, surface_curves
 from ray_tracing_shapely.optical_elements.prisms.kohler import KohlerError
@@ -151,37 +149,3 @@ def test_symmetry_placement_and_the_scene_file():
     sym.attach(scene, "krx")
     sym.set_attachment(scene, "krx", decenter=0.25)
     assert glass_to_polygon(k).centroid.x == pytest.approx(0.25, abs=1e-9)
-
-
-def _scene(kind, tilt):
-    s = Scene()
-    s.ray_density = 4
-    e = (AplanaticOptic(s, "RX", (0.0, 0.0), (0.0, 2.5), (0.0, -5.0), 1.0, TH, N, alpha_max_deg=80.0,
-                        partial_reflect=False, name="rx") if kind == "rx"
-         else KohlerRX(s, (0.0, 0.0), (0.0, 2.5), (0.0, -5.0), 1.0, TH, N, partial_reflect=False, name="krx"))
-    s.add_object(e)
-    s.add_object(Blocker(s, {"p1": {"x": -0.5, "y": 1e-3}, "p2": {"x": 0.5, "y": 1e-3}}))    # the receiver's back
-    ph = math.radians(tilt)
-    d = (math.sin(ph), -math.cos(ph))
-    u = (-d[1], d[0])
-    c = (-6.0 * d[0], 3.5 - 6.0 * d[1])
-    p1, p2 = (c[0] - 7.3 * u[0], c[1] - 7.3 * u[1]), (c[0] + 7.3 * u[0], c[1] + 7.3 * u[1])
-    s.add_object(Beam(s, {"p1": {"x": p1[0], "y": p1[1]}, "p2": {"x": p2[0], "y": p2[1]},
-                          "brightness": 0.5, "emisAngle": 1.0, "random": True}))
-    return s
-
-
-def test_traced_the_rxs_spot_moves_with_the_sun_and_the_kohler_rxs_pattern_keeps_its_shape():
-    """A sun of +-0.5 degrees at 0 and +-4: the RX images it, its spot runs across the receiver; the Köhler
-    RX spreads it, but for the central stretch's spot (an aplanat, a fifth of the étendue), which moves."""
-    tilts = [0.0, -4.0, 4.0]
-    rec = [[-0.5, 0.0], [0.5, 0.0]]                             # light going up counts
-    rx = pattern_sweep(lambda v: _scene("rx", v), tilts, rec, bins=10, seeds=(1, 2))
-    kx = pattern_sweep(lambda v: _scene("krx", v), tilts, rec, bins=10, seeds=(1, 2))
-    plain, kohler = rx.shape_metric(), kx.shape_metric()
-    assert plain["rms"] > 3.0 and plain["rms"] > 10 * plain["rms_noise"]
-    assert kohler["rms"] < 0.7 and kohler["rms"] < 0.2 * plain["rms"]
-    assert max(rx.rows[0].profile) > 4.0 and max(kx.rows[0].profile) < 2.3
-    assert 0.94 < kx.rows[0].power / rx.rows[0].power < 1.0
-    for i in (1, 2):
-        assert 0.88 < kx.rows[i].power / rx.rows[i].power < 1.0

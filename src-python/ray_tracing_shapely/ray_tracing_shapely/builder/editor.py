@@ -132,6 +132,7 @@ from ..analysis import scene_file as sf
 from ..core.key_path import get_by_key_path, set_by_key_path
 from ..core.mouse import Mouse, MousePoint
 from ..core.scene import Scene
+from ..core.scene_objs.circle_obj_mixin import CircleObjMixin
 from ..core.simulator import Simulator
 from ..core.svg_renderer import SVGRenderer
 from . import starters
@@ -141,7 +142,7 @@ from .sculpt import SculptError, SculptSession, sculptable
 #: simulator's, then this package's.
 PALETTE_PRIMITIVES = [
     "PointSource", "Beam", "SingleRay", "AngleSource",
-    "Mirror", "IdealMirror", "Glass", "SphericalLens", "IdealLens",
+    "Mirror", "IdealMirror", "BeamSplitter", "Glass", "SphericalLens", "IdealLens",
     "Blocker", "Detector", "Photodetector", "GroundGlass",
 ]
 
@@ -316,11 +317,13 @@ class SceneEditor:
         w, h = self.width / self.scene.scale, self.height / self.scene.scale
         return [self.center.x - w / 2, self.center.y - h / 2, w, h]
 
-    def svg(self) -> str:
+    def svg(self, segments: Optional[List[Any]] = None, names: bool = True) -> str:
+        """The drawing; ``segments`` in place of the quick trace's; with or without the objects' ``names``."""
+        segments = self._segments if segments is None else segments
         renderer = SVGRenderer(width=self.width, height=self.height, viewbox=tuple(self.viewbox()))
         px = 1.0 / self.scene.scale                 # one screen pixel, in scene units
-        renderer.draw_scene(self.scene, self._segments, draw_rays=bool(self._segments) and self.sculpt is None,
-                            draw_edge_labels=False, edge_stroke_width=2 * px, ray_stroke_width=1.2 * px,
+        renderer.draw_scene(self.scene, segments, draw_rays=bool(segments) and self.sculpt is None,
+                            draw_edge_labels=False, draw_obj_labels=names, edge_stroke_width=2 * px, ray_stroke_width=1.2 * px,
                             object_label_font_size=f"{11 * px:.6g}px", point_radius=5 * px)
         if self.sculpt is not None:
             self._draw_sculpt(renderer, px)
@@ -350,9 +353,9 @@ class SceneEditor:
     def _points(self, obj: Any) -> List[MousePoint]:
         return [MousePoint(x, y) for x, y in extent_points(obj)]
 
-    def fit(self) -> None:
-        """Centre and scale the view on the scene's objects."""
-        pts = [p for o in self.scene.objs for p in self._points(o)]
+    def fit(self, objs: Optional[List[Any]] = None) -> None:
+        """Centre and scale the view on the scene's objects, or on those given."""
+        pts = [p for o in (self.scene.objs if objs is None else objs) for p in self._points(o)]
         if not pts:
             self.center = MousePoint(0.0, 0.0)
             return
@@ -1158,9 +1161,13 @@ def extent_points(obj: Any) -> List[tuple]:
             out.extend((x, y) for x, y in outline_coords(path))
         except Exception:                            # noqa: BLE001 -- a path the spans do not read: its vertices
             out.extend((p["x"], p["y"]) for p in path)
-    if not out and callable(getattr(obj, "sample_points", None)):
+    if isinstance(obj, CircleObjMixin) and len(out) == 2:
+        (x, y), edge = out
+        r = math.dist(*out)
+        out = [edge, (x - r, y - r), (x + r, y + r)]
+    if callable(getattr(obj, "sample_points", None)):
         try:
-            out.extend((x, y) for x, y in obj.sample_points())
+            out.extend((p["x"], p["y"]) if isinstance(p, dict) else (p[0], p[1]) for p in obj.sample_points())
         except Exception:                            # noqa: BLE001 -- nothing to frame it by
             pass
     return out

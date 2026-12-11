@@ -44,13 +44,15 @@ from __future__ import annotations
 
 import json
 import uuid
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .registry import Port, block
 from .types import (
-    BOOL, CLASSIFICATION, DETECTOR_READING, INTEGER, IRRADIANCE, POSITION, RADIANCE, RAYFILE,
-    RAYFILE_SLICE, SCENE, SCENE_ENTRY, TEXT, TRACE, BlockTypeError, Choice, JSON, ListOf, Optional_, Quantity,
+    ACROSS_LINE, AXIS, BOOL, CLASSIFICATION, DETECTOR_READING, INTEGER, IRRADIANCE, POSITION, RADIANCE, RAYFILE,
+    NUMBER, RAYFILE_SLICE, SCENE, SCENE_ENTRIES, SCENE_ENTRY, TEXT, TRACE, BlockTypeError, BlockWarning, Choice,
+    JSON, ListOf, Optional_, Quantity,
     Trace,
 )
 
@@ -60,6 +62,27 @@ POWER_PER_LENGTH = Quantity("W/m")
 
 #: The IEC 62471 hazards a block classifies, as `iec62471_flow`'s keys.
 HAZARDS = ("actinic_uv", "near_uv", "blue_light", "retinal_thermal", "ir")
+
+
+#: A reading made of fewer rays than this is too rough to trust: it is warned about.
+FEW_HITS = 100
+#: What makes several weak rays of one.
+_SPLITTING = ("BeamSplitter", "GroundGlass")
+#: How weak a ray `assemble` follows, as 10^-this, in a scene with one of those, unless told.
+SPLIT_FLOOR_EXP = 6
+#: `assemble`'s ray density unless told: a source's usual brightness, below which a source loses light.
+RAY_DENSITY = 0.5
+
+
+#: What a detector's reading holds.
+_READING = ("share: the detector's part of all the light the scene's sources made, whether or not it met the optics. power "
+            "and emitted: those two lights, in the scene's own units, not watts. hits: how many rays met it. centroid: "
+            "where the light's middle falls, in mm from p1. With an entrance: came_in, the part of all the light that came in "
+            "there, and arrives, the part of that which this detector met")
+
+
+def _warn(message: str) -> None:
+    warnings.warn(message, BlockWarning, stacklevel=3)
 
 
 @block("slice_rayfile",
@@ -72,7 +95,7 @@ HAZARDS = ("actinic_uv", "near_uv", "blue_light", "retinal_thermal", "ir")
        outputs={"slice": RAYFILE_SLICE})
 def slice_rayfile_block(rayfile: Any, position: Any, direction_deg: float, max_offset_mm: float,
                         roll_deg: float = 0.0) -> Any:
-    """A rayfile's near-meridional rays, turned into the 2D plane at a position and an axis."""
+    """The rays of a rayfile that pass near the LED's axis, turned into the scene's plane."""
     from ..optical_elements.sources import slice_rayfile  # noqa: PLC0415
     try:
         return slice_rayfile(rayfile, position, direction_deg, max_offset_mm=max_offset_mm, roll_deg=roll_deg)
@@ -80,41 +103,66 @@ def slice_rayfile_block(rayfile: Any, position: Any, direction_deg: float, max_o
         raise BlockTypeError(f"slice_rayfile: {exc}") from None
 
 
-@block(inputs={"slice": RAYFILE_SLICE, "name": (TEXT, "the source's name in the scene"),
+@block(inputs={"slice": (RAYFILE_SLICE, "the rays kept, from slice_rayfile"), "name": (TEXT, "the source's name in the scene"),
                "wavelength_nm": (Optional_(Quantity("nm")), "the rays' wavelength; default 532 nm")},
        outputs={"entry": SCENE_ENTRY})
 def source_from_slice(slice: Any, name: str = "rayfile slice", wavelength_nm: Optional[float] = None) -> Dict[str, Any]:
-    """A rayfile's slice as a RaySetSource's scene entry; brightness 1 carries the brightest ray's flux."""
+    """A light made of a rayfile's slice; its brightness 1 is the brightest ray's flux."""
     try:
         return slice.scene_entry(name, wavelength_nm)
     except ValueError as exc:
         raise BlockTypeError(f"source_from_slice: {exc}") from None
 
 
-@block(inputs={"entries": ListOf(SCENE_ENTRY), "settings": Optional_(JSON)}, outputs={"scene": SCENE})
-def assemble(entries: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] = None) -> Any:
-    """A scene from its entries, in order; names must be unique (C-LABEL-01)."""
+def flat(entries: List[Any]) -> List[Dict[str, Any]]:
+    """Entries and groups of entries, in order, as one list of entries."""
+    return [e for one in entries for e in (one if isinstance(one, list) else [one])]
+
+
+@block(inputs={"entries": (ListOf(SCENE_ENTRIES), "the elements, and groups of them (array_of, list_of)"),
+               "ray_density": (Optional_(NUMBER), "how many rays the sources send, against the usual; 0.5 if not given. "
+                                                  "More is slower and smoother. A source brighter than it (0.5 unless "
+                                                  "set) gives less light than asked, and a short beam may give none"),
+               "settings": (Optional_(JSON), "any other settings of the scene, by name, e.g. {\"simulate_colors\": true}"),
+               "axes": (ListOf(AXIS), "axes to draw in the scene; they change nothing in the trace"),
+               "lines": (ListOf(ACROSS_LINE), "lines across an axis (across_axis) to draw faintly in the scene; they "
+                                              "change nothing in the trace")},
+       outputs={"scene": SCENE})
+def assemble(entries: List[Any], settings: Optional[Dict[str, Any]] = None,
+             axes: Optional[List[Any]] = None, ray_density: Optional[float] = None,
+             lines: Optional[List[Any]] = None) -> Any:
+    """A scene from its elements, lights and detectors, no two of the same name."""
     from ..analysis import scene_file as sf  # noqa: PLC0415
+    if ray_density is not None:
+        if ray_density <= 0.0:
+            raise BlockTypeError(f"assemble: ray_density must be positive, got {ray_density:g}")
+        if "ray_mode_density" in (settings or {}):
+            raise BlockTypeError("assemble: give ray_density, or ray_mode_density in settings, not both")
+    entries = flat(entries)
+    if any((e.get("object") or {}).get("type") in _SPLITTING for e in entries):
+        # their rays are weak, and by default one under 0.01 is dropped: a dense beam would lose all its light
+        settings = {"min_brightness_exp": SPLIT_FLOOR_EXP, **(settings or {})}
+    settings = {"ray_mode_density": RAY_DENSITY if ray_density is None else ray_density, **(settings or {})}
     try:
-        return sf.assemble(entries, settings)
+        return sf.assemble(entries, settings, axes, lines)
     except sf.SceneFileError as exc:
-        raise BlockTypeError(f"assemble: {exc}") from None
+        raise BlockTypeError(f"assemble: {exc}".replace(" (C-LABEL-01)", "")) from None
 
 
 def _detectors(scene: Any) -> List[Any]:
     return [o for o in scene.objs if getattr(o, "name", None) and hasattr(o, "get_hit_records")]
 
 
-@block(inputs={"scene": SCENE,
+@block(inputs={"scene": (SCENE, "the scene, from assemble"),
                "max_rays": (INTEGER, "the most ray segments traced (each reflection or refraction makes more)"),
                "runs_dir": (Optional_(TEXT), "a folder to save the run to: only needed for a trace's JSON form "
                                              "(and to load it with load_run_context); a handle feeds the next "
                                              "block without it"),
                "run_id": (Optional_(TEXT), "the run's folder name under runs_dir/blocks")},
        outputs={"trace": TRACE})
-def trace(scene: Any, max_rays: int = 100000, runs_dir: Optional[str] = None,
+def trace(scene: Any, max_rays: int = 50000, runs_dir: Optional[str] = None,
           run_id: Optional[str] = None) -> Trace:
-    """Trace a scene and read every named detector; with runs_dir, save the run (its JSON form).
+    """The scene's light followed through it, and every named detector read.
 
     Each reading is `read_detector`'s, with the profile where the detector
     keeps an irradiance map. Saved, the run is a run bundle
@@ -129,6 +177,11 @@ def trace(scene: Any, max_rays: int = 100000, runs_dir: Optional[str] = None,
     result = Simulator(scene, max_rays=max_rays).run_with_result()
     readings = {d.name: read_detector(scene, result, d.name, profile=bool(getattr(d, "irradMap", False)))
                 for d in _detectors(scene)}
+    if not any(getattr(s, "parent_uuid", None) is None for s in result.segments):
+        _warn("trace: no source gave any light. Add a source, or raise assemble's ray_density (a short beam needs more)")
+    elif result.hit_ray_limit:
+        _warn(f"trace: stopped at max_rays ({max_rays}) with light still to follow, so what it reads is too low. "
+              "Raise max_rays, or lower assemble's ray_density")
     folder = None
     if runs_dir is not None:
         folder = persist_run_artifacts(scene, result, out_dir=Path(runs_dir).expanduser(), design_id="blocks",
@@ -139,23 +192,65 @@ def trace(scene: Any, max_rays: int = 100000, runs_dir: Optional[str] = None,
     return Trace(scene, readings, result, folder)
 
 
-@block(inputs={"trace": TRACE, "detector": (TEXT, "the detector's name"),
-               "profile": (BOOL, "add the power in each bin (the detector needs irradMap on)")},
-       outputs={"reading": DETECTOR_READING})
-def detector_reading(trace: Trace, detector: str, profile: bool = False) -> Dict[str, Any]:
-    """What one detector of a trace measured (`read_detector`)."""
-    if detector not in trace.readings:
-        raise BlockTypeError(f"detector_reading: no detector named {detector!r}; "
-                             f"detectors: {', '.join(sorted(trace.readings)) or 'none'}")
+def _check_reading(trace: Trace, name: str, reading: Dict[str, Any]) -> None:
+    """Warn of a reading that is probably a mistake: the detector turned round, or too few rays."""
+    det = next((d for d in _detectors(trace.scene) if d.name == name), None)
+    two_sided, side = bool(getattr(det, "twoSided", True)), getattr(det, "absorbingSide", 1)
+    hits, power = reading.get("hits"), reading["power"]
+    lit = bool(reading.get("emitted"))
+    if hits == 0:
+        if lit:                                       # with no light at all the trace has said so
+            _warn(f"detector_reading: no light reached {name!r}. Look at the picture: the light may go elsewhere, or be stopped on "
+                  "the way" + ("" if two_sided else ". Or it comes from behind, where this detector does not count it: "
+                               "then swap its p1 and p2"))
+    elif power < -1e-9 * abs(reading.get("emitted") or 1.0) and (two_sided or side == 1):
+        _warn(f"detector_reading: {name!r} reads negative: most of its light crosses it from the back. "
+              "Swap its p1 and p2")
+    if hits and hits < FEW_HITS:
+        _warn(f"detector_reading: {name!r} was met by only {hits} ray{'s' if hits > 1 else ''}, so its reading is rough. "
+              "Raise assemble's ray_density")
+
+
+@block(inputs={"trace": (TRACE, "the trace it is in"), "detector": (TEXT, "the detector's name"),
+               "profile": (BOOL, "add the power in each bin (the detector needs irradMap on)"),
+               "entrance": (Optional_(TEXT), "the name of a second detector, across the opening: the reading then tells how "
+                                             "much of the light that came in there arrives here. A detector does not stop "
+                                             "the light. Make it a Photodetector, which counts only what goes in")},
+       outputs={"reading": (DETECTOR_READING, _READING)})
+def detector_reading(trace: Trace, detector: str, profile: bool = False,
+                     entrance: Optional[str] = None) -> Dict[str, Any]:
+    """What one detector of a trace measured: the light, and its share of all the light in the scene.
+
+    With an ``entrance``, a second detector, also how much of the light that met that one arrives.
+
+    Warns (`BlockWarning`) of a reading that is probably a mistake: no light, light from the back,
+    too few rays, or more light than came in.
+    """
+    for name in (detector, entrance):
+        if name is not None and name not in trace.readings:
+            raise BlockTypeError(f"detector_reading: no detector named {name!r}; "
+                                 f"detectors: {', '.join(sorted(trace.readings)) or 'none'}")
+    if entrance == detector:
+        raise BlockTypeError(f"detector_reading: entrance is a second detector, not {detector!r} itself")
     reading = dict(trace.readings[detector])
     if not profile:
         reading.pop("profile", None)
     elif "profile" not in reading:
         raise BlockTypeError(f"detector_reading: {detector!r} keeps no profile; turn on its irradMap")
+    _check_reading(trace, detector, reading)
+    if entrance is not None:
+        first = trace.readings[entrance]
+        _check_reading(trace, entrance, first)
+        came, emitted = abs(first["power"]), first.get("emitted")
+        reading["came_in"] = came / emitted if emitted else None
+        reading["arrives"] = reading["power"] / came if came else None
+        if came and reading["arrives"] > 1.005:
+            _warn(f"detector_reading: more light met {detector!r} than came in at {entrance!r}: some reaches it another way, "
+                  "or meets it twice")
     return reading
 
 
-@block(inputs={"reading": (DETECTOR_READING, "power is in brightness, the 2D scene's unit"),
+@block(inputs={"reading": (DETECTOR_READING, "the detector's reading; its power is in the scene's own unit"),
                "calibration": (POWER_PER_LENGTH, "the power per metre of extrusion that brightness 1 carries"),
                "detector_length": (LENGTH, "the detector's length in the scene (from p1 to p2)"),
                "symmetry": (Choice(["extrude", "revolve"]),
@@ -276,5 +371,5 @@ def classify_iec62471(alpha: float, actinic_uv: Optional[float] = None, near_uv:
             "note": "RG3: above RG2's limit" if group == "RG3" else f"{group}: the first group whose limits all hold"}
 
 
-__all__ = ["HAZARDS", "assemble", "classify_iec62471", "detector_reading", "hazard_weighted", "physical_reading",
+__all__ = ["FEW_HITS", "HAZARDS", "RAY_DENSITY", "SPLIT_FLOOR_EXP", "assemble", "classify_iec62471", "detector_reading", "hazard_weighted", "physical_reading",
            "slice_rayfile_block", "source_from_slice", "trace"]

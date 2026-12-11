@@ -39,7 +39,7 @@ import pytest
 pytest.importorskip("pint")
 
 from ray_tracing_shapely.developer_tests.test_graph import _run_compiled, chain_graph, write_led  # noqa: E402
-from ray_tracing_shapely.graph import GraphRunner, RunnerError  # noqa: E402
+from ray_tracing_shapely.graph import GraphRunner, RunnerError, new_graph  # noqa: E402
 
 
 @pytest.fixture()
@@ -121,7 +121,7 @@ def test_a_failing_node_stops_the_run_with_the_reason(rayfile, tmp_path):
     missing = str(tmp_path / "gone.tm25")
     _node(broken, "slice")["inputs"]["rayfile"] = missing
     runner = GraphRunner(inline_limit_s=None)
-    with pytest.raises(RunnerError, match=r"slice: BlockTypeError: .*gone\.tm25"):
+    with pytest.raises(RunnerError, match=r"slice: (?!BlockTypeError).*gone\.tm25"):
         runner.run(broken)
     report = runner.report
     assert report.done and report.nodes["slice"].state == "failed"
@@ -134,7 +134,8 @@ def test_a_failing_node_stops_the_run_with_the_reason(rayfile, tmp_path):
 
 
 def test_a_long_node_is_refused_with_its_estimate_without_an_executor(rayfile):
-    doc = chain_graph(rayfile)                 # the trace's default max_rays: 100,000 segments
+    doc = chain_graph(rayfile)
+    _node(doc, "traced")["inputs"]["max_rays"] = 100000
     runner = GraphRunner()
     with pytest.raises(RunnerError, match=r"traced: trace is estimated at about 75 seconds .*executor"):
         runner.run(doc)
@@ -146,7 +147,7 @@ def test_a_long_node_is_refused_with_its_estimate_without_an_executor(rayfile):
 
 def _small_chain(rayfile, runs):
     doc = chain_graph(rayfile)
-    _node(doc, "traced")["inputs"]["runs_dir"] = str(runs)
+    _node(doc, "traced")["inputs"].update(runs_dir=str(runs), max_rays=100000)     # long: estimated at 75 s
     return doc
 
 
@@ -184,3 +185,56 @@ def test_a_long_node_runs_in_a_worker_process(rayfile, tmp_path):
         report = runner.advance()
     assert report.nodes["traced"].where == "local_process" and report.failed() is None
     assert _values(runner, doc) == _run_compiled(doc)
+
+
+# --- warnings --------------------------------------------------------------------
+
+def _reversed_detector():
+    """A point, a detector turned round, and its reading: it reads negative."""
+    return {**new_graph(), "nodes": [
+        {"id": "point", "block": "PointSource", "inputs": {"position": [0, 0]}},
+        {"id": "det", "block": "Detector", "inputs": {"p1": [1, 5], "p2": [1, -5], "name": "d"}},
+        {"id": "scene", "block": "assemble", "inputs": {"entries": [{"from": "point.entry"}, {"from": "det.entry"}],
+                                                        "ray_density": 2}},
+        {"id": "traced", "block": "trace", "inputs": {"scene": {"from": "scene.scene"}, "max_rays": 5000}},
+        {"id": "reading", "block": "detector_reading", "inputs": {"trace": {"from": "traced.trace"}, "detector": "d"}}]}
+
+
+def test_a_node_s_warning_stays_with_its_result():
+    doc, runner = _reversed_detector(), GraphRunner()
+    said = runner.run(doc).nodes["reading"].warnings
+    assert ["reads negative" in w for w in said] == [True]
+    again = runner.run(doc).nodes["reading"]
+    assert again.state == "kept" and again.warnings == said
+    assert all(r.warnings == [] for n, r in runner.report.nodes.items() if n != "reading")
+    _node(doc, "det")["inputs"].update(p1=[1, -5], p2=[1, 5])
+    assert runner.run(doc).nodes["reading"].warnings == []
+    assert runner.warnings["reading"] == []
+    runner.forget()
+    assert runner.warnings == {}
+
+
+def test_a_job_s_warning_comes_back_with_it(tmp_path):
+    from ray_tracing_shapely.flows.executors import InProcessExecutor
+    doc = _reversed_detector()
+    _node(doc, "traced")["inputs"].update(max_rays=50, runs_dir=str(tmp_path))
+    runner = GraphRunner(executor=InProcessExecutor(tmp_path / "jobs"), inline_limit_s=0.0, poll_s=0.01)
+    run = runner.run(doc).nodes["traced"]
+    assert run.where == "in_process" and ["stopped at max_rays (50)" in w for w in run.warnings] == [True]
+
+
+def test_a_graph_left_as_it_comes_runs_in_the_kernel():
+    doc = _reversed_detector()
+    for nid, name in (("scene", "ray_density"), ("traced", "max_rays")):
+        del _node(doc, nid)["inputs"][name]
+    assert GraphRunner().run(doc).done
+
+
+def test_the_canvas_shows_a_warning_until_its_node_is_stale():
+    from ray_tracing_shapely.graph import GraphEditor
+    editor = GraphEditor(_reversed_detector())
+
+    def shown(state):
+        return {n["id"]: n["warnings"] for n in state["nodes"] if n.get("warnings")}
+    assert ["reads negative" in w for w in shown(editor.handle({"type": "run"}))["reading"]] == [True]
+    assert shown(editor.handle({"type": "set", "id": "det", "input": "p1", "value": [1, 6]})) == {}

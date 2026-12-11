@@ -142,7 +142,8 @@ with its owner (an element's name, or `user`).
 
 A symmetry axis is reference geometry, as FreeCAD's datum line: placed once,
 saved with the scene file under `symmetry_axes` (scene file 1.3), drawn as a
-dash-dot line with its generator's glyph, never traced. `axis_set` places one
+dash-dot line with its generator's glyph, never traced. Construction lines across
+it (`across_lines`) are saved and drawn too. `axis_set` places one
 or replaces it, `axis_move` and `axis_turn` move it, `axis_delete` removes it.
 The page drags an axis by its drawing (`data-axis`) and sends `axis_move` on
 release. `axis_bind` binds a designed element to it in measure mode: a

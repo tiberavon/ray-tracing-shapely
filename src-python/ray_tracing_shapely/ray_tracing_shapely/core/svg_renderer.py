@@ -20,6 +20,7 @@ import math
 import random
 
 from .glass_spans import glass_spans
+from .scene_objs.circle_obj_mixin import CircleObjMixin
 
 
 # Standard wavelengths in nm for color simulation
@@ -799,19 +800,26 @@ class SVGRenderer:
         self.layer_objects.add(line)
 
         if label:
-            # Place label at midpoint
-            mid_x = self._normalize_coord((p1['x'] + p2['x']) / 2)
-            mid_y = self._normalize_coord((p1['y'] + p2['y']) / 2)
+            # The label stands above the line's higher end, clear of its middle, where the axis and the rays are
             font_size = label_font_size
-            vertical_offset = float(font_size.replace('px', '').replace('pt', '')) * 0.35
+            size = float(font_size.replace('px', '').replace('pt', ''))
+            steep = abs(p2['y'] - p1['y']) >= abs(p2['x'] - p1['x'])
+            end, other = (p1, p2) if (p1['y'], p1['x']) > (p2['y'], p2['x']) else (p2, p1)
+            if steep:                                 # to its right, unless it would leave the picture
+                room = self.user_viewbox[0] + self.user_viewbox[2] - end['x']
+                anchor = 'start' if room > size * (0.5 + 0.6 * len(label)) else 'end'
+                x = end['x'] + (0.5 if anchor == 'start' else -0.5) * size
+            else:                                     # over the line
+                anchor = 'end' if end['x'] > other['x'] else 'start'
+                x = end['x']
 
             text = self.dwg.text(
                 label,
-                insert=(mid_x, -mid_y + vertical_offset),
+                insert=(self._normalize_coord(x), self._normalize_coord(-end['y'] - 0.4 * size)),
                 fill=color,
                 font_size=font_size,
                 font_family='sans-serif',
-                text_anchor='middle',
+                text_anchor=anchor,
                 transform='scale(1, -1)'  # Flip text back to be readable
             )
             # Attach id from scene_obj if available
@@ -1120,7 +1128,7 @@ class SVGRenderer:
             self.layer_diagram_annotations.add(text)
 
     def draw_lens(self, p1, p2, focal_length, color='blue', label=None,
-                  scene_obj=None, label_font_size='8px'):
+                  scene_obj=None, label_font_size='8px', stroke_width=3):
         """
         Draw an ideal lens with arrows indicating converging/diverging.
 
@@ -1132,12 +1140,14 @@ class SVGRenderer:
             label (str or None): Optional label
             scene_obj: Optional scene object for simulation metadata.
             label_font_size (str): CSS font size for the label (default: '8px').
+            stroke_width (float): The line's width, which the arrows and the
+                centre mark are sized by (default: 3).
         """
         p1 = self._normalize_point(p1)
         p2 = self._normalize_point(p2)
 
         # Draw the main line (pass scene_obj so metadata attaches to it)
-        self.draw_line_segment(p1, p2, color=color, stroke_width=3,
+        self.draw_line_segment(p1, p2, color=color, stroke_width=stroke_width,
                                scene_obj=scene_obj)
 
         # Calculate perpendicular direction
@@ -1153,7 +1163,7 @@ class SVGRenderer:
         per_x = par_y
         per_y = -par_x
 
-        arrow_size = 10
+        arrow_size = 10 * stroke_width / 3
 
         # Draw arrows at endpoints
         if focal_length > 0:
@@ -1168,12 +1178,12 @@ class SVGRenderer:
         # Draw center mark
         mid_x = self._normalize_coord((p1['x'] + p2['x']) / 2)
         mid_y = self._normalize_coord((p1['y'] + p2['y']) / 2)
-        center_size = 8
+        center_size = 8 * stroke_width / 3
         center_line = self.dwg.line(
             start=(mid_x - per_x * center_size, mid_y - per_y * center_size),
             end=(mid_x + per_x * center_size, mid_y + per_y * center_size),
             stroke=color,
-            stroke_width=2
+            stroke_width=2 * stroke_width / 3
         )
         self.layer_objects.add(center_line)
 
@@ -1352,6 +1362,29 @@ class SVGRenderer:
                 if obj_uuid:
                     text['id'] = f'label-glass-{obj_uuid}'
             self.layer_labels.add(text)
+
+    def draw_glass_circle(self, center, radius, fill='cyan', fill_opacity=0.3, stroke='navy',
+                          stroke_width=2, label=None, glass_obj=None, label_font_size='8px'):
+        """
+        Draw a round glass.
+
+        Args:
+            center (dict): Its centre.
+            radius (float): Its radius.
+            fill, fill_opacity, stroke, stroke_width, label, glass_obj, label_font_size: As
+                ``draw_glass_path``'s.
+        """
+        center = self._normalize_point(center)
+        circle = self.dwg.circle(center=(center['x'], center['y']), r=radius, fill=fill, fill_opacity=fill_opacity,
+                                 stroke=stroke, stroke_width=stroke_width)
+        if glass_obj is not None:
+            self._attach_scene_obj_metadata(circle, glass_obj, css_class='glass')
+        self.layer_objects.add(circle)
+        if label:
+            size = float(label_font_size.replace('px', '').replace('pt', ''))
+            self.layer_labels.add(self.dwg.text(
+                label, insert=(center['x'], self._normalize_coord(-center['y'] + 0.35 * size)), fill=stroke,
+                font_size=label_font_size, font_family='sans-serif', text_anchor='middle', transform='scale(1, -1)'))
 
     # =========================================================================
     # PYTHON-SPECIFIC FEATURE: Edge Label Rendering
@@ -1578,12 +1611,20 @@ class SVGRenderer:
                         self.draw_glass_edge_overlays(obj)
                     if draw_edge_labels:
                         self.draw_glass_edge_labels(obj, font_size=edge_label_font_size)
+                # Round glasses: a centre p1 and a point p2 of the circle
+                elif isinstance(obj, CircleObjMixin) and obj.p1 and obj.p2:
+                    display_name = getattr(obj, 'get_display_name', lambda: None)() if draw_obj_labels else None
+                    self.draw_glass_circle(obj.p1, math.hypot(obj.p2['x'] - obj.p1['x'], obj.p2['y'] - obj.p1['y']),
+                                           label=display_name, glass_obj=obj,
+                                           stroke_width=edge_stroke_width,
+                                           label_font_size=object_label_font_size)
                 # Ideal lenses: have focalLength and p1/p2
                 elif hasattr(obj, 'focalLength') and hasattr(obj, 'p1'):
                     display_name = getattr(obj, 'get_display_name', lambda: None)() if draw_obj_labels else None
                     self.draw_lens(obj.p1, obj.p2, obj.focalLength,
                                    label=display_name, scene_obj=obj,
-                                   label_font_size=object_label_font_size)
+                                   label_font_size=object_label_font_size,
+                                   stroke_width=1.5 * edge_stroke_width)
                 # Point sources: have x, y attributes and emit rays
                 elif hasattr(obj, 'x') and hasattr(obj, 'y') and not hasattr(obj, 'p2'):
                     display_name = getattr(obj, 'get_display_name', lambda: None)() if draw_obj_labels else None

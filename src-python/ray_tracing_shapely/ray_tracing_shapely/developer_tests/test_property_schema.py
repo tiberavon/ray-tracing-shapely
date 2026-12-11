@@ -42,6 +42,7 @@ from ray_tracing_shapely.core.scene_objs.light_source.angle_source import AngleS
 from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.core.scene_objs.light_source.point_source import PointSource
 from ray_tracing_shapely.core.scene_objs.light_source.single_ray import SingleRay
+from ray_tracing_shapely.core.scene_objs.mirror.beam_splitter import BeamSplitter
 from ray_tracing_shapely.core.scene_objs.mirror.ideal_mirror import IdealMirror
 from ray_tracing_shapely.core.scene_objs.mirror.mirror import Mirror
 from ray_tracing_shapely.core.scene_objs.other.detector import Detector
@@ -58,6 +59,7 @@ LIGHT = [("brightness", "number"), ("wavelength", "number")]
 UPSTREAM = {
     Mirror: LINE + FILTER,                                  # LineObjMixin(BaseFilter)
     Blocker: LINE + FILTER,
+    BeamSplitter: LINE + FILTER + [("transRatio", "number")],
     IdealMirror: LINE + FILTER + [("focalLength", "number")],
     IdealLens: LINE + [("focalLength", "number")],          # LineObjMixin(BaseSceneObj)
     Detector: LINE + [("twoSided", "boolean"), ("irradMap", "boolean"), ("binSize", "number")],
@@ -82,6 +84,7 @@ SCENE = Scene()
 OBJECTS = {
     Mirror: Mirror(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     Blocker: Blocker(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
+    BeamSplitter: BeamSplitter(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     IdealMirror: IdealMirror(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     IdealLens: IdealLens(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),
     Detector: Detector(SCENE, {"p1": {"x": 0, "y": 0}, "p2": {"x": 1, "y": 0}}),

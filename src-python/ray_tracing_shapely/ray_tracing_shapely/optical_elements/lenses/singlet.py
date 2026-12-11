@@ -56,7 +56,7 @@ converts one.
 from __future__ import annotations
 
 import math
-from typing import ClassVar, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
+from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
 
 from ...core.glass_spans import glass_spans
 from ..prisms.base_prism import BasePrism
@@ -233,6 +233,22 @@ class SingletLens(BasePrism):
         n = self.refIndex if n is None else n
         f = self.effective_focal_length(n)
         return f * (1.0 - (n - 1.0) * self.thickness / (n * self.radius_front))
+
+    def places(self) -> Dict[str, Any]:
+        """Its ``front`` and ``back``, and, where the lens converges, its paraxial foci: ``focus``, where
+        parallel light meets, and ``front_focus``, from where light leaves parallel (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        u, n, d = self.axis_direction, self.refIndex, 2.0 * self.semi_diameter
+        (fx, fy), (bx, by) = self.front_vertex, self.back_vertex
+        out = {"front": Place((fx, fy), u, d), "back": Place((bx, by), u, d)}
+        f = self.effective_focal_length()
+        behind = self.back_focal_length()
+        before = f * (1.0 + (n - 1.0) * self.thickness / (n * self.radius_back))
+        if math.isfinite(behind) and behind > 0.0:
+            out["focus"] = Place((bx + behind * u[0], by + behind * u[1]), u)
+        if math.isfinite(before) and before > 0.0:
+            out["front_focus"] = Place((fx - before * u[0], fy - before * u[1]), u)
+        return out
 
     # --- conversion ------------------------------------------------------------
 

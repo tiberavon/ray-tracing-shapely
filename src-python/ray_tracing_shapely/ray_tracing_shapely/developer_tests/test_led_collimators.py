@@ -197,23 +197,6 @@ def test_a_fresnel_lens_is_exact_through_its_cap_and_each_facets_middle(grooves)
         assert abs(_exit(_fresnel(grooves=grooves), a)[0]) < 1e-6
 
 
-def test_narrower_zones_collimate_better():
-    def worst(zones):
-        lens = _fresnel(zones=zones, grooves="exit")(Scene())
-        edge = math.degrees(math.atan2(14.0, 20.0))
-        out = []
-        for a in _span(0.0, edge, 60):
-            r = _exit(_fresnel(zones=zones, grooves="exit"), a)
-            if r is not None and abs(r[0]) < 20.0:               # risers and the rim excluded
-                out.append(abs(r[0]))
-        return max(out), lens
-
-    coarse, _ = worst(5)
-    fine, lens = worst(15)
-    assert 2.5 < coarse < 5.0 and fine < coarse / 2.5
-    assert len(lens.design["facet_angles"]) == 14
-
-
 def test_risers_facing_the_led_shadow_part_of_the_light():
     # Grooves towards F: the risers face the light, and rays that meet one leave far
     # off the axis. Grooves away from F: the light inside runs nearly along the

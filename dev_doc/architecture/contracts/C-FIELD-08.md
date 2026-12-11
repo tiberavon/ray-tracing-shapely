@@ -9,8 +9,8 @@ port: null
 viewpoint: behavioural
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_the_first_order_change_equals_the_moved_field_differenced; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_translated_strip_analytic_against_two_traces; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_matched_led_under_a_cpc_loses_in_a_v_and_one_with_margin_does_not
-witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_matched_led_under_a_cpc_loses_in_a_v_and_one_with_margin_does_not
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_the_first_order_change_equals_the_moved_field_differenced; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_translated_strip_analytic_against_two_traces; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_sweep_moves_the_element_puts_it_back_and_charts
+witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_misalignment.py::test_a_translated_strip_analytic_against_two_traces
 tracked_by: null
 conflicts_with: null
 refines: C-FIELD-06
@@ -43,4 +43,6 @@ sweep, an element attached to a scene axis (`C-SYM-10`).
   as wide (a margin) loses none within three times the noise. The centroid
   moves in both.
 
-**Checked by.** `test_misalignment.py`.
+**Checked by.** `test_misalignment.py`. The V without margin and the flat with
+one are not a test: they are traced and asserted in the notebook
+`30_symmetry_axis_misalignment_example` (section 2).

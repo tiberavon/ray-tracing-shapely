@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .registry import Port, get_block, list_blocks
-from .types import BlockTypeError, ListOf, Optional_, ValueType
+from .types import BlockTypeError, ListOf, Optional_, ValueType, block_warnings
 
 #: The longest JSON form `block_run` and `block_value` put in a reply, in characters (`KA8`).
 MAX_INLINE = 4000
@@ -135,6 +135,10 @@ def _summary(t: ValueType, live: Any) -> Dict[str, Any]:
     if name == "rayfile_slice":
         return {"rays_kept": int(len(live.flux)), "kept_share_of_flux": 1.0 - live.skew_share,
                 "max_offset_mm": live.max_offset_mm, "flux_unit": live.flux_unit}
+    if name == "picture":
+        return {"picture": f"{len(live.svg)} characters of SVG"}
+    if isinstance(live, dict) and isinstance(live.get("describe"), str):
+        return {"describe": live["describe"]}
     return {}
 
 
@@ -178,7 +182,7 @@ def block_describe(name: str) -> Dict[str, Any]:
 
 
 def block_run(name: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Run a block; keep each output under a handle and answer with it."""
+    """Run a block; keep each output under a handle and answer with it, and with any warning it gave."""
     try:
         b = get_block(name)
     except Exception as e:  # noqa: BLE001
@@ -187,7 +191,8 @@ def block_run(name: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, A
         return _error(f"{name}: inputs must be an object of input name -> value, got {type(inputs).__name__}")
     try:
         live = b._inputs(dict(inputs or {}), _resolve)
-        outputs = b.call(live)
+        with block_warnings() as warned:
+            outputs = b.call(live)
     except BlockTypeError as e:
         return _error(str(e))
     except Exception as e:  # noqa: BLE001 -- a block's own failure, reported
@@ -197,7 +202,7 @@ def block_run(name: str, inputs: Optional[Dict[str, Any]] = None) -> Dict[str, A
     _CALLS[call] = {"block": name, "inputs": copy.deepcopy(dict(inputs or {})), "outputs": {}}
     return _ok({"outputs": {p.name: (None if outputs.get(p.name) is None
                                      else _keep(p.type, outputs[p.name], made_by, call, p.name))
-                            for p in b.outputs}})
+                            for p in b.outputs}, **({"warnings": warned} if warned else {})})
 
 
 def block_value(ref: str, path: Optional[str] = None) -> Dict[str, Any]:

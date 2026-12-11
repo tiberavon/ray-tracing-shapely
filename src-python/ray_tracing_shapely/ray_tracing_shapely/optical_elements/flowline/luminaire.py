@@ -219,6 +219,12 @@ class EdgeRayLuminaire(FlowLineMirrors):
         self.exit_width = 2.0 * R0[0]
         self.name = name
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``source`` and its ``opening`` (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        return {"source": Place(self.position, (0.0, 1.0), self.source_width),
+                "opening": Place((self.position[0], self.top), (0.0, 1.0), self.exit_width)}
+
     @property
     def theta_m(self) -> float:
         """|θ_m| in radians."""
@@ -403,6 +409,12 @@ class TubularLuminaire(FlowLineMirrors):
         self.top = py + R0[1]
         self.exit_width = 2.0 * R0[0]
         self.name = name
+
+    def places(self) -> Dict[str, Any]:
+        """Its ``source`` and its ``opening`` (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        return {"source": Place(self.position, (0.0, 1.0), 2.0 * self.radius),
+                "opening": Place((self.position[0], self.top), (0.0, 1.0), self.exit_width)}
 
     @property
     def name(self) -> Optional[str]:

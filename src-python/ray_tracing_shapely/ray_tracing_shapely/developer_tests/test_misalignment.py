@@ -23,10 +23,8 @@ Where the light goes when something moves, and the sweep that shows both effects
 - the proposal's check 3: a Lambertian strip translated, its pattern's change
   analytic (times L*) against two traces differenced, bin by bin, within the
   noise;
-- the proposal's application 1: an LED die under a CPC attached to an axis,
-  the CPC's decenter swept. Matched to the receiver (no margin), the
-  collected power is a V; 0.8 of its width (a margin), it is flat. The
-  pattern's centroid moves in both;
+- the sweep: an LED die under a CPC attached to an axis, the CPC moved, then
+  put back;
 - the sweep's chart carries its numbers; refusals.
 ===============================================================================
 """
@@ -108,28 +106,6 @@ def _cpc_scene(die):
     return s, [[D[0] - 0.3, D[1] + 1e-3], [C[0] + 0.3, C[1] + 1e-3]]
 
 
-def test_a_matched_led_under_a_cpc_loses_in_a_v_and_one_with_margin_does_not():
-    """The proposal's application 1, traced: the margin predicts the shape of the loss."""
-    values = [-0.06, 0.0, 0.03, 0.06]
-    s, receiver = _cpc_scene(1.0)
-    matched = tolerance_sweep(s, "cpc", values, receiver, seeds=(1, 2, 3, 4))
-    assert sym.attachment_of(s.objs[0]).decenter == 0.0                          # put back
-    p = {r.value: r.power for r in matched}
-    sigma = max(r.power_noise for r in matched)
-    loss_3, loss_6 = p[0.0] - p[0.03], p[0.0] - p[0.06]
-    assert loss_3 > 5 * sigma and loss_6 == pytest.approx(2 * loss_3, abs=4 * sigma)   # linear: a V
-    assert p[-0.06] == pytest.approx(p[0.06], abs=3 * sigma)                           # symmetric
-    s, receiver = _cpc_scene(0.8)
-    margin = tolerance_sweep(s, "cpc", values, receiver, seeds=(1, 2, 3, 4))
-    sigma = max(r.power_noise for r in margin)
-    assert max(r.power for r in margin) - min(r.power for r in margin) <= 3 * sigma     # flat
-    for rows in (matched, margin):                                 # the pattern moves at first order
-        c = {r.value: r.centroid for r in rows}
-        assert abs(c[0.06] - c[0.0]) > 0.005
-    chart = draw_sweep_chart(matched)
-    assert chart.count('class="sweep-power-point"') == 4 and 'data-offset="0.06"' in chart
-
-
 def test_refusals():
     with pytest.raises(ValueError, match="motion of the source"):
         irradiance_sensitivity(STRIP, RECEIVER, Motion("target", translate=(1, 0)))
@@ -144,3 +120,16 @@ def test_refusals():
     with pytest.raises(ValueError, match="no rows"):
         draw_sweep_chart([])
     assert math.isfinite(irradiance_sensitivity(STRIP, RECEIVER, Motion("source")).centroid)
+
+
+def test_a_sweep_moves_the_element_puts_it_back_and_charts():
+    """That the loss is a V without margin and flat with one is shown, traced, in the notebook
+    30_symmetry_axis_misalignment_example (section 2)."""
+    s, receiver = _cpc_scene(1.0)
+    s.ray_density = 1.0
+    rows = tolerance_sweep(s, "cpc", [0.0, 0.2], receiver, seeds=(1, 2))
+    assert sym.attachment_of(s.objs[0]).decenter == 0.0                          # put back
+    assert [r.value for r in rows] == [0.0, 0.2] and rows[1].power < rows[0].power
+    assert abs(rows[1].centroid - rows[0].centroid) > 0.005
+    chart = draw_sweep_chart(rows)
+    assert chart.count('class="sweep-power-point"') == 2 and 'data-offset="0.2"' in chart

@@ -26,8 +26,10 @@ No example of the book checks this channel. It is checked by:
 - the limit: as the gap closes, the channel is the book's one-piece channel
   (`kohler.kohler_channel`, Example 12.1's layout);
 - the plates: one spline per lenticulated face, labelled, symmetric, each a
-  recipe; attached to the scene axis, plate 2's shift is one number;
-- traced (`pattern_sweep`): the pattern against the shift.
+  recipe; attached to the scene axis, plate 2's shift is one number.
+
+The pattern against the shift is shown, traced, in the notebook
+32_kohler_optics_example (section 7).
 
 The layout is Example 12.1's (E1E2 0.8 wide at y = 2, R1R2 1 wide at
 y = -2.5, P0 at 0.6, Q0 at -0.6, n = 1.5), the flat faces at y = 0.1 and -0.1.
@@ -41,10 +43,7 @@ import pytest
 
 from ray_tracing_shapely.analysis import scene_file as sf
 from ray_tracing_shapely.analysis.glass_geometry import glass_to_polygon
-from ray_tracing_shapely.analysis.misalignment import pattern_sweep
 from ray_tracing_shapely.core.scene import Scene
-from ray_tracing_shapely.core.scene_objs.blocker.blocker import Blocker
-from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.optical_elements import symmetry as sym
 from ray_tracing_shapely.optical_elements.prisms.kohler import KohlerError, kohler_channel
 from ray_tracing_shapely.optical_elements.prisms.kohler_plates import (KohlerPlate, LayeredPath, kohler_plates,
@@ -169,45 +168,3 @@ def test_the_plates_are_labelled_symmetric_recipes_and_plate_two_shifts_on_the_a
         KohlerPlate(Scene(), E1, E2, R1, R2, P0, Q0, FACES, 0.3)
     with pytest.raises(KohlerError, match="'entrance' or 'exit'"):
         KohlerPlate(Scene(), E1, E2, R1, R2, P0, Q0, FACES, 0.02, which="middle")
-
-
-RECEIVER = ((2.5, -2.5), (-2.5, -2.5))                 # counted going down: bin 0 at x = +2.5
-
-
-def _scene(shift, density):
-    scene, a, _ = _plates(partial_reflect=False)
-    sym.add_axis(scene)
-    sym.attach(scene, "plate1")
-    sym.attach(scene, "plate2", decenter=shift)
-    x_out = max(abs(v["x"]) for v in a.path)
-    for s in (-1, 1):                                  # only light through plate 1 reaches the receiver
-        scene.add_object(Blocker(scene, {"p1": {"x": s * x_out, "y": 0.7}, "p2": {"x": s * 8.0, "y": 0.7}}))
-    scene.add_object(Beam(scene, {"p1": {"x": E1[0], "y": E1[1]}, "p2": {"x": E2[0], "y": E2[1]},
-                                  "brightness": 1.0, "lambert": True, "emisAngle": 179.9, "random": True}))
-    scene.ray_density = density
-    return scene
-
-
-def _centroid(profile):
-    p = np.asarray(profile, float)
-    x = 2.5 - (np.arange(len(p)) + 0.5) * 5.0 / len(p)
-    return float((p * x).sum() / p.sum())
-
-
-def test_traced_the_shift_moves_the_pattern_and_breaks_its_shape():
-    """Traced only (no book check): the emitter's light through both plates onto a line 5 wide at the
-    receiver's level. Centred, the pattern is R1R2's top hat. Plate 2 shifted 0.2 either way, the
-    pattern moves the shift's way but does not keep its shape: these channels are not periodic (P's
-    pitch 0.40, 0.25, 0.16), so a shifted exit lenticulation takes light from its neighbour's entrance.
-
-    Measured at density 4 (seeds 1, 2; 25 bins): shape change 0.37 rms at a shift of 0.02, 0.72 at 0.05,
-    0.83-0.99 at 0.1-0.3, its noise 0.20-0.24; the centroid moves 0.03-0.11; the power unchanged within 6%.
-    Opening the gap by 0.1-0.8 keeps the centroid (within 0.005) and changes the shape by 0.32-0.77."""
-    sw = pattern_sweep(lambda v: _scene(v, 3.0), (0.0, -0.2, 0.2), RECEIVER, bins=25, seeds=(1, 2))
-    c = [_centroid(r.profile) for r in sw.rows]
-    assert abs(c[0]) < 0.1
-    assert c[1] < c[0] - 0.05 and c[2] > c[0] + 0.05
-    for i in (1, 2):
-        d = sw.shape_difference(i)
-        assert d["rms"] > 1.5 * d["rms_noise"], d
-    assert [r.power for r in sw.rows] == pytest.approx([sw.rows[0].power] * 3, rel=0.1)

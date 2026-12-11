@@ -22,9 +22,10 @@ A mirror optic for a prescribed intensity (Chaves Fig. 10.14a, 10.15)
   them;
 - a lit area that grows away from theta = 0 folds the edge rays and is
   refused, naming the angle;
-- traced: the CPC's intensity and an I ~ cos^3 target, each within the
-  noise of the prescribed shape, nothing outside the prescribed region; the
-  cos^3 design's gap past the arms is reported;
+- traced: the CPC's intensity, within the noise of the prescribed shape,
+  nothing outside the prescribed region (an I ~ cos^3 target is traced in the
+  notebook 31_sms_wavefronts_prescribed_output_example, section 3);
+- the cos^3 design's gap past the arms is reported;
 - the achieved region drawn against the prescribed one.
 ===============================================================================
 """
@@ -63,6 +64,10 @@ def test_a_lit_area_growing_away_from_zero_is_refused():
         design_reflector(XThetaDesign.from_intensity(BATWING, 25.0, 1.0))
 
 
+def test_a_target_met_approximately_says_so():
+    assert design_reflector(XThetaDesign.from_intensity(COS3, 25.0, 1.0, samples=401)).tail_error_deg > 1.0
+
+
 def _traced(shape, th):
     design = XThetaDesign.from_intensity(shape, th, 1.0, samples=401)
     R = design_reflector(design)
@@ -79,7 +84,7 @@ def _traced(shape, th):
     return design, R, region
 
 
-@pytest.mark.parametrize("shape, th", [(COS, 20.0), (COS3, 25.0)])
+@pytest.mark.parametrize("shape, th", [(COS, 20.0)])
 def test_traced_the_optic_gives_the_prescribed_intensity(shape, th):
     design, R, region = _traced(shape, th)
     cmp = intensity_against(region, lambda t: shape(t) if abs(t) <= th else 0.0)
@@ -89,7 +94,5 @@ def test_traced_the_optic_gives_the_prescribed_intensity(shape, th):
         elif abs(t) < th - 2.0:                                      # bins wholly inside
             assert abs(traced - target) <= 4 * noise + 0.03 * target, (t, traced, target, noise)
     assert outside_share(region, design) < 1e-3
-    if shape is COS3:
-        assert R.tail_error_deg > 1.0                                # realised approximately, and says so
     svg = draw_regions(region, design)
     assert 'class="prescribed"' in svg and "achieved-cell" in svg

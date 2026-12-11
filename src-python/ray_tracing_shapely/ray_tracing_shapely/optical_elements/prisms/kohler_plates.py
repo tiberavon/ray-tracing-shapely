@@ -467,6 +467,15 @@ class KohlerPlate(BasePrism):
         if name is not None:
             self.name = name
 
+    def places(self) -> Dict[str, Any]:
+        """The design's, the same on either plate: ``entrance`` and ``exit``, the little lenses the light goes in and out
+        by, and the ``emitter`` and ``receiver`` (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        down, last = (0.0, -1.0), self.march.channels[-1]
+        return {"entrance": Place(self.p0, down, 2.0 * last.p2[0]), "exit": Place(self.q0, down, 2.0 * last.q2[0]),
+                "emitter": Place(_mid(self.e1, self.e2), down, math.dist(self.e1, self.e2)),
+                "receiver": Place(_mid(self.r1, self.r2), down, math.dist(self.r1, self.r2))}
+
     def _frame(self) -> Tuple[Point, Point]:
         """Where the plate is now: its middle, and its direction along the flat face (left to right)."""
         (xa, ya), (xb, yb), (xc, yc), (xd, yd) = ((v["x"], v["y"]) for v in self.path)   # right, left, left, right
@@ -690,6 +699,13 @@ class PeriodicKohlerPlate(KohlerPlate):
         return PeriodicKohlerPlate(scene or Scene(), self.half_angle_deg, self.beam_half_angle_deg, self.p0,
                                    self.pitch, self.count, self.blend_width, self.which, self.n_lens,
                                    thickness=self.thickness, name=name, partial_reflect=self.partialReflect)
+
+    def places(self) -> Dict[str, Any]:
+        """The pair's ``entrance`` and ``exit``, the level its little lenses meet at on each side, the same on either
+        plate (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        down, width = (0.0, -1.0), 2.0 * self.count * self.pitch
+        return {"entrance": Place(self.p0, down, width), "exit": Place(self.q0, down, width)}
 
     def _axis_points(self) -> Segment:
         w = self.count * self.pitch

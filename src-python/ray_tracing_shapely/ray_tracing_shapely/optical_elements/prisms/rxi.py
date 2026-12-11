@@ -278,6 +278,19 @@ class RXIOptic(BasePrism):
     # Geometry
     # =========================================================================
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``front``, the dome's top, and its back ``mirror``, the light going down (`optical_elements.places`)."""
+        from ..placement import placement_of  # noqa: PLC0415
+        from ..places import Place  # noqa: PLC0415
+        built = placement_of(self).inverse()
+        (ax, ay), (bx, by) = (built.apply((v['x'], v['y'])) for v in self.path[:2])      # the back, left to right
+        width = math.hypot(bx - ax, by - ay)
+        way = ((by - ay) / width, (ax - bx) / width)
+        mx, my = (ax + bx) / 2, (ay + by) / 2
+        tall = self.size + self.depth
+        return {"front": Place((mx - tall * way[0], my - tall * way[1]), way, width),
+                "mirror": Place((mx, my), way, width)}
+
     def symmetry(self) -> "SymmetrySet":
         """The mirror symmetry the construction makes (`optical_elements.symmetry`, `C-SYM-01`): the
         optic is drawn symmetric about the y-axis, turned by ``rotation`` and moved so that the centroid

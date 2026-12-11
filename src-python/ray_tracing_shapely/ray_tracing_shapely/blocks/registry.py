@@ -37,12 +37,18 @@ The constructors (every designed element, every primitive) are blocks too,
 generated from the recipe registry and the primitives' property schemas
 (`blocks.library`) the first time the registry is read, so a satellite's
 recipe registered later is a block as well.
+
+A satellite's own blocks come by an **entry point** of the group
+``ray_tracing_shapely.blocks``, naming a module that declares them: this
+distribution imports it, once, and never names the satellite. One that cannot
+be imported is warned of and left out.
 ===============================================================================
 """
 
 from __future__ import annotations
 
 import inspect
+import warnings
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Union
 
@@ -85,11 +91,30 @@ class Block:
     doc: str = ""
     origin: str = ""
     extra: Dict[str, Any] = field(default_factory=dict)
+    #: Ways of giving the same thing, each the inputs it takes: one of them is needed, e.g. [["p1", "p2"], ["axis"]].
+    either: List[List[str]] = field(default_factory=list)
+    #: Inputs that mean something only when another is given: input -> that one.
+    only_with: Dict[str, str] = field(default_factory=dict)
+
+    def needed(self, given: Dict[str, Any]) -> List[str]:
+        """The inputs still to be given before the block can run; for a thing to be given one of two ways, the first's."""
+        out = [p.name for p in self.inputs if p.required and given.get(p.name) is None]
+        if self.either and not any(all(given.get(k) is not None for k in way) for way in self.either):
+            begun = max(self.either, key=lambda way: sum(given.get(k) is not None for k in way))      # the first, if none is
+            out += [k for k in begun if given.get(k) is None]
+        return out
+
+    def idle(self, given: Dict[str, Any]) -> List[str]:
+        """The inputs not given that there is no point in giving: the other way is taken, or what they go with is not there."""
+        out = [k for k, other in self.only_with.items() if given.get(other) is None]
+        if any(all(given.get(k) is not None for k in way) for way in self.either):
+            out += [k for way in self.either for k in way]
+        return [k for k in out if given.get(k) is None]
 
     def describe(self) -> Dict[str, Any]:
         return {"name": self.name, "kind": self.kind, "doc": self.doc, "origin": self.origin,
                 "inputs": [p.describe() for p in self.inputs], "outputs": [p.describe() for p in self.outputs],
-                **self.extra}
+                **({"either": self.either} if self.either else {}), **self.extra}
 
     def _inputs(self, given: Dict[str, Any],
                 parse: Optional[Callable[[Port, Any, str], Any]] = None) -> Dict[str, Any]:
@@ -140,6 +165,23 @@ class Block:
 
 _REGISTRY: Dict[str, Block] = {}
 _GENERATED = False
+#: The entry-point group a satellite names its blocks' module under.
+ENTRY_POINTS = "ray_tracing_shapely.blocks"
+_SATELLITES = False
+
+
+def _load_satellites() -> None:
+    """Import every installed satellite's blocks, once."""
+    global _SATELLITES
+    if _SATELLITES:
+        return
+    _SATELLITES = True                                # first: a satellite's module may read the registry itself
+    from importlib.metadata import entry_points  # noqa: PLC0415
+    for point in sorted(entry_points(group=ENTRY_POINTS), key=lambda p: p.value):
+        try:
+            point.load()
+        except Exception as exc:  # noqa: BLE001 -- a satellite that is broken must not take the core's blocks with it
+            warnings.warn(f"the blocks of {point.value} are left out: {type(exc).__name__}: {exc}", stacklevel=2)
 
 
 def _ports(spec: Dict[str, Union[ValueType, Port, tuple]], signature: Optional[inspect.Signature] = None) -> List[Port]:
@@ -200,9 +242,11 @@ def add_block(b: Block) -> Block:
 
 def _ensure() -> None:
     global _GENERATED
-    from . import chain, library  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
+    from . import chain, economics, evenness, library, pairs, placing, probes, view, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
     library.constructor_blocks(refresh=not _GENERATED)
+    pairs.pair_blocks()
     _GENERATED = True
+    _load_satellites()
 
 
 def get_block(name: str) -> Block:

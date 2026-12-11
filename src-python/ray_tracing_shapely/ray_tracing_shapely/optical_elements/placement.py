@@ -83,6 +83,12 @@ class Placement:
         return Placement(_angle(self.angle_deg + other.angle_deg), self.scale * other.scale,
                          c * self.dx - s * self.dy + other.dx, s * self.dx + c * self.dy + other.dy)
 
+    def inverse(self) -> "Placement":
+        """The transform that undoes this one."""
+        back = Placement(_angle(-self.angle_deg), 1.0 / self.scale)
+        x, y = back.apply((self.dx, self.dy))
+        return Placement(back.angle_deg, back.scale, -x, -y)
+
     @staticmethod
     def moved(dx: float, dy: float) -> "Placement":
         return Placement(0.0, 1.0, float(dx), float(dy))

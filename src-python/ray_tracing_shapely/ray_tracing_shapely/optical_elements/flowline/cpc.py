@@ -148,6 +148,11 @@ class CPC(FlowLineMirrors):
     def ideal_concentration(self) -> float:
         return 1.0 / math.sin(math.radians(self.half_angle_deg))
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening`` and its ``receiver`` (`optical_elements.places`)."""
+        from ..places import opening_and_receiver  # noqa: PLC0415
+        return opening_and_receiver(self.aperture, self.position, self.receiver_width)
+
     def design_field(self) -> Dict[str, Any]:
         """The receiver and the two half-lines leaving its edges, outward at theta (Chaves Fig. 5.21)."""
         th = math.radians(self.half_angle_deg)

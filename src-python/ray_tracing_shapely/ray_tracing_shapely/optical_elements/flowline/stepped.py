@@ -152,6 +152,16 @@ class SteppedFlowLine(FlowLineMirrors):
         self.height = self.top - C[1]
         self.name = name
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening`` and its tilted ``receiver``, which the light reaches from its left
+        (`optical_elements.places`)."""
+        from ..places import Place, opening_and_receiver  # noqa: PLC0415
+        (bx, by), (cx, cy) = self.receiver
+        w = self.receiver_width
+        side = 1.0 if by > cy else -1.0
+        return {"opening": opening_and_receiver(self.aperture, (bx, by), w)["opening"],
+                "receiver": Place(((bx + cx) / 2, (by + cy) / 2), (side * (by - cy) / w, side * (cx - bx) / w), w)}
+
     @property
     def name(self) -> Optional[str]:
         return self._name

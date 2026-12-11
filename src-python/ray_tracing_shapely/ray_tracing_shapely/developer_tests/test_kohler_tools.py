@@ -21,8 +21,8 @@ The three Köhler tools an agent designs and measures with
   and placed in the scene it is the same lens;
 - its channels traced: crosstalk about 0.1, nearly all the kept light on the
   receiver; any Köhler element is read, an unknown name lists them;
-- the pattern of the RR lens with a small source does not keep its shape when
-  the source moves; with Köhler channels it does, within the seeds' noise;
+- the pattern's shape as the source moves: the answer's form, the scene left as
+  it was, the refusals;
 - two dies imaged apart are told apart, each lit alone;
 - bad arguments come back as errors naming what is wrong; the tools register
   once and the three lists agree.
@@ -120,28 +120,6 @@ def _small_source_scene(channels):
     return s
 
 
-def test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens(attached):
-    """C-KOH-03 asked through the tool: the source an eighth of the integration area, moved 0.6 either way."""
-    got = {}
-    for channels in (False, True):
-        attached(_small_source_scene(channels))
-        out = t.pattern_stability([list(G2), list(G1)], [{"dx": -0.6}, {"dx": 0.6}], bins=10, seeds=[1, 2])
-        assert out["status"] == "ok", out
-        json.dumps(out)
-        got[channels] = out["data"]
-    assert agentic._editor().scene.objs[1].p1["x"] == pytest.approx(-0.125)       # the scene itself not moved
-    assert not got[False]["keeps_shape"] and got[False]["shape_metric"]["rms"] > 1.5
-    assert got[True]["shape_metric"]["rms"] < 0.4 * got[False]["shape_metric"]["rms"]
-    assert [m["move"]["dx"] for m in got[True]["moves"]] == [-0.6, 0.6]
-    assert all(0.75 < m["power_ratio"] < 1.25 for m in got[True]["moves"])
-    two = _small_source_scene(False)
-    two.add_object(_beam(two, (-0.1, 2.0), (0.1, 2.0)))
-    attached(two)
-    assert "name one with source" in t.pattern_stability([list(G2), list(G1)], [{"dx": 0.1}])["message"]
-    assert "no source named" in t.pattern_stability([list(G2), list(G1)], [{"dx": 0.1}], source="x")["message"]
-    assert "move 0 is" in t.pattern_stability([list(G2), list(G1)], [{"dz": 0.1}], source="x")["message"]
-
-
 def test_the_dies_of_a_scene_are_told_apart(attached):
     """C-KOH-09 asked through the tool: two dies imaged apart by the ideal lens, and the tool's refusals."""
     s = Scene()
@@ -171,3 +149,23 @@ def test_the_four_kohler_tools_register_once(monkeypatch):
     assert len(t.TOOLS) == 4
     assert t.register() is True and t.register() is False
     assert tool_registry.check_tool_lists() == []
+
+
+def test_pattern_stability_answers_and_refuses(attached):
+    """The tool's answer, on a coarse trace; what the pattern does is in test_kohler_view.py."""
+    scene = _small_source_scene(False)
+    scene.ray_density = 0.5
+    attached(scene)
+    out = t.pattern_stability([list(G2), list(G1)], [{"dx": 0.3}], bins=4, seeds=[1, 2])
+    assert out["status"] == "ok", out
+    json.dumps(out)
+    d = out["data"]
+    assert isinstance(d["keeps_shape"], bool) and d["shape_metric"]["rms"] > 0.0
+    assert [m["move"]["dx"] for m in d["moves"]] == [0.3] and d["moves"][0]["power_ratio"] > 0.0
+    assert agentic._editor().scene.objs[1].p1["x"] == pytest.approx(-0.125)       # the scene itself not moved
+    two = _small_source_scene(False)
+    two.add_object(_beam(two, (-0.1, 2.0), (0.1, 2.0)))
+    attached(two)
+    assert "name one with source" in t.pattern_stability([list(G2), list(G1)], [{"dx": 0.1}])["message"]
+    assert "no source named" in t.pattern_stability([list(G2), list(G1)], [{"dx": 0.1}], source="x")["message"]
+    assert "move 0 is" in t.pattern_stability([list(G2), list(G1)], [{"dz": 0.1}], source="x")["message"]

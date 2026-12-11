@@ -159,6 +159,11 @@ class _TubularConcentrator(FlowLineMirrors):
         """The aperture over the receiver's perimeter (the ideal is 1 / sin θ)."""
         return self.aperture_width / (2.0 * math.pi * self.radius)
 
+    def places(self) -> Any:
+        """Its ``opening`` and its ``receiver``, the tube (`optical_elements.places`)."""
+        from ..places import opening_and_receiver  # noqa: PLC0415
+        return opening_and_receiver(self.aperture, self.position, 2.0 * self.radius)
+
     def _overlay_receiver(self, o: Any) -> Any:
         (c, r) = self.receiver
         ring = [(c[0] + r * math.cos(2 * math.pi * k / 48), c[1] + r * math.sin(2 * math.pi * k / 48))

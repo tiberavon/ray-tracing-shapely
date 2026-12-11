@@ -31,7 +31,7 @@ this package.
 """
 
 from .registry import Block, Port, block, call_block, catalogue, get_block, list_blocks, run_block, wire_accepts
-from .types import BlockTypeError, ValueType, from_description, vocabulary
+from .types import BlockTypeError, BlockWarning, ValueType, from_description, vocabulary
 
-__all__ = ["Block", "BlockTypeError", "Port", "ValueType", "block", "call_block", "catalogue",
+__all__ = ["Block", "BlockTypeError", "BlockWarning", "Port", "ValueType", "block", "call_block", "catalogue",
            "from_description", "get_block", "list_blocks", "run_block", "vocabulary", "wire_accepts"]

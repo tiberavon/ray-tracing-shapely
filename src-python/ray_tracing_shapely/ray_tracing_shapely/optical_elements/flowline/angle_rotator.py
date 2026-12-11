@@ -41,7 +41,7 @@ exact `ConicMirror` with its vertex there (R = a² / b, K = a² / b² - 1).
 from __future__ import annotations
 
 import math
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Dict, Any, List, Optional, Sequence, Tuple
 
 from ...core.scene_objs.mirror.mirror import Mirror
 from ..mirrors.conic import ConicMirror
@@ -126,6 +126,16 @@ class AngleRotator(FlowLineMirrors):
             m.name, m.role = part, Role.WALL
         self.mirrors: List[Any] = [floor, right, arc, left]
         self.name = name
+
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening`` and its ``exit`` (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+
+        def place(ends: Tuple[XY, XY], way_deg: float) -> Place:
+            (ax, ay), (bx, by) = ends
+            a = math.radians(way_deg)
+            return Place(((ax + bx) / 2, (ay + by) / 2), (math.cos(a), math.sin(a)), self.aperture_width)
+        return {"opening": place(self.entrance, self.entrance_axis_deg), "exit": place(self.exit, self.exit_axis_deg)}
 
     @property
     def name(self) -> Optional[str]:

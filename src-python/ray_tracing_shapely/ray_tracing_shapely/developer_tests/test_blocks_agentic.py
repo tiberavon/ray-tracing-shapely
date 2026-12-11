@@ -149,7 +149,7 @@ def test_refusals_answer_and_never_raise(rayfile_path):
         (tools.block_run("nope", {}), "no block 'nope'"),
         (tools.block_run("Detector", {"p1": [0, 0], "p2": [1, 0], "wrong": 1}), "no input 'wrong'"),
         (tools.block_run("Detector", {"p1": [0, 0], "p2": [1, 0], "binSize": 2}), "unit"),
-        (tools.block_run("assemble", {"entries": [{"ref": det}, {"ref": det}]}), "C-LABEL-01"),
+        (tools.block_run("assemble", {"entries": [{"ref": det}, {"ref": det}]}), "names must be unique; shared: det"),
         (tools.block_run("assemble", "entries"), "must be an object"),
         (tools.block_describe("nope"), "no block 'nope'"),
         (tools.block_list("nope"), "no block of kind"),
@@ -209,3 +209,15 @@ def test_the_mcp_server_publishes_the_tools_and_builds_the_chain(rayfile_path, m
             sys.modules[name] = prior_module
         if prior_attr is not None:
             analysis.mcp_server = prior_attr
+
+
+def test_a_warning_comes_with_the_reply():
+    entries = []
+    for name, inputs in (("PointSource", {"position": [0, 0]}),
+                         ("Detector", {"p1": [1, 5], "p2": [1, -5], "name": "d"})):
+        entries.append({"ref": _ok(tools.block_run(name, inputs))["outputs"]["entry"]["ref"]})
+    scene = _ok(tools.block_run("assemble", {"entries": entries, "ray_density": 2}))
+    assert "warnings" not in scene
+    trace = _ok(tools.block_run("trace", {"scene": {"ref": scene["outputs"]["scene"]["ref"]}}))
+    reading = _ok(tools.block_run("detector_reading", {"trace": {"ref": trace["outputs"]["trace"]["ref"]}, "detector": "d"}))
+    assert ["reads negative" in w for w in reading["warnings"]] == [True]

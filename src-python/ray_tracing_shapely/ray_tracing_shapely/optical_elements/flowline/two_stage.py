@@ -52,7 +52,7 @@ CEC's and the trumpet's conics, the TERC's a spline through 65 of its points
 from __future__ import annotations
 
 import math
-from typing import Any, Callable, List, Optional, Sequence, Tuple
+from typing import Dict, Any, Callable, List, Optional, Sequence, Tuple
 
 from ..mirrors.conic import ConicMirror
 from ..mirrors.spline import SplineMirror
@@ -190,6 +190,20 @@ class _TwoStage(FlowLineMirrors):
         xs = [x for m in (left, right) for x, _ in _samples(m)]
         span = max(xs) - min(xs)
         self.shading = span / self.aperture_width
+
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening``, the dish's, the light coming down; and its ``receiver``, the light coming up from the
+        dish (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        (ax, ay), (bx, by) = self.primary_edges
+        out = {"opening": Place(((ax + bx) / 2, (ay + by) / 2), (0.0, -1.0), self.aperture_width)}
+        first, second = self.receiver
+        if isinstance(second, tuple):
+            out["receiver"] = Place(((first[0] + second[0]) / 2, (first[1] + second[1]) / 2), (0.0, 1.0),
+                                    math.dist(first, second))
+        else:                                                 # a tube: its centre and its radius
+            out["receiver"] = Place(first, (0.0, 1.0), 2.0 * second)
+        return out
 
     @property
     def name(self) -> Optional[str]:

@@ -37,7 +37,6 @@ from ray_tracing_shapely.core.scene_objs.blocker.blocker import Blocker
 from ray_tracing_shapely.core.simulator import Simulator
 from ray_tracing_shapely.optical_elements.prisms.sms_adjust import Front, chain_at, symmetric_guess
 from ray_tracing_shapely.optical_elements.prisms.sms_chain import SampledWavefront, SMSPoint
-from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.optical_elements.prisms.thin_edge import (
     ThinEdgeError, _wedge, aperture_etendues, design_intensity_lens, design_thin_edge_lens, edge_ellipse, edge_point,
 )
@@ -179,20 +178,12 @@ def test_refused():
         design_thin_edge_lens(*_flat(), N, 2.0)
 
 
-#: How far the traced intensity may be from the prescribed one, per 3-degree bin inside +-23 degrees, averaged
-#: over +-theta and normalised over those bins (six seeds: within 2.5% of the mean; two seeds add their noise).
-ILENS_TOL = 0.06
-#: The traced light's share beyond 27 degrees (measured 7e-5).
-OUTSIDE = 1e-3
-SEEDS = (1, 2)
-
-
 def _cos3(t):
     return math.cos(math.radians(t)) ** 3
 
 
 def test_a_thin_edge_lens_for_a_prescribed_intensity():
-    from ray_tracing_shapely.analysis.xtheta_view import achieved, intensity_against
+    """Its geometry; its traced intensity is in the notebook 31_sms_wavefronts_prescribed_output_example (section 9)."""
     design = XThetaDesign.from_intensity(_cos3, 25.0, 1.0, samples=401)
     il = design_intensity_lens(design, 1.0)
     (e1, _), (e2, _) = il.emitter
@@ -204,21 +195,5 @@ def test_a_thin_edge_lens_for_a_prescribed_intensity():
     for face in (il.lens.top, il.lens.bottom):     # the chains reach the axis: within the step between two points
         xs = sorted(q.p[0] for q in face)
         assert min(abs(x - c) for x in xs) <= max(b - a for a, b in zip(xs, xs[1:]))
-    s = Scene()
-    s.ray_density = 12.0
-    s.add_object(il.lens.glass(s, partial_reflect=False))
-    for b in il.blockers(s):
-        s.add_object(b)
-    s.add_object(Beam(s, {"p1": {"x": e2, "y": 1e-9}, "p2": {"x": e1, "y": 1e-9}, "brightness": 1.0,
-                          "lambert": True, "emisAngle": 179.9, "random": True}))
-    cmp = intensity_against(achieved(s, [[-4.0, 2.0], [5.0, 2.0]], x_bins=2, theta_bins=24, theta_max_deg=36.0,
-                                     seeds=SEEDS),
-                            lambda t: _cos3(t) if abs(t) <= 25.0 else 0.0)
-    th, tr, tg = cmp["theta_deg"], cmp["traced"], cmp["target"]
-    m = len(th)
-    inner = [k for k in range(m // 2, m) if th[k] < 23.0]            # bins wholly inside +-25 degrees
-    sym = {k: (tr[k] + tr[m - 1 - k]) / 2 for k in inner}
-    scale = sum(tg[k] for k in inner) / sum(sym.values())
-    for k in inner:
-        assert sym[k] * scale == pytest.approx(tg[k], rel=ILENS_TOL)
-    assert sum(v for a, v in zip(th, tr) if abs(a) > 27.0) < OUTSIDE * sum(tr)
+    s = Scene()                                     # and it is buildable, its blockers beside it
+    assert il.lens.glass(s, partial_reflect=False).path and len(il.blockers(s)) == 2

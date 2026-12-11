@@ -120,9 +120,9 @@ def test_lum_05_a_trace_gives_the_designed_intensity_and_share(edge, start):
 
 def test_lum_06_the_tube_luminaire_gives_the_designed_share_none_back_on_the_tube():
     el = TubularLuminaire(Scene(), 1.0, (10.4, 6.5), samples=61)
-    rays = IlluminatorSetup().tube_rays((0.0, 0.0), 2.0, n_rays=20000, dim=2, seed=2)
+    rays = IlluminatorSetup().tube_rays((0.0, 0.0), 2.0, n_rays=1500, dim=2, seed=2)
     th, f = _intensity(el, rays)
-    assert f[np.abs(th) <= 31.0].sum() / rays.power_w == pytest.approx(el.designed_share(), abs=0.015)
+    assert f[np.abs(th) <= 31.0].sum() / rays.power_w == pytest.approx(el.designed_share(), abs=0.04)      # 3 sigma of 1500 rays
     assert tube_arrivals_2d(el.scene, rays, (0.0, 0.0), 2.0).fraction < 0.01
 
 

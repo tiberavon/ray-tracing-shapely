@@ -47,8 +47,10 @@ from __future__ import annotations
 
 import copy
 import math
+import warnings
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 #: The unit scene coordinates and lengths are in.
 SCENE_UNIT = "mm"
@@ -56,6 +58,29 @@ SCENE_UNIT = "mm"
 
 class BlockTypeError(ValueError):
     """A value refused by its type: what was given, what was expected."""
+
+
+class BlockWarning(UserWarning):
+    """A result a block gives, but that is probably not what was meant: what, and what to do."""
+
+
+# each time, not once: a cell run again with the mistake still in it says so again (appended, so a user's filter wins)
+warnings.simplefilter("always", BlockWarning, append=True)
+
+
+@contextmanager
+def block_warnings() -> Iterator[List[str]]:
+    """The texts of the `BlockWarning`s given inside, kept instead of shown; any other warning is shown as usual."""
+    texts: List[str] = []
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always", BlockWarning)
+        try:
+            yield texts
+        finally:
+            texts += [str(w.message) for w in caught if issubclass(w.category, BlockWarning)]
+            others = [w for w in caught if not issubclass(w.category, BlockWarning)]
+    for w in others:
+        warnings.warn_explicit(w.message, w.category, w.filename, w.lineno)
 
 
 def _refuse(where: str, expected: str, got: Any) -> BlockTypeError:
@@ -355,6 +380,23 @@ class _SceneEntry(ValueType):
         return copy.deepcopy(live)
 
 
+class _SceneEntries(ValueType):
+    """One scene entry, or a list of them: what goes into a scene together."""
+
+    name = "scene_entries"
+
+    def parse(self, value, where="value"):
+        if isinstance(value, list):
+            return [SCENE_ENTRY.parse(v, f"{where}[{i}]") for i, v in enumerate(value)]
+        return SCENE_ENTRY.parse(value, where)
+
+    def format(self, live):
+        return copy.deepcopy(live)
+
+    def accepts(self, source):
+        return source in (self, SCENE_ENTRY, ListOf(SCENE_ENTRY))
+
+
 class _Scene(ValueType):
     """A whole scene (`P-SCENE-FILE`): a scene file's content, or its path."""
 
@@ -429,7 +471,7 @@ class _Record(ValueType):
 
     def parse(self, value, where="value"):
         if not isinstance(value, dict):
-            raise _refuse(where, f"a {self.name} object", value)
+            raise _refuse(where, f"a {self.name}, " + "{" + ", ".join(f'"{k}": ...' for k in self.required) + "}", value)
         missing = [k for k in self.required if k not in value]
         if missing:
             raise _refuse(where, f"a {self.name} with {', '.join(missing)}", value)
@@ -444,6 +486,7 @@ class _Record(ValueType):
 
 
 SCENE_ENTRY = _SceneEntry()
+SCENE_ENTRIES = _SceneEntries()
 SCENE = _Scene()
 RAYFILE = _FilePath("rayfile", "a rayfile (IES TM-25, positions in mm)", _read_rayfile, _rayfile_back)
 PROFILE = _FilePath("profile", "a profile.json", _read_profile)
@@ -530,7 +573,8 @@ IRRADIANCE = Quantity("W/m^2")
 DETECTOR_READING = _Record(
     "detector_reading",
     required={"power": NUMBER, "hits": INTEGER},
-    optional={"emitted": NUMBER, "share": Optional_(NUMBER), "centroid": Optional_(NUMBER), "profile": JSON},
+    optional={"emitted": NUMBER, "share": Optional_(NUMBER), "centroid": Optional_(NUMBER), "profile": JSON,
+              "came_in": Optional_(NUMBER), "arrives": Optional_(NUMBER)},
 )
 #: One vertex of a glass outline: a point, an arc's through-point, or the start of a curved edge.
 GLASS_VERTEX = _Record("glass_vertex", required={"x": NUMBER, "y": NUMBER},
@@ -542,11 +586,150 @@ CLASSIFICATION = _Record("classification", required={"group": Choice(["Exempt", 
                          optional={"limits": JSON})
 
 
+# --- a part's cost, and its light --------------------------------------------------------
+
+_BAND = _Record("cost_band", required={"p05": NUMBER, "median": NUMBER, "p95": NUMBER}, optional={})
+#: What moulding a part takes and costs (`PartEstimate.as_dict`): its ``band`` is € per piece.
+PART_ESTIMATE = _Record("part_estimate", required={"band": _BAND}, optional={"part": TEXT, "material": TEXT})
+#: € per piece and € per watt delivered, as bands (`CostOfLight.as_dict`).
+_BANDS = _Record("cost_bands", required={"low": NUMBER, "median": NUMBER, "high": NUMBER}, optional={})
+COST_OF_LIGHT = _Record("cost_of_light", required={"name": TEXT, "cost": _BANDS, "per_w": _BANDS}, optional={})
+
+
+class _Delivered(_Record):
+    """A traced power in watts, with its noise (`Delivered.as_dict`). A 2D detector's reading is not one:
+    its power is the scene's brightness (`KW-UNITS-02`)."""
+
+    def parse(self, value, where="value"):
+        if isinstance(value, dict) and "power" in value and "hits" in value:
+            raise BlockTypeError(f"{where}: a detector's reading is not a delivered power: its power is the 2D scene's "
+                                 "brightness, which is not watts. Give the power a 3D trace delivered, "
+                                 f"{{{', '.join(self.required)}}}")
+        if hasattr(value, "as_dict") and not isinstance(value, dict):
+            value = value.as_dict()
+        out = super().parse(value, where)
+        if out["rays"] < 1 or out["sigma_w"] < 0:
+            raise _refuse(where, "a power traced with at least one ray, its noise not negative", value)
+        return out
+
+
+DELIVERED = _Delivered("delivered", required={"power_w": NUMBER, "sigma_w": NUMBER, "of_w": NUMBER, "rays_in": INTEGER,
+                                              "rays": INTEGER, "where": TEXT}, optional={})
+
+
+class _FarFieldTally(ValueType):
+    """A far field (`FarFieldTally`): a file of its ``to_dict()``, or that dict."""
+
+    name = "far_field_tally"
+
+    def parse(self, value, where="value"):
+        import json  # noqa: PLC0415
+        from ..analysis.far_field import FarFieldTally  # noqa: PLC0415
+        if isinstance(value, FarFieldTally):
+            return value
+        if isinstance(value, (str, Path)):
+            path = Path(value).expanduser()
+            if not path.is_file():
+                raise _refuse(where, "an existing file: a far-field tally", str(value))
+            try:
+                value = json.loads(path.read_text(encoding="utf-8"))
+            except ValueError:
+                raise _refuse(where, "a far-field tally's JSON file", str(path)) from None
+        try:
+            return FarFieldTally.from_dict(value)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            raise BlockTypeError(f"{where}: not a far-field tally (FarFieldTally.to_dict()): "
+                                 f"{type(exc).__name__}: {exc}") from None
+
+    def format(self, live):
+        return live.to_dict()
+
+
+FAR_FIELD_TALLY = _FarFieldTally()
+
+
+class _Axis(ValueType):
+    """An axis elements are placed about: a point on it, the direction the light goes along it, a name. Live, an
+    `optical_elements.symmetry.SymmetryAxis`."""
+
+    name = "axis"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.symmetry import SymmetryAxis, SymmetryError  # noqa: PLC0415
+        if isinstance(value, SymmetryAxis):
+            return value
+        try:
+            return SymmetryAxis.from_dict(value)
+        except (SymmetryError, TypeError, ValueError) as exc:
+            raise BlockTypeError(f"{where}: {exc}") from None
+
+    def format(self, live):
+        return live.as_dict()
+
+
+AXIS = _Axis()
+
+
+class _AcrossLine(ValueType):
+    """A line square across an axis, to draw: where it crosses it, and its two ends. Live, an
+    `optical_elements.symmetry.AcrossLine`."""
+
+    name = "across_line"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.symmetry import AcrossLine, SymmetryError  # noqa: PLC0415
+        if isinstance(value, AcrossLine):
+            return value
+        try:
+            return AcrossLine.from_dict(value)
+        except (SymmetryError, TypeError, ValueError) as exc:
+            raise BlockTypeError(f"{where}: {exc}") from None
+
+    def format(self, live):
+        return live.as_dict()
+
+
+ACROSS_LINE = _AcrossLine()
+
+
+class Picture:
+    """A drawing, as SVG text (the block type ``picture``). A notebook shows it."""
+
+    def __init__(self, svg: str) -> None:
+        self.svg = svg
+
+    def _repr_svg_(self) -> str:
+        return self.svg
+
+    def __repr__(self) -> str:
+        return f"Picture({len(self.svg)} characters of SVG)"
+
+
+class _Picture(ValueType):
+    """A drawing; its JSON form is its SVG text."""
+
+    name = "picture"
+
+    def parse(self, value, where="value"):
+        if isinstance(value, Picture):
+            return value
+        if isinstance(value, str) and "<svg" in value[:500]:
+            return Picture(value)
+        raise _refuse(where, "a picture's SVG text", value)
+
+    def format(self, live):
+        return live.svg
+
+
+PICTURE = _Picture()
+
+
 # --- the vocabulary, by name ---------------------------------------------------------
 
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
     NUMBER, INTEGER, BOOL, TEXT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
-    TRACE, DETECTOR_READING, CLASSIFICATION, GLASS_VERTEX)}
+    TRACE, DETECTOR_READING, CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, FAR_FIELD_TALLY,
+    PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES)}
 
 
 def register_type(value_type: ValueType) -> None:
@@ -579,8 +762,9 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
 
 
 __all__ = [
-    "BOOL", "BlockTypeError", "CLASSIFICATION", "GLASS_VERTEX", "Choice", "DETECTOR_READING", "DIRECTION", "INTEGER",
+    "ACROSS_LINE", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "DETECTOR_READING", "DIRECTION",
+    "FAR_FIELD_TALLY", "GLASS_VERTEX", "INTEGER", "PART_ESTIMATE", "PICTURE", "Picture",
     "IRRADIANCE", "JSON", "ListOf", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
-    "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TRACE", "Trace", "ValueType", "from_description",
+    "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TRACE", "Trace", "ValueType", "from_description",
     "register_type", "vocabulary",
 ]

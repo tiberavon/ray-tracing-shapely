@@ -155,6 +155,10 @@ class EquilateralPrism(BasePrism):
             **kwargs
         )
 
+    def places(self) -> Dict[str, Any]:
+        """Its faces (`optical_elements.places`)."""
+        return self.face_places()
+
     def _compute_path(self) -> List[Dict[str, Union[float, bool]]]:
         """
         Compute vertex path for equilateral triangle.

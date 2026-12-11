@@ -9,7 +9,7 @@ port: null
 viewpoint: numerical
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_a_point_source_moved_moves_the_angles_not_the_landing; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_each_channel_takes_its_etendue_and_keeps_most_of_it; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_irradiance.py::test_traced_the_koehler_lens_keeps_the_smooth_lenss_pattern_and_its_shape; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_tools.py::test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_a_point_source_moved_moves_the_angles_not_the_landing; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_each_channel_takes_its_etendue_and_keeps_most_of_it
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_kohler_view.py::test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens
 tracked_by: null
 conflicts_with: null
@@ -70,4 +70,5 @@ image only the emitter's midpoint), and the cell of the rays they keep
 shrinks. An absolute bound on a Köhler pattern's shape difference: it is
 stated against the base optic's, at the seed noise the test can afford.
 
-**Checked by.** `test_kohler_view.py`, `test_kohler_irradiance.py`.
+**Checked by.** `test_kohler_view.py`. The prescribed-irradiance lens's pattern is
+traced and asserted in the notebook `32_kohler_optics_example` (section 4).

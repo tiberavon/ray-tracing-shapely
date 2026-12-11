@@ -23,7 +23,7 @@ rule. `compile` turns a document into the notebook that runs it, one cell
 per node; nothing runs a graph by any other route. `runner` runs the compiled
 cells, only the stale ones, keeping each node's result. `editor` is the
 canvas's model, driven by JSON messages; `graph_editor` (``widget``, the ``widgets``
-extra) its notebook view.
+extra) its notebook view. `draw_block_graph` is the graph as a picture.
 
 Built on `blocks`, and needs what it needs (the ``radiometry`` extra). The
 core never imports this package.
@@ -34,11 +34,14 @@ from .compile import compile_graph, compile_script, node_source, write_notebook
 from .document import (GRAPH_VERSION, SUPPORTED_VERSIONS, GraphError, check_graph, is_wire, load_graph, new_graph,
                        save_graph, wire_source, wires_of)
 from .editor import EditorError, GraphEditor
+from .layout import LAYOUTS
+from .picture import draw_block_graph
+from .templates import TEMPLATES, add_template, template
 from .runner import GraphRunner, RunnerError, RunReport
 
-__all__ = ["EditorError", "GRAPH_VERSION", "GraphEditor", "GraphError", "GraphRunner", "RunReport", "RunnerError",
-           "SUPPORTED_VERSIONS", "check_graph", "compile_graph", "compile_script", "graph_editor", "is_wire",
-           "load_graph", "new_graph", "node_source", "save_graph", "wire_source", "wires_of", "write_notebook"]
+__all__ = ["EditorError", "GRAPH_VERSION", "GraphEditor", "GraphError", "GraphRunner", "LAYOUTS", "add_template", "RunReport", "RunnerError",
+           "SUPPORTED_VERSIONS", "TEMPLATES", "check_graph", "compile_graph", "compile_script", "draw_block_graph",
+           "graph_editor", "is_wire", "load_graph", "new_graph", "node_source", "save_graph", "template", "wire_source", "wires_of", "write_notebook"]
 
 
 def __getattr__(name):

@@ -184,6 +184,22 @@ def test_shift_decenter_wedge_move_the_vertex(rr):
     assert faces_of(rr) == fs                                     # the design untouched
 
 
+@pytest.mark.parametrize("mode", ["face_shift", "face_decenter", "face_wedge"])
+def test_a_spherical_face_moved_is_still_the_sphere(mode):
+    from ray_tracing_shapely.optical_elements.lenses import SingletLens
+    lens = SingletLens(Scene(), radius_front=40.0, radius_back=-40.0, thickness=6.0, semi_diameter=10.0)
+    declare(lens, Revolve((0, 0), (1, 0)))
+    v = 0.5
+    moved = perturb(lens, [Perturbation(mode, v, faces_of(lens)[0].name)], Scene())
+    a = math.radians(v)
+    centre = {"face_shift": (40.0 - v, 0.0), "face_decenter": (40.0, v),
+              "face_wedge": (40.0 * math.cos(a), 40.0 * math.sin(a))}[mode]
+    from ray_tracing_shapely.analysis.glass_geometry import outline_coords
+    front = [p for p in outline_coords(moved.path) if p[0] < 1.5]
+    assert len(front) > 10
+    assert max(abs(math.dist(p, centre) - 40.0) for p in front) < 1e-3
+
+
 def test_a_circle_scaled_becomes_its_conic():
     m = _Map(np.array([0.0, 0.0]), sag=1.05, normal=(0.0, -1.0))
     d = _descriptor({"type": "circle", "center": [0.0, -2.0], "radius": 2.0}, np.array([0.0, 0.0]), m, "f")

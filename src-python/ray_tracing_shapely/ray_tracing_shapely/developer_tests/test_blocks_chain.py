@@ -30,6 +30,7 @@ The example chain: a rayfile to a risk group, as blocks and by hand (KD5)
 """
 
 import json
+import warnings
 
 import numpy as np
 import pytest
@@ -37,7 +38,7 @@ import pytest
 pytest.importorskip("pint")
 
 from ray_tracing_shapely.blocks import BlockTypeError, call_block, run_block  # noqa: E402
-from ray_tracing_shapely.blocks.types import TRACE, Trace  # noqa: E402
+from ray_tracing_shapely.blocks.types import TRACE, BlockWarning, Trace, block_warnings  # noqa: E402
 
 SPECTRUM = [(400.0, 0.0), (450.0, 1.0), (500.0, 0.2), (550.0, 0.6), (650.0, 0.3), (750.0, 0.0)]
 ALPHA = 0.005                                         # rad: a small source, blue light as an irradiance
@@ -164,7 +165,7 @@ def test_a_trace_not_saved_has_no_json_form(rayfile_path):
 
 def test_assemble_refuses_a_shared_name():
     entry = run_block("Detector", DETECTOR)["entry"]
-    with pytest.raises(BlockTypeError, match="C-LABEL-01"):
+    with pytest.raises(BlockTypeError, match="names must be unique; shared"):
         run_block("assemble", {"entries": [entry, entry]})
 
 
@@ -219,3 +220,292 @@ def test_weighted_fraction():
         weighted_fraction(SPECTRUM, "x")
     with pytest.raises(ValueError, match="increase"):
         weighted_fraction(list(reversed(SPECTRUM)), "ir")
+
+
+# --- warnings --------------------------------------------------------------------
+
+def _lit(detector, density=2, source=None):
+    """The trace of a point at the origin and one detector 'd', 1 mm to its right unless moved."""
+    source = source or run_block("PointSource", {"position": [0, 0]})["entry"]
+    det = run_block("Detector", {"p1": [1, -5], "p2": [1, 5], "name": "d", **detector})["entry"]
+    scene = call_block("assemble", {"entries": [source, det], "ray_density": density})["scene"]
+    return call_block("trace", {"scene": scene})["trace"]
+
+
+def _read(trace):
+    with block_warnings() as warned:
+        call_block("detector_reading", {"trace": trace, "detector": "d"})
+    return warned
+
+
+def test_a_good_reading_is_not_warned_about():
+    assert _read(_lit({})) == []
+
+
+@pytest.mark.parametrize("detector,says", [
+    ({"p1": [1, 5], "p2": [1, -5]}, "reads negative"),
+    ({"p1": [1, 5], "p2": [1, -5], "twoSided": False}, "from behind"),
+    ({"p1": [1, 5], "p2": [1, -5], "twoSided": False, "absorbingSide": -1}, None),
+])
+def test_a_detector_turned_round_is_warned_about(detector, says):
+    warned = _read(_lit(detector))
+    assert ([says in w for w in warned] == [True]) if says else warned == []
+
+
+def test_a_reading_of_few_rays_is_warned_about():
+    (warned,) = _read(_lit({}, density=0.1))
+    assert "only" in warned and "ray_density" in warned
+
+
+def test_a_trace_without_light_is_warned_about():
+    beam = run_block("Beam", {"p1": [0, -2], "p2": [0, 2]})["entry"]
+    with block_warnings() as warned:
+        trace = _lit({}, density=0.1, source=beam)          # 4 mm at the usual density: no ray at all
+    assert ["no source gave any light" in w for w in warned] == [True]
+    assert _read(trace) == []                               # said once
+
+
+def test_a_trace_cut_short_is_warned_about():
+    scene = _lit({}).scene
+    with block_warnings() as warned:
+        call_block("trace", {"scene": scene, "max_rays": 50})
+    assert ["stopped at max_rays (50)" in w for w in warned] == [True]
+
+
+def test_the_usual_density_gives_a_source_all_its_light():
+    point = run_block("PointSource", {"position": [0, 0]})["entry"]
+    emitted = []
+    for more in ({}, {"ray_density": 2}):
+        scene = call_block("assemble", {"entries": [point], **more})["scene"]
+        result = call_block("trace", {"scene": scene})["trace"].result
+        emitted.append(sum(s.brightness_s + s.brightness_p for s in result.segments if s.parent_uuid is None))
+    assert emitted[0] == pytest.approx(emitted[1])
+
+
+def test_ray_density_is_the_scene_s_and_not_given_twice():
+    point = run_block("PointSource", {"position": [0, 0]})["entry"]
+    scene = call_block("assemble", {"entries": [point], "ray_density": 3})["scene"]
+    assert scene.ray_mode_density == 3
+    assert call_block("assemble", {"entries": [point]})["scene"].ray_mode_density == 0.5
+    assert call_block("assemble", {"entries": [point], "settings": {"ray_mode_density": 2}})["scene"].ray_mode_density == 2
+    with pytest.raises(BlockTypeError, match="not both"):
+        call_block("assemble", {"entries": [point], "ray_density": 3, "settings": {"ray_mode_density": 2}})
+    with pytest.raises(BlockTypeError, match="positive"):
+        call_block("assemble", {"entries": [point], "ray_density": 0})
+
+
+def test_a_warning_is_python_s_own_outside_the_canvas():
+    with pytest.warns(BlockWarning, match="reads negative"):
+        call_block("detector_reading", {"trace": _lit({"p1": [1, 5], "p2": [1, -5]}), "detector": "d"})
+
+
+def test_other_warnings_inside_are_shown_as_usual():
+    with pytest.warns(DeprecationWarning, match="old"):
+        with block_warnings() as warned:
+            warnings.warn("old", DeprecationWarning)
+            warnings.warn("odd", BlockWarning)
+    assert warned == ["odd"]
+
+
+# --- how even the light is -------------------------------------------------------
+
+def _beams(lit, detector=None, density=20):
+    """The trace of beams that fall straight on one detector 'd', from x = -5 to 5; each of ``lit``: its ends and brightness."""
+    entries = [run_block("Beam", {"p1": [a, 10], "p2": [b, 10], "brightness": bright, "name": f"beam {i}"})["entry"]
+               for i, (a, b, bright) in enumerate(lit)]
+    entries.append(run_block("Detector", {"p1": [5, 0], "p2": [-5, 0], "name": "d", **(detector or {})})["entry"])
+    scene = call_block("assemble", {"entries": entries, "ray_density": density})["scene"]
+    return call_block("trace", {"scene": scene})["trace"]
+
+
+def test_evenness_compares_the_parts_of_a_detector():
+    even = call_block("evenness", {"trace": _beams([(-5, 5, 1.0)]), "detector": "d", "parts": 2})
+    assert even["evenness"] == pytest.approx(1.0, abs=0.02) and even["variation"] == pytest.approx(0.0, abs=0.01)
+    assert [(p["from"], p["to"]) for p in even["parts"]] == [(0, 5), (5, 10)]
+    half = call_block("evenness", {"trace": _beams([(0.1, 5, 1.0)]), "detector": "d", "parts": 2})
+    assert half["evenness"] == 0.0 and half["variation"] == pytest.approx(1.0)
+    assert [p["light"] for p in half["parts"]] == pytest.approx([2.0, 0.0])          # p1 is on the right, where the light is
+    assert "<svg" in half["picture"].svg
+
+
+def test_evenness_weighs_each_ray_by_its_light_whichever_way_the_detector_faces():
+    uneven = [(-4.9, -0.1, 0.4), (0.1, 4.9, 0.8)]
+    for detector in ({}, {"p1": [-5, 0], "p2": [5, 0]}):
+        read = call_block("evenness", {"trace": _beams(uneven, detector), "detector": "d", "parts": 2})
+        assert read["evenness"] == pytest.approx(0.5) and read["variation"] == pytest.approx(1 / 3)
+
+
+def test_evenness_warns_of_too_few_rays_and_refuses_what_it_cannot_compare():
+    trace = _beams([(-5, 5, 1.0)], density=0.5)
+    with pytest.warns(BlockWarning, match="too few to tell"):
+        call_block("evenness", {"trace": trace, "detector": "d"})
+    for inputs, reason in (({"detector": "x"}, "detectors: d"), ({"detector": "d", "parts": 1}, "from 2 to")):
+        with pytest.raises(BlockTypeError, match=reason):
+            call_block("evenness", {"trace": trace, **inputs})
+    with pytest.warns(BlockWarning, match="no light"):
+        none = call_block("evenness", {"trace": _beams([(6, 8, 1.0)]), "detector": "d"})
+    assert none["evenness"] == 0.0 and none["variation"] is None
+
+
+def test_evenness_refuses_a_trace_read_back_from_its_folder(tmp_path):
+    from ray_tracing_shapely.blocks.types import Trace
+    trace = _beams([(-5, 5, 1.0)])
+    with pytest.raises(BlockTypeError, match="keeps no rays"):
+        call_block("evenness", {"trace": Trace(trace.scene, trace.readings, None, trace.folder), "detector": "d"})
+
+
+# --- what arrives of what comes in -----------------------------------------------
+
+def _two(opening, screen, kind="Photodetector", **read):
+    """A beam 10 wide, falling; a detector 'in' at y = 5 and one 'd' at y = 0, each with these ends in x; the reading of 'd'."""
+    entries = [run_block("Beam", {"p1": [-5, 10], "p2": [5, 10], "name": "beam"})["entry"]]
+    entries += [run_block(kind, {"p1": [a, y], "p2": [b, y], "name": name})["entry"]
+                for name, y, (a, b) in (("in", 5, opening), ("d", 0, screen))]
+    trace = call_block("trace", {"scene": call_block("assemble", {"entries": entries, "ray_density": 100})["scene"]})["trace"]
+    return call_block("detector_reading", {"trace": trace, "detector": "d", "entrance": "in", **read})["reading"]
+
+
+def test_a_reading_tells_what_arrives_of_what_comes_in():
+    read = _two((-4, 4), (-2, 2))
+    assert read["came_in"] == pytest.approx(0.8, abs=0.01) and read["share"] == pytest.approx(0.4, abs=0.01)
+    assert read["arrives"] == pytest.approx(0.5, abs=0.01)
+
+
+def test_a_reading_s_entrance_the_other_way_round_is_the_same():
+    from ray_tracing_shapely.blocks.types import DETECTOR_READING
+    with pytest.warns(BlockWarning, match="'in' reads negative"):
+        read = _two((4, -4), (4, -4), kind="Detector")
+    assert read["came_in"] == pytest.approx(0.8, abs=0.01) and read["arrives"] == pytest.approx(-1.0)     # 'd' itself is turned too
+    with pytest.warns(BlockWarning, match="'in' reads negative"):
+        read = _two((4, -4), (-2, 2), kind="Detector")
+    assert read["arrives"] == pytest.approx(0.5, abs=0.01)
+    assert DETECTOR_READING.parse(json.loads(json.dumps(DETECTOR_READING.format(read)))) == read
+
+
+def test_a_reading_s_entrance_is_checked():
+    with pytest.warns(BlockWarning, match="more light met 'd'"):
+        assert _two((-2, 2), (-4, 4))["arrives"] == pytest.approx(2.0, abs=0.02)
+    with pytest.warns(BlockWarning, match="no light reached 'in'"):
+        assert _two((6, 8), (-4, 4))["arrives"] is None
+    for name, reason in (("x", "detectors: d, in"), ("d", "a second detector")):
+        with pytest.raises(BlockTypeError, match=reason):
+            _two((-4, 4), (-2, 2), entrance=name)
+
+
+# --- the light along an axis -----------------------------------------------------
+
+def _along(*optics, end=9.0, density=100, max_rays=50000, **inputs):
+    """`probes` along a beam 10 wide that falls from y = 10, down the axis x = 0 from there; ``optics``: (block, inputs)."""
+    entries = [run_block(kind, given)["entry"] for kind, given in
+               [("Beam", {"p1": [-5, 10], "p2": [5, 10], "name": "beam"}), *optics]]
+    traced = call_block("trace", {"scene": call_block("assemble", {"entries": entries, "ray_density": density})["scene"],
+                                  "max_rays": max_rays})["trace"]
+    down = run_block("axis", {"point": [0, 10], "direction": [0, -1]})["axis"]
+    given = {"trace": traced, "axis": down, "start": 1.0, "end": end, "count": 9, **inputs}
+    return call_block("probes", {k: f"{v} mm" if isinstance(v, float) else v for k, v in given.items()})
+
+
+def _of(found, key):
+    return [p[key] for p in found["probes"]]
+
+
+def test_probes_show_where_light_is_lost():
+    found = _along(("Blocker", {"p1": [1, 4.5], "p2": [9, 4.5], "name": "stop"}))        # 4 of the beam's 10, at 5.5 along
+    assert _of(found, "along") == pytest.approx(list(range(1, 10)))
+    assert _of(found, "net") == pytest.approx([1.0] * 5 + [0.6] * 4, abs=0.01)
+    assert found["came_in"] == pytest.approx(1.0) and found["arrives"] == pytest.approx(0.6, abs=0.01)
+    first, last = found["probes"][0], found["probes"][-1]
+    assert (first["left"], first["right"]) == pytest.approx((-4.5, 4.5), abs=0.1)
+    # going down, the right of the light is x < 0: what is left goes from 1 to its left to 5 to its right
+    assert (last["left"], last["right"]) == pytest.approx((-0.7, 4.7), abs=0.1)
+    assert "<svg" in found["picture"].svg
+
+
+def test_probes_count_light_that_turns_back():
+    found = _along(("Mirror", {"p1": [0, 4.5], "p2": [9, 4.5], "name": "mirror"}))       # half the beam, at 5.5 along
+    assert _of(found, "forward") == pytest.approx([1.0] * 5 + [0.5] * 4, abs=0.01)
+    assert _of(found, "back") == pytest.approx([0.5] * 5 + [0.0] * 4, abs=0.01)
+    assert _of(found, "net") == pytest.approx([0.5] * 9, abs=0.01)
+
+
+def test_probes_let_in_once_what_comes_back_to_the_first_again():
+    found = _along(("Mirror", {"p1": [-9, 4.5], "p2": [9, 4.5], "name": "low"}),
+                   ("Mirror", {"p1": [-9, 9.5], "p2": [-0.0, 9.5], "name": "high"}), end=5.0)
+    # the beam's right half starts above 'high', which sends it back up; the left half, let in, goes up and out again
+    assert found["came_in"] == pytest.approx(0.5, abs=0.01)
+    assert _of(found, "forward") == pytest.approx([1.0] * 9, abs=0.01) and found["arrives"] == pytest.approx(0.0, abs=0.01)
+
+
+def test_probes_follow_only_the_light_let_in_at_the_first():
+    found = _along(width=4.0)
+    assert found["came_in"] == pytest.approx(0.4, abs=0.01) and _of(found, "net") == pytest.approx([1.0] * 9)
+    assert found["probes"][-1]["right"] <= 2.0
+
+
+def test_probes_see_through_the_detectors_on_the_way():
+    found = _along(("Detector", {"p1": [-9, 9], "p2": [9, 9], "name": "on the first"}),
+                   ("Photodetector", {"p1": [-9, 4], "p2": [9, 4], "name": "between"}))
+    assert _of(found, "net") == pytest.approx([1.0] * 9)
+
+
+def test_probes_warn_and_refuse():
+    with pytest.warns(BlockWarning, match="no light crosses"):
+        none = _along(start=-5.0, end=-1.0)
+    assert none["arrives"] == 0.0 and none["came_in"] == 0.0
+    with pytest.warns(BlockWarning, match="so this is rough"):
+        _along(density=1)
+    with pytest.warns(BlockWarning, match="looks here as if it were lost"):
+        _along(("IdealLens", {"p1": [-9, 5], "p2": [9, 5], "focalLength": "5 mm"}), max_rays=700)
+    for inputs, reason in (({"end": 1.0}, "further along"), ({"count": 1}, "from 2 to"), ({"width": -1.0}, "positive")):
+        with pytest.raises(BlockTypeError, match=reason):
+            _along(**inputs)
+
+
+# --- the etendue along an axis ---------------------------------------------------
+
+def test_covered_is_the_area_the_points_fill_without_the_bays_and_the_gaps():
+    import numpy as np
+    from ray_tracing_shapely.analysis.phase_space import covered
+    x, p = (v.ravel() for v in np.meshgrid(np.linspace(0, 4, 50), np.linspace(-0.5, 0.5, 50)))
+    grid = np.column_stack([x, p])
+    assert covered(grid).area == pytest.approx(4.0)
+    corner = grid[(x < 2) | (p < 0)]                                    # an L: a hull would fill half of what is missing
+    assert covered(corner).area == pytest.approx(3.0, abs=0.12)
+    apart = covered(grid[(x < 1) | (x > 3)])
+    assert len(apart.geoms) == 2 and apart.area == pytest.approx(2.0, abs=0.12)
+    line = np.linspace(0, 1, 400)
+    for flat in (np.column_stack([line, 0.3 * line]), np.column_stack([line, 0 * line]), grid[:2]):
+        assert covered(flat).area == pytest.approx(0.0, abs=1e-9)
+    assert covered(np.column_stack([line, line ** 2])).area < 0.01      # a curve
+
+
+def _spread(*optics, **inputs):
+    """`_along`'s beam spread over 20 degrees each way, with no density of its own: its etendue is 2 x 10 x sin 20."""
+    entries = [run_block(kind, given)["entry"] for kind, given in
+               [("Beam", {"p1": [-5, 10], "p2": [5, 10], "emisAngle": "40 deg", "name": "beam"}), *optics]]
+    traced = call_block("trace", {"scene": call_block("assemble", {"entries": entries, "ray_density": 3})["scene"]})["trace"]
+    down = run_block("axis", {"point": [0, 10], "direction": [0, -1]})["axis"]
+    return call_block("probes", {"trace": traced, "axis": down, "start": "0.1 mm", "end": "9 mm", "count": 5, **inputs})
+
+
+def test_probes_tell_the_etendue_and_it_stays():
+    theirs = 2 * 10 * np.sin(np.radians(20))
+    assert _of(_spread(), "etendue") == pytest.approx([theirs] * 5, rel=0.08)
+
+
+def test_probes_etendue_counts_the_index_inside_glass():
+    block = [[-30, 8], [30, 8], [30, 4], [-30, 4]]
+    glass = ("Glass", {"path": [{"x": x, "y": y} for x, y in block], "refIndex": 1.6, "partialReflect": False, "name": "glass"})
+    found = _spread(glass)
+    assert _of(found, "etendue") == pytest.approx([_of(found, "etendue")[0]] * 5, rel=0.08)
+
+
+def test_probes_etendue_falls_where_light_is_stopped():
+    found = _spread(("Blocker", {"p1": [0, 9], "p2": [30, 9], "name": "stop"}))
+    assert _of(found, "etendue")[1] == pytest.approx(0.5 * _of(found, "etendue")[0], rel=0.08)
+    assert found["phase_space"].svg.count("<rect x=") == 5
+
+
+def test_probes_a_beam_that_does_not_spread_has_no_etendue():
+    found = _along()
+    assert _of(found, "etendue") == [0.0] * 9 and "étendue" not in found["picture"].svg

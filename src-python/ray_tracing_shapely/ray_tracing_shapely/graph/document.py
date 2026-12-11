@@ -30,6 +30,12 @@ as JSON, and has a place on the canvas:
 list (``assemble``'s ``entries``), whose items are then all wires. There is no list of wires apart from the
 inputs, so the two cannot disagree.
 
+``"layout"``, optional, names the table the canvas keeps the nodes in
+(`graph.layout`): how the graph is drawn, not what it computes.
+
+``"slots"``, optional, are a template's blanks (`graph.templates`): blocks
+still to be chosen. A graph with one is not finished.
+
 `check_graph` reads a document as the compiler will, and refuses it with the
 node, the input and the reason (C-GRAPH-02): an unknown block or input, a
 wire from a node or output that does not exist, a wire whose type the input
@@ -60,7 +66,7 @@ SUPPORTED_VERSIONS = (1, 1)
 #: Names a node may not take: the compiled notebook uses them.
 RESERVED_IDS = frozenset({"call_block"})
 #: Value types whose JSON form names a file or folder, opened only when the notebook runs.
-_READS_FILES = frozenset({"rayfile_slice", "trace"})
+_READS_FILES = frozenset({"rayfile_slice", "trace", "far_field_tally"})
 
 
 class GraphError(ValueError):
@@ -152,6 +158,27 @@ def _check_literal(where: str, value: Any, t: ValueType) -> None:
         raise GraphError(str(e)) from None
 
 
+def _check_slots(slots: Any, nodes: Dict[str, Dict[str, Any]], complete: bool) -> None:
+    """A template's blanks: that they can be read, and, with ``complete``, that there are none left."""
+    if slots is None:
+        return
+    if not isinstance(slots, list):
+        raise GraphError("the document's slots must be a list")
+    seen: set = set()
+    for k, slot in enumerate(slots):
+        if not isinstance(slot, dict) or not isinstance(slot.get("id"), str) or not slot["id"].isidentifier():
+            raise GraphError(f"slots[{k}]: a blank is an object with an id, a Python name")
+        if slot["id"] in nodes or slot["id"] in seen:
+            raise GraphError(f"slots[{k}]: the id {slot['id']!r} is taken")
+        seen.add(slot["id"])
+        options = slot.get("options")
+        if not isinstance(slot.get("title"), str) or not isinstance(options, list) or not all(
+                isinstance(o, dict) and isinstance(o.get("blocks"), (list, dict)) for o in options):
+            raise GraphError(f"{slot['id']}: a blank has a title, and options, each with its blocks")
+    if complete and slots:
+        raise GraphError("still to be chosen: " + ", ".join(f"{s['id']} ({s['title']})" for s in slots))
+
+
 def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
     """Check a graph document; the order its nodes run in (the wires', ties in document order).
 
@@ -184,6 +211,8 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
             raise GraphError(f"{nid}: inputs must be an object of input name -> value")
         nodes[nid] = node
 
+    _check_slots(doc.get("slots"), nodes, complete)
+
     needs: Dict[str, List[str]] = {}
     for nid, node in nodes.items():
         block = get_block(node["block"])
@@ -208,7 +237,7 @@ def check_graph(doc: Dict[str, Any], complete: bool = True) -> List[str]:
                     upstream.append(_check_wire(nodes, f"{where}[{i}]", item, inner))
             elif value is not None:
                 _check_literal(where, value, t)
-        missing = [p.name for p in block.inputs if p.required and inputs.get(p.name) is None]
+        missing = block.needed(inputs)
         if missing and complete:
             raise GraphError(f"{nid}: {block.name} needs {', '.join(map(repr, missing))}")
         needs[nid] = upstream

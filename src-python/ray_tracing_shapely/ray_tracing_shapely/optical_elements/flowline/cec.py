@@ -39,7 +39,7 @@ The receiver is centred on `position`, the source above it (+y) at
 from __future__ import annotations
 
 import math
-from typing import Any, List, Optional, Sequence, Tuple
+from typing import Dict, Any, List, Optional, Sequence, Tuple
 
 from ..mirrors.conic import ConicMirror
 from ..mirrors.spline import SplineMirror
@@ -176,6 +176,13 @@ class CEC(FlowLineMirrors):
         self.name = name                     # names the mirrors after the element
         self.aperture: Tuple[XY, XY] = (C, D)
         self.exact_conic = exact_l and exact_r
+
+    def places(self) -> Dict[str, Any]:
+        """Its ``opening`` and its ``receiver``, and the ``source`` it is made for (`optical_elements.places`)."""
+        from ..places import Place, opening_and_receiver  # noqa: PLC0415
+        px, py = self.position
+        return {**opening_and_receiver(self.aperture, self.position, self.receiver_width),
+                "source": Place((px, self.source[0][1]), (0.0, -1.0), self.source_width)}
 
     @property
     def concentration(self) -> float:

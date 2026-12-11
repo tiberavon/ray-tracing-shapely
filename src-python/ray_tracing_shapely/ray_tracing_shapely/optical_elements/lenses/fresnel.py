@@ -204,9 +204,51 @@ class FresnelLens(BasePrism):
         """F, the point the lens collimates."""
         return (float(self._position[0]), float(self._position[1]))
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``focus``, where its LED goes (`optical_elements.places`)."""
+        from ..places import Place  # noqa: PLC0415
+        return {"focus": Place(self.focal_point, self.axis_direction)}
+
     def revolve_axis(self) -> Dict[str, List[float]]:
         """The optical axis as profile.json's ``symmetry.axis`` for a revolve export."""
         return {"point": list(self.focal_point), "direction": list(self.axis_direction)}
+
+    def groove_light(self) -> Dict[str, Optional[float]]:
+        """What the grooves do to the light of F, by the design, in the section and nothing reflected.
+
+        Returns:
+            ``half_angle_deg``, how far to each side the lens takes F's light; ``wasted``, the share of that
+            (even over the angle) that meets a riser (None with the grooves on the far side: only a little of it
+            does, what leaves a facet aslant, and it is not worked out); ``spread_deg``, how far from the axis the light of a
+            straight facet's end leaves, at the most (0 for facets that are exact).
+        """
+        n, entrance = self._n_design, self.grooves == "entrance"
+
+        def ray(p: XY) -> Tuple[float, XY]:            # of F's, to p: its angle at F, and its way as it meets p
+            if entrance:
+                return math.atan2(p[1], p[0]), unit(p)
+            phi, _, inside = ray_through_flat_to(p, n, self.focal_distance)
+            return phi, inside
+
+        reach = ray(self._grooves[-1][2])[0]
+        wasted = spread = 0.0
+        for start, top, outer in self._grooves:
+            first = top
+            if entrance:                              # what passes over the valley and under the tip meets the riser
+                wasted += max(0.0, ray(top)[0] - ray(start)[0])
+            elif self.facet_shape == "flat":          # in the glass the ray over the valley meets the next facet
+                first = isl(start, ray(start)[1], outer, unit((top[0] - outer[0], top[1] - outer[1])))
+            if self.facet_shape == "conic":
+                continue
+            along = unit((top[0] - outer[0], top[1] - outer[1]))
+            normal = (abs(along[1]), -along[0] * math.copysign(1.0, along[1]))
+            for p in (first, outer):
+                i = ray(p)[1]
+                s = (i[0] * along[0] + i[1] * along[1]) * (1.0 / n if entrance else n)
+                c = math.sqrt(max(0.0, 1.0 - s * s))
+                y = s * along[1] + c * normal[1]       # entrance: in the glass, and n times it past the flat face
+                spread = max(spread, abs(math.degrees(math.asin(max(-1.0, min(1.0, n * y if entrance else y))))))
+        return {"half_angle_deg": math.degrees(reach), "wasted": wasted / reach if entrance else None, "spread_deg": spread}
 
     def _world(self, p: XY) -> XY:
         ux, uy = self.axis_direction
@@ -307,6 +349,7 @@ class FresnelLens(BasePrism):
         width = self.semi_diameter / self.zones
         valley_x, cap_desc, cap_edge, spline = self._cap(width)
         facets = self._facets(valley_x, cap_edge)
+        self._grooves = [(start, top, outer) for start, (top, outer) in zip([cap_edge, *(o for _, o in facets)], facets)]
         if spline is not None:
             pts, nrms = spline
             full_pts = [(x, -y) for x, y in reversed(pts[1:])] + pts

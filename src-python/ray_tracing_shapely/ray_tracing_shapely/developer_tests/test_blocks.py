@@ -31,12 +31,17 @@ The registry and the constructors:
 - a primitive's block gives the entry its own serialize() does;
 - a constructor's refusal is the block's; an unknown or missing input too;
 - the argument rules: a refractive index is a number, an angle a quantity in
-  degrees, a normal a direction;
+  degrees, a normal a direction, a share a number, a flag true or false;
+- no designed element's input is untyped, nor newly typed a length, unless it
+  is on the list here;
+- an element built on another takes that element's block's output;
 - a declared function runs from JSON; the catalogue is JSON and its wires check.
 ===============================================================================
 """
 
 import json
+
+import re
 
 import pytest
 
@@ -160,6 +165,93 @@ RECIPES = [
     ("CircularArcMirror", {"vertex": [0, 0], "axis": [1, 0], "radius": "20 mm", "semi_diameter": "5 mm"},
      dict(vertex=(0, 0), axis=(1, 0), radius=20, semi_diameter=5)),
 ]
+
+
+#: The designed elements' inputs no type describes yet, each with why.
+UNTYPED = {
+    ("FlowLinePair", "segments"): "ends that are points or directions at infinity",
+    ("KohlerIrradianceLens", "irradiance"): "samples [x, relative irradiance]",
+    ("RXIOptic", "refinement_spans"): "spans (angle, angle, count)",
+    ("SculptedGlass", "edits"): "a list of edits, as data",
+}
+
+#: The arguments that are lengths. A float with any other name is refused here until it is looked at:
+#: a share or a ratio would be typed a length too, the rule for a float being "a length unless".
+LENGTHS = {
+    "aperture_height", "aperture_width", "blend_width", "c_rise", "cavity_depth", "cavity_radius", "center_thickness",
+    "d_extension", "depth", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
+    "lens_distance", "max_length", "measuring_surface_length", "min_thickness", "mirror_depth", "mount_length",
+    "mount_radius", "outer_radius", "p1_extension", "pitch", "primary_half_width", "q_depth", "radius",
+    "radius_back", "radius_front", "receiver_diameter", "receiver_half_width", "receiver_size", "receiver_width",
+    "rim", "s_cr1", "secondary_decenter", "semi_diameter", "separation", "side_length", "size", "source_distance",
+    "source_width", "step", "thickness", "tip_radius", "top_height", "wavefront_offset",
+}
+
+
+def _recipe_inputs():
+    """(recipe, input, type), the optional's and the list's inner type taken."""
+    for recipe in list_blocks("recipe"):
+        for port in get_block(recipe).inputs:
+            t = port.type
+            while isinstance(t, (T.Optional_, T.ListOf)):
+                t = t.inner
+            yield recipe, port.name, t
+
+
+def test_no_designed_element_s_input_is_untyped_unless_listed():
+    assert {(r, name) for r, name, t in _recipe_inputs() if t == T.JSON} == set(UNTYPED)
+
+
+def test_every_argument_typed_a_length_is_listed_as_one():
+    placing = {"along", "off_axis"}                     # what sets any of them down on an axis (blocks.standing)
+    assert {name for _, name, t in _recipe_inputs() if t == T.Quantity("mm")} == LENGTHS | placing
+
+
+CPC = {"receiver_width": "1 mm", "half_angle_deg": "15 deg"}
+RR = {"e1": [-1, 2], "e2": [1, 2], "r1": [-0.5, -2], "r2": [0.5, -2], "seed_n_angle_deg": "303.3 deg",
+      "seed_x_angle_deg": "42.7 deg", "name": "L"}
+CHANNELLED = {"e1": [-1, 2], "e2": [1, 2], "r1": [-0.5, -2], "r2": [0.5, -2], "blend_width": "0.004 mm"}
+
+
+def test_a_share_is_a_number_and_a_point_a_point():
+    assert run_block("CPC", {**CPC, "truncation": 0.7})["entry"]["args"]["truncation"] == 0.7
+    assert run_block("CPC", {**CPC, "position": [1, 0]})["entry"]["args"]["position"] == [1.0, 0.0]
+    for wrong in ({"truncation": "0.7 mm"}, {"position": "10 mm"}, {"position": [1, 2, 3]}):
+        with pytest.raises(BlockTypeError, match=f"CPC.{next(iter(wrong))}"):
+            run_block("CPC", {**CPC, **wrong})
+
+
+def test_a_flag_is_true_or_false():
+    shell = {"e1": [-0.5, 0], "e2": [0.5, 0], "p0": [0, 2], "q0": [0, 2.6], "blend_width": "0.01 mm", "max_channels": 3}
+    assert run_block("ShellMixer", {**shell, "partial_reflect": False})["entry"]["args"]["partial_reflect"] is False
+    with pytest.raises(BlockTypeError, match="partial_reflect: expected true or false"):
+        run_block("ShellMixer", {**shell, "partial_reflect": "no"})
+
+
+def test_an_element_built_on_another_takes_its_block_s_output():
+    lens = run_block("RRLens", RR)["entry"]
+    entry = run_block("KohlerChannelledLens", {**CHANNELLED, "base": lens, "name": "E"})["entry"]
+    built = sf.scene_from_dict({"schema": sf.SCHEMA, "version": sf.VERSION, "settings": {}, "objects": [entry]})
+    a, b, c, d = ((x, y) for x, y in (RR["e1"], RR["e2"], RR["r1"], RR["r2"]))
+    base = sf.recipe_class("RRLens")(Scene(), a, b, c, d, seed_n_angle_deg=303.3, seed_x_angle_deg=42.7)
+    by_hand = sf.recipe_class("KohlerChannelledLens")(Scene(), base, a, b, c, d, blend_width=0.004)
+    assert _outline(built.get_object_by_name("E")) == _outline(by_hand)
+    assert run_block("SculptedGlass", {"base": lens})["entry"]["args"]["base"]["recipe"] == "RRLens"
+
+
+@pytest.mark.parametrize("recipe", ["KohlerChannelledLens", "SculptedGlass"])
+def test_a_base_that_would_lose_something_is_refused(recipe):
+    rest = CHANNELLED if recipe == "KohlerChannelledLens" else {}
+    lens = run_block("RRLens", RR)["entry"]
+    with pytest.raises(BlockTypeError, match="its role would be lost"):
+        run_block(recipe, {**rest, "base": {**lens, "role": "absorber"}})
+    with pytest.raises(BlockTypeError, match="not a primitive"):
+        run_block(recipe, {**rest, "base": run_block("Mirror", {"p1": [0, 0], "p2": [1, 0]})["entry"]})
+
+
+def test_an_unnamed_element_s_refusal_does_not_call_it_none():
+    with pytest.raises(BlockTypeError, match="^CPC: cannot be built: (?!.*Error)"):
+        run_block("CPC", {**CPC, "truncation": 7.0})
 
 
 def _outline(obj):
@@ -292,3 +384,28 @@ def test_wires_keep_angles_and_solid_angles_apart():
     assert Q("deg").accepts(Q("rad")) and Q("sr").accepts(Q("deg^2"))
     assert not Q("sr").accepts(Q("rad")) and not Q("rad").accepts(Q("sr"))
     assert not Q("rad").accepts(Q("dimensionless")) and not Q("sr").accepts(Q("dimensionless"))
+
+
+def test_a_spherical_lens_s_faces_are_curved():
+    """Points 3 and 6 are its faces' middles, on an arc: the schema does not say so, and they were drawn flat."""
+    points = [[1, -10], [5, -10], [6, 0], [5, 10], [1, 10], [0, 0]]
+    lens = run_block("SphericalLens", {f"path_{i}": p for i, p in enumerate(points)})["entry"]["object"]
+    assert [p.get("arc", False) for p in lens["path"]] == [False, False, True, False, False, True]
+
+
+def test_every_block_and_every_input_is_explained():
+    """No input without its text, and none that is only a label or points the reader elsewhere."""
+    elsewhere = re.compile(r"\bAs `|arch's|odule notes|odule docstring|march_|^(Point \d|\d\w\w endpoint)")
+    for one in (b for b in catalogue() if not b["name"].startswith("test_")):       # this file's own
+        assert one["doc"].endswith((".", ")")), (one["name"], one["doc"])
+        for port in one["inputs"]:
+            doc = port.get("doc", "")
+            assert doc and not elsewhere.search(doc), (one["name"], port["name"], doc)
+
+
+def test_the_explanations_name_real_blocks_and_inputs():
+    from ray_tracing_shapely.blocks.explanations import BLOCKS, INPUTS
+    from ray_tracing_shapely.blocks.library import constructor_blocks
+    constructor_blocks()
+    known = {b["name"]: {p["name"] for p in b["inputs"]} for b in catalogue()}
+    assert set(BLOCKS) <= set(known) and set(INPUTS) <= set(known)

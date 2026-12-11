@@ -41,4 +41,5 @@ a receiver R1R2 above the lens, all symmetric about one vertical axis, in air
     order, and the ramp shows its bump;
   - no light falls past the receiver's ends.
 
-**Checked by.** `test_irradiance_lens.py`.
+**Checked by.** `test_irradiance_lens.py`. The ramp is traced and asserted
+in the notebook `31_sms_wavefronts_prescribed_output_example` (section 5).

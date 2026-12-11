@@ -42,6 +42,13 @@ Messages (JSON):
 - ``{"type": "disconnect", "to": "<node>.<input>", "index"?}``: a wire taken
   away, or one item of a list of wires.
 - ``{"type": "select", "id": <id | null>}``; ``{"type": "notes", "text"}``.
+- ``{"type": "layout", "name": <name | null>}``: the nodes kept in a layout's
+  table (`graph.layout`), where each kind of block has its column; null, drawn
+  freely again, each where it stands. In a layout, a node added goes to its
+  place, and one moved goes up or down in its column.
+- ``{"type": "template", "name"}``: a template's graph (`graph.templates`)
+  put into an empty one, or added to one with blocks, which then feeds it. ``{"type": "choose", "id": <blank>, "block"}`` fills
+  a blank of it. A blank is selected, moved and deleted as a node is.
 - ``{"type": "undo"}``, ``{"type": "redo"}``.
 - ``{"type": "new"}``, ``{"type": "open", "path"}``, ``{"type": "save",
   "path"}``: the graph file. A graph is saved as drawn, unfinished or not; a
@@ -52,7 +59,13 @@ Messages (JSON):
   they go without waiting; a long node goes to the runner's executor, and
   ``{"type": "poll"}`` takes the run on once its job has ended. Each node's
   ``status`` says whether it is fresh, stale, running or failed; the
-  selected node's computed ``values`` are its outputs' JSON, shortened.
+  selected node's computed ``values`` are its outputs' JSON, shortened; a
+  fresh node's ``picture`` is the SVG text its block made, if it makes one.
+
+**Wires are numbered,** as in a distribution board: an output that feeds
+anything has a number, its ``net``, and every wire from it carries that number
+at both ends. Each end also names what is at the other: an output's ``to``, an
+input's ``wired``. An input fed by several wires has a row for each.
 
 What a node shows: each output, and each input that is given, required, or of
 a type some block's output can feed. The rest are its form's fields only.
@@ -70,13 +83,32 @@ from typing import Any, Dict, List, Optional, Set
 from ..blocks import catalogue, get_block
 from ..blocks.types import BlockTypeError, ListOf, Optional_, ValueType
 from .compile import write_notebook
+from .layout import LAYOUTS, NODE_WIDTH as _NODE_WIDTH, Table, arrange, layout_of, route
+from .templates import TEMPLATES, add_template, blocks_for, choose, rename_in_slots
 from .runner import GraphRunner, RunnerError
 from .document import GraphError, check_graph, free_id, is_wire, new_graph, wire_source, wires_of
 
 #: The palette's groups, in its order.
 PALETTE_KINDS = ("function", "recipe", "primitive")
 #: Where a node is placed when the view gives no place, and how far apart laid-out nodes are.
-_ORIGIN, _COLUMN, _ROW = (40.0, 40.0), 240.0, 140.0
+_ORIGIN, _COLUMN, _ROW, _GAP = (40.0, 40.0), 260.0, 140.0, 24.0
+#: A node as drawn: its width, its heading (its id over its block's name), a port's row, its picture. `widget` has the same
+#: numbers.
+NODE_WIDTH, NODE_HEAD, PORT_ROW, PICTURE_HEIGHT = _NODE_WIDTH, 38.0, 18.0, 120.0
+
+
+def node_height(rows: int) -> float:
+    """How tall a node with so many rows of ports is drawn: its outputs, then its inputs."""
+    return NODE_HEAD + PORT_ROW * max(1, rows) + 6.0
+
+
+def port_rows(wires: int) -> int:
+    """How many rows an input takes that so many wires feed."""
+    return max(1, wires)
+
+
+#: How tall a blank is drawn.
+SLOT_HEIGHT = 74.0
 
 
 class EditorError(ValueError):
@@ -138,11 +170,19 @@ class GraphEditor:
         raise EditorError(f"no node {nid!r}; nodes: {', '.join(n['id'] for n in (doc or self.doc)['nodes']) or 'none'}")
 
     def _new_id(self, block: str) -> str:
-        return free_id(block, (n["id"] for n in self.doc["nodes"]))
+        return free_id(block, (n["id"] for n in [*self.doc["nodes"], *self._slots()]))
+
+    def _slots(self, doc: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
+        """The blanks still to be filled."""
+        return (self.doc if doc is None else doc).get("slots") or []
+
+    def _slot(self, sid: Any, doc: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        return next((s for s in self._slots(doc) if s["id"] == sid), None)
 
     def _commit(self, doc: Dict[str, Any]) -> None:
         """Check ``doc`` as a draft and make it the document; refused, the document stays."""
         check_graph(doc, complete=False)
+        self._to_layout(doc)
         self._undo.append(self.doc)
         self._redo.clear()
         self.doc = doc
@@ -150,7 +190,10 @@ class GraphEditor:
     def _load(self, doc: Dict[str, Any]) -> None:
         check_graph(doc, complete=False)
         doc.setdefault("notes", "")
-        self._lay_out(doc)
+        if layout_of(doc) is None:
+            self._lay_out(doc)
+        else:
+            self._to_layout(doc)
         self.doc, self.selected = doc, None
         self._undo.clear()
         self._redo.clear()
@@ -171,13 +214,40 @@ class GraphEditor:
                 depth[nid] = 1 + max((depth_of(u) for u in ups[nid] if u in ups), default=-1)
             return depth[nid]
 
-        rows: Dict[int, int] = {}
-        for node in doc["nodes"]:
+        below: Dict[int, float] = {}
+        for node in [*self._slots(doc), *doc["nodes"]]:
             if node.get("at") is None:
-                col = depth_of(node["id"])
-                row = rows.get(col, 0)
-                rows[col] = row + 1
-                node["at"] = [_ORIGIN[0] + col * _COLUMN, _ORIGIN[1] + row * _ROW]
+                col = depth_of(node["id"]) if "block" in node else 0
+                y = below.get(col, _ORIGIN[1])
+                node["at"] = [_ORIGIN[0] + col * _COLUMN, y]
+                below[col] = y + self._room_for(node) + _GAP
+
+    def _to_layout(self, doc: Dict[str, Any]) -> None:
+        """Put each node in its place, when the document has a layout."""
+        table = self.table(doc)
+        if table is not None:
+            for node in [*doc["nodes"], *self._slots(doc)]:
+                node["at"] = table.at[node["id"]]
+
+    def table(self, doc: Optional[Dict[str, Any]] = None) -> Optional[Table]:
+        """The table the nodes stand in, or None for a graph drawn freely."""
+        doc = self.doc if doc is None else doc
+        return None if layout_of(doc) is None else arrange(doc, self._room_for)
+
+    def _room_for(self, node: Dict[str, Any]) -> float:
+        """How tall a node gets: with the ports it shows, and the picture it may make. A blank has neither."""
+        if "block" not in node:
+            return SLOT_HEIGHT
+        block, given = get_block(node["block"]), node.get("inputs", {})
+        ins = sum(port_rows(len(list(wires_of(given.get(p.name))))) for p in self._shown(block, given))
+        picture = any(p.type.name == "picture" for p in block.outputs)
+        return node_height(ins + len(block.outputs)) + (PICTURE_HEIGHT if picture else 0.0)
+
+    def _shown(self, block: Any, given: Dict[str, Any]) -> List[Any]:
+        """The inputs a node shows."""
+        needed, idle = block.needed(given), block.idle(given)
+        return [p for p in block.inputs if given.get(p.name) is not None or p.name in needed
+                or (self._feedable(p.type) and p.name not in idle)]
 
     # --- messages ------------------------------------------------------------------
 
@@ -203,6 +273,8 @@ class GraphEditor:
         nid = m.get("id") or self._new_id(block.name)
         at = m.get("at") or [_ORIGIN[0], _ORIGIN[1] + _ROW * len(self.doc["nodes"])]
         x, y = float(at[0]), float(at[1])
+        if layout_of(self.doc) is not None:
+            y = 1e9                                     # the last of its column
         while any(abs(n["at"][0] - x) < 20 and abs(n["at"][1] - y) < 20 for n in self.doc["nodes"] if n.get("at")):
             x, y = x + 30, y + 30                       # not on top of a node already there
         doc = self.document()
@@ -215,11 +287,38 @@ class GraphEditor:
         if not (isinstance(at, (list, tuple)) and len(at) == 2):
             raise EditorError(f"move needs at: [x, y], got {at!r}")
         doc = self.document()
-        self._node(m.get("id"), doc)["at"] = [float(at[0]), float(at[1])]
+        (self._slot(m.get("id"), doc) or self._node(m.get("id"), doc))["at"] = [float(at[0]), float(at[1])]
         self._commit(doc)
+
+    def _on_template(self, m: Dict[str, Any]) -> None:
+        doc = self.document()
+        started = not (doc["nodes"] or self._slots())
+        wired = add_template(doc, m.get("name"), self.selected)
+        if layout_of(doc) is None:
+            self._lay_out(doc)
+        self._commit(doc)
+        self.selected = None
+        if not started:
+            self.notice = "; ".join(f"{to} is fed by {src}" if src else f"nothing here can feed {to}: wire it"
+                                    for to, src in wired.items()) or None
+
+    def _on_choose(self, m: Dict[str, Any]) -> None:
+        doc = self.document()
+        choose(doc, m.get("id"), m.get("block"))
+        if layout_of(doc) is None:
+            self._lay_out(doc)
+        self._commit(doc)
+        self.selected = m["id"]
 
     def _on_delete(self, m: Dict[str, Any]) -> None:
         doc = self.document()
+        if self._slot(m.get("id"), doc) is not None:
+            doc["slots"] = [s for s in doc["slots"] if s["id"] != m["id"]]
+            if not doc["slots"]:
+                del doc["slots"]
+            self._commit(doc)
+            self._keep_selection()
+            return
         gone = self._node(m.get("id"), doc)["id"]
         doc["nodes"] = [n for n in doc["nodes"] if n["id"] != gone]
         for node in doc["nodes"]:
@@ -243,6 +342,7 @@ class GraphEditor:
         if new == old:
             return
         self._node(old, doc)["id"] = new
+        rename_in_slots(doc, old, new)
         for node in doc["nodes"]:
             for name, value in node.get("inputs", {}).items():
                 for w in wires_of(value):
@@ -314,11 +414,18 @@ class GraphEditor:
 
     def _on_select(self, m: Dict[str, Any]) -> None:
         nid = m.get("id")
-        self.selected = None if nid is None else self._node(nid)["id"]
+        self.selected = None if nid is None else (self._slot(nid) or self._node(nid))["id"]
 
     def _on_notes(self, m: Dict[str, Any]) -> None:
         doc = self.document()
         doc["notes"] = str(m.get("text") or "")
+        self._commit(doc)
+
+    def _on_layout(self, m: Dict[str, Any]) -> None:
+        doc = self.document()
+        doc.pop("layout", None)
+        if m.get("name") is not None:
+            doc["layout"] = m["name"]
         self._commit(doc)
 
     def _on_undo(self, _m: Dict[str, Any]) -> None:
@@ -336,7 +443,7 @@ class GraphEditor:
         self._keep_selection()
 
     def _keep_selection(self) -> None:
-        if self.selected not in {n["id"] for n in self.doc["nodes"]}:
+        if self.selected not in {n["id"] for n in [*self.doc["nodes"], *self._slots()]}:
             self.selected = None
 
     def _path(self, m: Dict[str, Any]) -> str:
@@ -400,7 +507,7 @@ class GraphEditor:
     # --- what the view draws -------------------------------------------------------
 
     def _statuses(self, finished: bool) -> Dict[str, Dict[str, Any]]:
-        """Each node's run status: fresh, stale, running or failed (with the reason)."""
+        """Each node's run status: fresh, stale, running or failed (with the reason); a fresh one's warnings."""
         report = self.runner.report
         stale = set(self.runner.stale(self.doc)) if finished else {n["id"] for n in self.doc["nodes"]}
         out = {}
@@ -413,6 +520,8 @@ class GraphEditor:
                 out[nid] = {"status": "failed", "error": run.error}
             else:
                 out[nid] = {"status": "stale" if nid in stale else "fresh"}
+                if nid not in stale:
+                    out[nid]["warnings"] = self.runner.warnings.get(nid, [])
         return out
 
     def _values(self, nid: str) -> Optional[Dict[str, str]]:
@@ -423,20 +532,33 @@ class GraphEditor:
             return None
         out = {}
         for name, value in values.items():
+            if isinstance(value, str) and "<svg" in value[:500]:
+                out[name] = "a picture"
+                continue
             text = json.dumps(value)
             out[name] = text if len(text) <= 120 else text[:117] + "..."
         return out
 
+    def _picture(self, nid: str) -> Optional[str]:
+        """A fresh node's picture (SVG text), when its block makes one."""
+        name = next((p.name for p in get_block(self._node(nid)["block"]).outputs if p.type.name == "picture"), None)
+        if name is None:
+            return None
+        try:
+            return self.runner.outputs(nid)[name].svg
+        except RunnerError:
+            return None
 
     def missing(self) -> List[str]:
-        """The required inputs not given yet, one line per node."""
-        out = []
+        """The blanks not filled yet, and the required inputs not given, one line each."""
+        out = [f"{s['id']}: choose {s['title']}" for s in self._slots()]
         for node in self.doc["nodes"]:
             block = get_block(node["block"])
             given = node.get("inputs", {})
-            need = [p.name for p in block.inputs if p.required and given.get(p.name) is None]
+            need = block.needed(given)
             if need:
-                out.append(f"{node['id']} needs {', '.join(need)}")
+                ways = [" and ".join(w) for w in block.either if w != need and w[0] not in given]
+                out.append(f"{node['id']} needs {', '.join(need)}" + (f", or {ways[0]}" if ways and block.either[0] == need else ""))
         return out
 
     def _feedable(self, t: ValueType) -> bool:
@@ -471,6 +593,31 @@ class GraphEditor:
                     out.append(f"{node['id']}.{p.name}")
         return out
 
+    def _slot_states(self) -> List[Dict[str, Any]]:
+        """The blanks, each with the blocks it takes."""
+        docs = {b["name"]: b["doc"] for b in catalogue()} if self._slots() else {}
+        return [{"id": s["id"], "title": s["title"], "at": s.get("at") or list(_ORIGIN),
+                 "blocks": [{"name": b, "doc": docs[b]} for b in blocks_for(s)]} for s in self._slots()]
+
+    @staticmethod
+    def _number(nodes: List[Dict[str, Any]], wires: List[Dict[str, Any]]) -> None:
+        """Give each output that feeds anything a number, its wires too, and say what it feeds."""
+        net = 0
+        for node in nodes:
+            for port in node["outputs"]:
+                mine = [w for w in wires if w["from"] == f"{node['id']}.{port['name']}"]
+                net += bool(mine)
+                port["net"] = net if mine else None
+                port["to"] = [w["to"] for w in mine]
+                for w in mine:
+                    w["net"] = net
+        of = {w["from"]: w["net"] for w in wires}
+        single = {n["id"]: len(n["outputs"]) == 1 for n in nodes}
+        for node in nodes:
+            for port in node["inputs"]:
+                port["nets"] = [of[f] for f in port["wired"]]
+                port["from_names"] = [f.split(".", 1)[0] if single[f.split(".", 1)[0]] else f for f in port["wired"]]
+
     def state(self) -> Dict[str, Any]:
         """What the view draws, as JSON."""
         ups = self._upstream(self.doc)
@@ -479,6 +626,7 @@ class GraphEditor:
         for node in self.doc["nodes"]:
             block = get_block(node["block"])
             given = node.get("inputs", {})
+            shown, needed = {p.name for p in self._shown(block, given)}, block.needed(given)
             inputs = []
             for p in block.inputs:
                 value = given.get(p.name)
@@ -487,13 +635,18 @@ class GraphEditor:
                     wires.append({"from": w, "to": f"{node['id']}.{p.name}",
                                   "index": k if isinstance(value, list) else None})
                 described = p.describe()
-                inputs.append({**described, "value": None if wired else value, "wired": wired,
+                inputs.append({**described, "required": p.required or p.name in needed, "value": None if wired else value, "wired": wired,
                                "list": isinstance(p.type, ListOf),
-                               "shown": bool(wired) or value is not None or p.required or self._feedable(p.type)})
+                               "shown": p.name in shown})
             outputs = [{**p.describe(), "targets": self._targets(node["id"], p.type, ups)} for p in block.outputs]
             nodes.append({"id": node["id"], "block": block.name, "kind": block.kind, "doc": kinds[block.name]["doc"],
                           "origin": kinds[block.name].get("origin"), "at": node.get("at") or list(_ORIGIN),
                           "inputs": inputs, "outputs": outputs})
+        self._number(nodes, wires)
+        table = self.table()
+        if table is not None:
+            for wire, via in zip(wires, route(table, wires)):
+                wire["via"] = via
         missing = self.missing()
         order = None
         if not missing:
@@ -504,11 +657,16 @@ class GraphEditor:
         statuses = self._statuses(order is not None)
         for n in nodes:
             n.update(statuses[n["id"]])
+            n["picture"] = self._picture(n["id"]) if n["status"] == "fresh" else None
         return {"nodes": nodes, "wires": wires, "palette": self.palette(), "notes": self.doc.get("notes", ""),
                 "selected": self.selected, "missing": missing, "order": order, "error": self.error,
                 "values": (self._values(self.selected) if self.selected and statuses.get(self.selected, {}).get(
                     "status") == "fresh" else None),
-                "waiting": self.runner.waiting,
+                "slots": self._slot_states(),
+                "templates": [{"name": k, "title": title} for k, (title, _) in TEMPLATES.items()],
+                "waiting": self.runner.waiting, "layout": self.doc.get("layout"),
+                "layouts": [{"name": x.name, "title": x.title} for x in LAYOUTS.values()],
+                "table": None if table is None else table.as_dict(),
                 "notice": self.notice, "path": self.path, "can_undo": bool(self._undo),
                 "can_redo": bool(self._redo)}
 

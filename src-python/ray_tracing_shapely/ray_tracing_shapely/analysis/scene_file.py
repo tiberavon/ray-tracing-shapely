@@ -103,7 +103,10 @@ VERSION = "1.3"
 # ``attachment`` (`symmetry.Attachment`: the axis it is attached to and its
 # offsets). Within 1.3, a recipe's argument may be a designed element (the
 # optic a `KohlerChannelledLens` is built on), written as its own recipe
-# (``$recipe``); only recipes registered since take one.
+# (``$recipe``); only recipes registered since take one. Within 1.3 too, an
+# optional top-level ``across_lines``: construction lines across the axes
+# (`symmetry.AcrossLine`, its ``as_dict``), drawn and not traced; and an axis's
+# optional ``after``, the axis a fold turned it from.
 
 #: The scene settings the file keeps: `Scene` attribute names.
 SETTINGS: Tuple[str, ...] = (
@@ -119,6 +122,7 @@ SETTINGS: Tuple[str, ...] = (
 _PRIMITIVES: Dict[str, str] = {
     "AngleSource": "ray_tracing_shapely.core.scene_objs.light_source.angle_source:AngleSource",
     "Beam": "ray_tracing_shapely.core.scene_objs.light_source.beam:Beam",
+    "BeamSplitter": "ray_tracing_shapely.core.scene_objs.mirror.beam_splitter:BeamSplitter",
     "Blocker": "ray_tracing_shapely.core.scene_objs.blocker.blocker:Blocker",
     "Detector": "ray_tracing_shapely.core.scene_objs.other.detector:Detector",
     "Glass": "ray_tracing_shapely.core.scene_objs.glass.glass:Glass",
@@ -410,24 +414,29 @@ def _apply_meta(obj: Any, entry: Dict[str, Any]) -> None:
             raise SceneFileError(f"{entry.get('name')!r}: its generator cannot be read: {exc}") from None
 
 
+def _named(entry: Dict[str, Any]) -> str:
+    """An entry's name to open a message with, or nothing: an unnamed one is told by its type or recipe."""
+    return f"{entry['name']!r}: " if entry.get("name") else ""
+
+
 def _build_entry(scene: Any, entry: Dict[str, Any]) -> Any:
     """One top-level entry built in `scene` (not added to it)."""
     if "object" in entry:
         data = entry["object"]
         t = data.get("type")
         if t not in _PRIMITIVES:
-            raise SceneFileError(f"{entry.get('name')!r}: no primitive type {t!r}; "
+            raise SceneFileError(f"{_named(entry)}no primitive type {t!r}; "
                                  f"primitives: {', '.join(list_primitives())}")
         scene.error = None
         obj = _resolve(_PRIMITIVES[t])(scene, data)
         if scene.error:
-            raise SceneFileError(f"{entry.get('name')!r}: {scene.error}")
+            raise SceneFileError(f"{_named(entry)}{scene.error}")
     elif "recipe" in entry:
         cls = recipe_class(entry["recipe"])
         try:
             obj = cls(scene, **_decode_args(cls, entry.get("args", {})))
         except Exception as exc:                          # noqa: BLE001 -- refused by name, with the reason
-            raise SceneFileError(f"{entry.get('name')!r}: {entry['recipe']} could not be built from its "
+            raise SceneFileError(f"{_named(entry)}{entry['recipe']} could not be built from its "
                                  f"arguments: {type(exc).__name__}: {exc}") from exc
         if entry.get("placement") is not None or entry.get("attachment") is not None:
             from ..optical_elements.placement import Placement, place  # noqa: PLC0415
@@ -438,9 +447,9 @@ def _build_entry(scene: Any, entry: Dict[str, Any]) -> Any:
                 if entry.get("attachment") is not None:
                     obj._attachment = Attachment.from_dict(entry["attachment"])
             except (SymmetryError, ValueError, TypeError) as exc:
-                raise SceneFileError(f"{entry.get('name')!r}: its placement cannot be applied: {exc}") from None
+                raise SceneFileError(f"{_named(entry)}its placement cannot be applied: {exc}") from None
     else:
-        raise SceneFileError(f"{entry.get('name')!r}: an entry needs 'object', 'recipe' or 'part_of'")
+        raise SceneFileError(f"{_named(entry)}an entry needs 'object', 'recipe' or 'part_of'")
     _apply_meta(obj, entry)
     return obj
 
@@ -634,12 +643,14 @@ def scene_to_dict(scene: Any) -> Dict[str, Any]:
         "settings": {k: _scene_setting(scene, k) for k in SETTINGS},
         "objects": entries,
     }
-    from ..optical_elements.symmetry import scene_axes, user_symmetry  # noqa: PLC0415
+    from ..optical_elements.symmetry import across_lines, scene_axes, user_symmetry  # noqa: PLC0415
     user = user_symmetry(scene)
     if user is not None:
         data["symmetry"] = user.as_dict()
     if scene_axes(scene):
         data["symmetry_axes"] = [a.as_dict() for a in scene_axes(scene).values()]
+    if across_lines(scene):
+        data["across_lines"] = [line.as_dict() for line in across_lines(scene)]
     if getattr(scene, "p3_slice", None) is not None:
         data["p3_slice"] = float(scene.p3_slice)
 
@@ -752,6 +763,12 @@ def scene_from_dict(data: Dict[str, Any]) -> Any:
                 set_axis(scene, SymmetryAxis.from_dict(d))
         except (SymmetryError, KeyError, TypeError, ValueError) as exc:
             raise SceneFileError(f"the file's symmetry axes cannot be read: {type(exc).__name__}: {exc}") from None
+    if data.get("across_lines"):
+        from ..optical_elements.symmetry import AcrossLine, SymmetryError  # noqa: PLC0415
+        try:
+            scene.across_lines = [AcrossLine.from_dict(d) for d in data["across_lines"]]
+        except (SymmetryError, TypeError, ValueError) as exc:
+            raise SceneFileError(f"the file's across_lines cannot be read: {type(exc).__name__}: {exc}") from None
     if data.get("symmetry") is not None:
         from ..optical_elements.symmetry import SymmetryError, SymmetrySet, set_user_symmetry  # noqa: PLC0415
         try:
@@ -786,7 +803,8 @@ def _part_name(owner: Any, part: Any, taken: set) -> str:
     return name
 
 
-def assemble(entries: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] = None) -> Any:
+def assemble(entries: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] = None,
+             axes: Optional[List[Any]] = None, lines: Optional[List[Any]] = None) -> Any:
     """A scene from its entries, in order: what a scene file of them would give.
 
     Args:
@@ -794,13 +812,19 @@ def assemble(entries: List[Dict[str, Any]], settings: Optional[Dict[str, Any]] =
             ``{"name"?, "recipe": ..., "args": ...}``), as a constructor block
             or `RayfileSlice.scene_entry` gives them.
         settings: Scene settings (`SETTINGS`), or None for the defaults.
+        axes: The scene's symmetry axes (`symmetry.SymmetryAxis`), names unique.
+        lines: Construction lines across them (`symmetry.AcrossLine`), drawn and not traced.
 
     Raises:
         SceneFileError: As `scene_from_dict`: a name shared (C-LABEL-01), an
             unknown setting, or an entry that cannot be built.
     """
+    names = [a.name for a in axes or []]
+    if len(set(names)) < len(names):
+        raise SceneFileError(f"two axes share a name: {', '.join(names)}")
     return scene_from_dict({"schema": SCHEMA, "version": VERSION, "settings": dict(settings or {}),
-                            "objects": list(entries)})
+                            "objects": list(entries), "symmetry_axes": [a.as_dict() for a in axes or []],
+                            "across_lines": [line.as_dict() for line in lines or []]})
 
 
 def save_scene(scene: Any, path: Union[str, Path]) -> Path:
@@ -860,7 +884,7 @@ WEB_VERSION = 5
 #: reads its `serialize()` dict: the same names and, since the realignment,
 #: the same keys.
 WEB_TYPES: Tuple[str, ...] = (
-    "AngleSource", "Beam", "Blocker", "CircleGrinGlass", "Detector", "Glass", "GrinGlass", "IdealLens",
+    "AngleSource", "Beam", "BeamSplitter", "Blocker", "CircleGrinGlass", "Detector", "Glass", "GrinGlass", "IdealLens",
     "IdealMirror", "Mirror", "PointSource", "SingleRay", "SphericalLens",
 )
 

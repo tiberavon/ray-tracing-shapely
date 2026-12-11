@@ -22,12 +22,20 @@ the view, with its generator's glyph (⟳ revolve, ⇥ extrude, ⇋ mirror only)
 and its name. The line carries ``data-axis`` (its name), so a view can pick it
 and drag it.
 
+An axis a fold turned from another (its ``after``) is drawn from its point
+on, and the other as far as there, with a dot where they meet.
+
 Each element bound to an axis (`symmetry.misalignment`) gets a link: a thin
 line from its centre to the foot on the axis. Its offsets are drawn
 magnified: the decenter as an arrow across the axis, ``magnify`` times its
 length, and the tilt as the element's own line turned ``magnify`` times its
 angle. Both are coloured by status, as the symmetry residuals are. Every
 element carries its numbers as ``data-*`` attributes.
+
+Each construction line across an axis (`symmetry.AcrossLine`, as the block
+`across_axis` gives) is a faint grey line, a little longer than what stands
+on it, with a dot where it crosses the axis: the point distances along the
+axis are measured to.
 
 The net light crossing an axis (`axis_flux`), where the caller gives it
 (``flux``: it is measured or computed, not here), is a short bar across the
@@ -45,6 +53,8 @@ XY = Tuple[float, float]
 
 #: The colours of an axis and of a bound element's status.
 AXIS_COLOUR = "#2b6cb0"
+#: The colour and opacity of a construction line across an axis.
+ACROSS_COLOUR, ACROSS_OPACITY = "#718096", 0.5
 STATUS_COLOUR = {"holds": "#2f855a", "broken": "#c53030", "unresolved": "#718096"}
 
 
@@ -60,10 +70,31 @@ def _layer(renderer: Any) -> Any:
     return renderer.layer_axes
 
 
+def _draw_across(dwg: Any, layer: Any, line: Any, px: float) -> None:
+    """One line across an axis: from end to end and to the axis, and on past both by a quarter (20 pixels at least)."""
+    (x1, y1), (x2, y2) = line.p1, line.p2
+    length = math.dist(line.p1, line.p2)
+    u = ((x2 - x1) / length, (y2 - y1) / length)
+    foot = (line.point[0] - x1) * u[0] + (line.point[1] - y1) * u[1]
+    past = max(0.25 * length, 20 * px)
+    lo, hi = min(0.0, foot) - past, max(length, foot) + past
+    group = layer.add(dwg.g())
+    group["class"] = "across-axis"
+    group["data-point"] = f"{line.point[0]:.9g},{line.point[1]:.9g}"
+    group.set_desc(title=f"across the axis at ({line.point[0]:.6g}, {line.point[1]:.6g}), {length:.6g} wide")
+    drawn = dwg.line(start=_pt((x1 + lo * u[0], y1 + lo * u[1])), end=_pt((x1 + hi * u[0], y1 + hi * u[1])),
+                     stroke=ACROSS_COLOUR, stroke_opacity=ACROSS_OPACITY, stroke_width=px)
+    drawn["class"] = "across-line"
+    group.add(drawn)
+    dot = dwg.circle(center=_pt(line.point), r=3 * px, fill=AXIS_COLOUR)
+    dot["class"] = "across-point"
+    group.add(dot)
+
+
 def draw_axis_layer(renderer: Any, scene: Any, *, pixel: Optional[float] = None, magnify: float = 20.0,
                     tol: Optional[float] = None, angle_tol_deg: Optional[float] = None,
                     flux: Optional[Dict[str, Dict[str, float]]] = None, flux_px: float = 40.0) -> Any:
-    """Draw the scene's symmetry axes, and each bound element's link and offsets, onto ``renderer``.
+    """Draw the scene's symmetry axes, the construction lines across them, and each bound element's link and offsets, onto ``renderer``.
 
     Args:
         renderer: An `SVGRenderer`; its view sets the lines' extent and, unless ``pixel`` does, one pixel.
@@ -76,11 +107,13 @@ def draw_axis_layer(renderer: Any, scene: Any, *, pixel: Optional[float] = None,
         flux_px: The bar's length, in pixels, for the largest value given.
 
     Returns:
-        The layer group (``id="layer-axes"``); nothing is added if the scene has no axis.
+        The layer group (``id="layer-axes"``); nothing is added if the scene has no axis and no line
+        across one.
     """
     from ..optical_elements import symmetry as sym  # noqa: PLC0415
     axes = sym.scene_axes(scene)
-    if not axes:
+    lines = sym.across_lines(scene)
+    if not axes and not lines:
         return None
     vb = renderer.user_viewbox
     px = pixel if pixel is not None else vb[2] / renderer.width
@@ -88,12 +121,20 @@ def draw_axis_layer(renderer: Any, scene: Any, *, pixel: Optional[float] = None,
     reach = math.hypot(vb[2], vb[3])
     dwg = renderer.dwg
     layer = _layer(renderer)
+    for across in lines:
+        _draw_across(dwg, layer, across, px)
     for axis in axes.values():
         d, p = axis.direction, axis.point
+        # along the axis, from its point: where it is drawn from and to
+        first = 0.0 if axis.after is not None else -math.inf
+        last = max(((o.point[0] - p[0]) * d[0] + (o.point[1] - p[1]) * d[1]
+                    for o in axes.values() if o.after == axis.name), default=math.inf)
         t = (centre[0] - p[0]) * d[0] + (centre[1] - p[1]) * d[1]
-        foot = (p[0] + t * d[0], p[1] + t * d[1])
-        a = (foot[0] - reach * d[0], foot[1] - reach * d[1])
-        b = (foot[0] + reach * d[0], foot[1] + reach * d[1])
+        lo, hi = max(t - reach, first), min(t + reach, last)
+        if hi <= lo:
+            continue                                            # none of it is in the view
+        a = (p[0] + lo * d[0], p[1] + lo * d[1])
+        b = (p[0] + hi * d[0], p[1] + hi * d[1])
         group = layer.add(dwg.g(id=f"axis-{axis.name}"))
         group["data-axis"] = axis.name
         group["data-generator"] = axis.generator
@@ -109,12 +150,17 @@ def draw_axis_layer(renderer: Any, scene: Any, *, pixel: Optional[float] = None,
         grab["class"] = "axis-grab"
         group.add(grab)
         n = (d[1], -d[0])                                       # the axis's right
-        at = (foot[0] + 0.35 * vb[3] * d[0] + 6 * px * n[0], foot[1] + 0.35 * vb[3] * d[1] + 6 * px * n[1])
+        here = min(max(t + 0.35 * vb[3], lo), hi - min(0.1 * vb[3], 0.5 * (hi - lo)))
+        at = (p[0] + here * d[0] + 6 * px * n[0], p[1] + here * d[1] + 6 * px * n[1])
         label = dwg.text(f"{sym.GENERATORS[axis.generator]} {axis.name}", insert=(at[0], -at[1]),
                          fill=AXIS_COLOUR, font_size=f"{11 * px:.6g}px", font_family="sans-serif",
                          transform="scale(1, -1)")
         label["class"] = "axis-label"
         group.add(label)
+        if axis.after is not None:
+            dot = dwg.circle(center=_pt(p), r=3 * px, fill=AXIS_COLOUR)
+            dot["class"] = "axis-fold"
+            group.add(dot)
     kw = {} if tol is None else {"tol": tol}
     if angle_tol_deg is not None:
         kw["angle_tol_deg"] = angle_tol_deg
@@ -197,4 +243,4 @@ def _draw_binding(dwg: Any, layer: Any, scene: Any, sym: Any, axis: Any, m: Any,
     group.add(glyph)
 
 
-__all__ = ["AXIS_COLOUR", "STATUS_COLOUR", "draw_axis_layer"]
+__all__ = ["ACROSS_COLOUR", "ACROSS_OPACITY", "AXIS_COLOUR", "STATUS_COLOUR", "draw_axis_layer"]

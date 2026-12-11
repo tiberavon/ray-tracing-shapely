@@ -466,6 +466,10 @@ class RefractometerPrism(BasePrism):
 
         return instance
 
+    def places(self) -> Dict[str, Any]:
+        """Its faces (`optical_elements.places`)."""
+        return self.face_places()
+
     def _compute_path(self) -> List[Dict[str, Union[float, bool]]]:
         """
         Compute vertex path for the symmetric wide-top trapezoid.

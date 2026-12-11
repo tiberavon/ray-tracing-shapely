@@ -86,7 +86,7 @@ Units: distances in scene units, angles in degrees.
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 XY = Tuple[float, float]
@@ -252,11 +252,15 @@ GENERATORS = {"revolve": "\u27f3", "extrude": "\u21e5", "mirror": "\u21cb"}
 class SymmetryAxis:
     """A named axis of the scene, placed once, that elements are built about and measured against:
     a point on it, its unit direction, and its ``generator`` (``"revolve"``, ``"extrude"`` or
-    ``"mirror"``). It is not traced."""
+    ``"mirror"``). It is not traced.
+
+    ``after``: the name of the axis it goes on from, where the light is turned (a fold): it starts at its
+    point, and the other is drawn to there."""
     name: str
     point: XY
     direction: XY
     generator: str = "revolve"
+    after: Optional[str] = None
 
     def __post_init__(self) -> None:
         if not self.name:
@@ -272,7 +276,7 @@ class SymmetryAxis:
         return MirrorLine(self.name, self.point, self.direction)
 
     def moved(self, dx: float, dy: float) -> "SymmetryAxis":
-        return SymmetryAxis(self.name, (self.point[0] + dx, self.point[1] + dy), self.direction, self.generator)
+        return replace(self, point=(self.point[0] + dx, self.point[1] + dy))
 
     def turned(self, angle_deg: float, center: Optional[XY] = None) -> "SymmetryAxis":
         """The axis turned counter-clockwise by ``angle_deg`` about ``center`` (default: its point)."""
@@ -281,19 +285,52 @@ class SymmetryAxis:
         ca, sa = math.cos(a), math.sin(a)
         vx, vy = self.point[0] - c[0], self.point[1] - c[1]
         d = self.direction
-        return SymmetryAxis(self.name, (c[0] + ca * vx - sa * vy, c[1] + sa * vx + ca * vy),
-                            (ca * d[0] - sa * d[1], sa * d[0] + ca * d[1]), self.generator)
+        return replace(self, point=(c[0] + ca * vx - sa * vy, c[1] + sa * vx + ca * vy),
+                       direction=(ca * d[0] - sa * d[1], sa * d[0] + ca * d[1]))
 
     def as_dict(self) -> Dict[str, Any]:
-        return {"name": self.name, "point": list(self.point), "direction": list(self.direction),
-                "generator": self.generator}
+        out = {"name": self.name, "point": list(self.point), "direction": list(self.direction),
+               "generator": self.generator}
+        return out if self.after is None else {**out, "after": self.after}
 
     @classmethod
     def from_dict(cls, d: Dict[str, Any]) -> "SymmetryAxis":
         if not isinstance(d, dict) or not {"name", "point", "direction"} <= set(d):
             raise SymmetryError(f"an axis is {{'name', 'point', 'direction', 'generator'?}}, got {d!r}")
         return cls(str(d["name"]), tuple(map(float, d["point"])), tuple(map(float, d["direction"])),
-                   str(d.get("generator", "revolve")))
+                   str(d.get("generator", "revolve")), None if d.get("after") is None else str(d["after"]))
+
+
+@dataclass(frozen=True)
+class AcrossLine:
+    """A construction line square across an axis: where it crosses the axis, and its two ends. Drawn faintly,
+    never traced."""
+    point: XY
+    p1: XY
+    p2: XY
+
+    def __post_init__(self) -> None:
+        for name in ("point", "p1", "p2"):
+            x, y = map(float, getattr(self, name))
+            if not (math.isfinite(x) and math.isfinite(y)):
+                raise SymmetryError(f"a line across an axis: {name} is not finite, {(x, y)}")
+            object.__setattr__(self, name, (x, y))
+        if math.dist(self.p1, self.p2) <= 0.0:
+            raise SymmetryError("a line across an axis: its two ends are one point")
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {"point": list(self.point), "p1": list(self.p1), "p2": list(self.p2)}
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "AcrossLine":
+        if not isinstance(d, dict) or not {"point", "p1", "p2"} <= set(d):
+            raise SymmetryError(f"a line across an axis is {{'point', 'p1', 'p2'}}, got {d!r}")
+        return cls(tuple(d["point"]), tuple(d["p1"]), tuple(d["p2"]))
+
+
+def across_lines(scene: Any) -> List[AcrossLine]:
+    """The scene's construction lines across its axes (saved with it in the scene file); empty if none."""
+    return list(getattr(scene, "across_lines", None) or [])
 
 
 def scene_axes(scene: Any) -> Dict[str, SymmetryAxis]:
@@ -1375,7 +1412,7 @@ def constraint_from_dict(d: Dict[str, Any]) -> Constraint:
 
 
 __all__ = ["ANGLE_TOL_DEG", "Coaxial", "DISTANCE_TOL", "GENERATORS", "Misalignment", "MirrorLine",
-           "SymmetryAxis", "Attachment", "add_axis", "attach", "attached", "attachment_of", "bind", "detach",
+           "SymmetryAxis", "AcrossLine", "Attachment", "across_lines", "add_axis", "attach", "attached", "attachment_of", "bind", "detach",
            "set_attachment", "coaxial_offsets", "misalignment", "offsets", "own_line",
            "bound_axis", "pairing_axis", "placed_line", "remove_axis", "scene_axes", "set_axis", "NormalAlong", "ObjectRef", "OnLine", "PointRef",
            "Residual", "SceneSymmetry", "Symmetric", "SymmetricEdges", "SymmetryError", "SymmetryReport",

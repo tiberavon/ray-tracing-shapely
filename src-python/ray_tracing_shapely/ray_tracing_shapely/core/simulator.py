@@ -725,7 +725,9 @@ class Simulator:
                             # each tagged with interaction_type by refract()
                             for new_ray_geom in result['newRays']:
                                 # upstream refracts the ray in place: the refracted one goes on
-                                goes_on = getattr(new_ray_geom, 'interaction_type', None) == 'refract'
+                                # (a beam splitter turns it into the reflected one, and says so)
+                                goes_on = getattr(new_ray_geom, 'goes_on',
+                                                  getattr(new_ray_geom, 'interaction_type', None) == 'refract')
                                 new_ray = self._dict_to_ray(new_ray_geom)
                                 if new_ray and new_ray.total_brightness > self._floor:
                                     # PYTHON-SPECIFIC: Propagate tir_count to new rays

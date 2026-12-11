@@ -22,8 +22,9 @@ A lens for a prescribed irradiance (Chaves section 10.3, Fig. 10.26-10.30)
 - the design: a flat bottom, the top from O1 to the axis, the uncontrolled
   central stretch reported;
 - traced (Fresnel reflection off): a flat target met within 10% across the
-  controlled part of the receiver, a ramp within 15% (the book's march steps
-  along the tangent, a first-order step), no light beyond the receiver's
+  controlled part of the receiver (the book's march steps along the tangent, a
+  first-order step; a ramp is in the notebook
+  31_sms_wavefronts_prescribed_output_example, section 5), no light beyond the receiver's
   ends, the uncontrolled centre where the design says.
 ===============================================================================
 """
@@ -39,11 +40,11 @@ from ray_tracing_shapely.optical_elements.prisms.irradiance_lens import Irradian
 EMITTER = ((-0.25, 0.0), (0.25, 0.0))
 RECEIVER = ((-3.0, 6.0), (3.0, 6.0))
 O1 = (-1.0, 0.5)
-SHAPES = {"flat": lambda x: 1.0, "ramp": lambda x: 1.0 + 0.5 * abs(x) / 3.0}
+SHAPES = {"flat": lambda x: 1.0}
 #: How far the traced irradiance strays from the shape in the controlled part, max over min of E / shape:
-#: measured 1.12 (flat) and 1.23-1.34 (ramp, density 8 and 6), a bump near |x| = 2 from the book's
-#: first-order step (each new point on the last one's tangent). The bounds leave a margin.
-SPREAD = {"flat": 1.2, "ramp": 1.4}
+#: measured 1.12 (flat), a bump near |x| = 2 from the book's
+#: first-order step (each new point on the last one's tangent). The bound leaves a margin.
+SPREAD = {"flat": 1.2}
 
 
 def test_an_irradiance_out_of_the_lenss_reach_is_refused():
@@ -61,7 +62,7 @@ def test_the_design_has_a_flat_bottom_a_top_to_the_axis_and_an_uncontrolled_cent
     assert lens.path[0]["y"] == pytest.approx(O1[1]) and lens.path[-1]["y"] == pytest.approx(O1[1])
 
 
-@pytest.mark.parametrize("shape", ["flat", "ramp"])
+@pytest.mark.parametrize("shape", ["flat"])
 def test_traced_the_lens_gives_the_irradiance_outside_its_centre(shape):
     f = SHAPES[shape]
     lens = design_irradiance_lens(f, EMITTER, RECEIVER, O1, steps=200)

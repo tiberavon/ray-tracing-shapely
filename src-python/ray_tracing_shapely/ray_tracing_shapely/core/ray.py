@@ -73,6 +73,7 @@ class Ray:
             'refract' = Snell's law refraction
             'tir' = total internal reflection
             'grin' = a step through a GRIN glass
+            'transmit' = straight on, through a beam splitter
 
     Optical Path Length Attribute (PYTHON-SPECIFIC FEATURE, P-RAY-LINEAGE
     -- dev_doc/architecture/components/core_simulator.md):
