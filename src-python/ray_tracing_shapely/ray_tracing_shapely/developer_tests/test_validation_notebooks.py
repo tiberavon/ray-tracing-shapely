@@ -44,7 +44,7 @@ def _nb(*cells, front=None):
 
 def _write(path, nb):
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(nb))
+    path.write_text(json.dumps(nb), encoding="utf-8")
     return path
 
 
@@ -80,11 +80,11 @@ def test_a_notebook_runs_from_its_own_folder_skipping_the_cells_marked(tmp_path,
         "# cell 0.2: the save folder\nfrom pathlib import Path\nassert (Path.cwd() / 'ok" + NB + "').exists()",
         "#| eval: false\n# cell 7.1: optional\nraise RuntimeError('an optional cell ran')",
         "# cell 5.1: the checks\nassert 2 + 2 == 4"))
-    before = path.read_text()
+    before = path.read_text(encoding="utf-8")
     r = run_notebook(path, timeout_s=60)
     assert r.passed and r.failure is None, r.summary()
     assert (r.cells_run, r.cells_skipped) == (2, 1)
-    assert path.read_text() == before                              # the file is not changed
+    assert path.read_text(encoding="utf-8") == before                              # the file is not changed
 
 
 def test_a_failed_assert_stops_the_run_at_its_cell_with_the_value(tmp_path, kernel):

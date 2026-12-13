@@ -209,7 +209,8 @@ notebook in `general/` has no prefix. *Our own.*
 (they ship with it), with no stream prefix: a user does not know the streams. Each is written by hand for a user (no generator), states its
 references, and ends in a section **Checked** that asserts each claim with its reference and
 tolerance, so running it is a validation test. Its Checked cell writes the claims to
-`<save folder>/checked.json` (claim, passed, value, reference, tolerance), which
+`<save folder>/checked.json` (claim, passed, value, reference, tolerance), with
+`encoding='utf-8'` named (Windows writes cp1252 otherwise, which has no θ), which
 `python -m ray_tracing_shapely.validate` reports. Its cell 0.1 prints the Python it
 runs on: an installed copy has no `notebook_env_check.py`. It prints no path (the
 imports cell gives the package's version only): the docs publish its outputs. Its imports

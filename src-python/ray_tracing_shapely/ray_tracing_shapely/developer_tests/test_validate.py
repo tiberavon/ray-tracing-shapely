@@ -48,17 +48,17 @@ def test_the_report_passes_only_when_every_test_and_claim_does(tmp_path):
     nbs = [{"notebook": "a" + NB, "passed": True, "seconds": 3.0, "claims": [claim], "failure": None}]
     path, passed = validate.write_report(tmp_path, _env(), tests, nbs)
     assert passed
-    md = path.read_text()
+    md = path.read_text(encoding="utf-8")
     assert "**PASSED**" in md and "1 passed, 0 failed, 0 errors, 1 skipped" in md
     assert "| U is 2 n L sin θ | +2e-16 | eq. 18.50 | 1e-13 \\| relative | pass |" in md     # a pipe escaped
-    assert json.loads((tmp_path / "validation_report.json").read_text())["passed"] is True
+    assert json.loads((tmp_path / "validation_report.json").read_text(encoding="utf-8"))["passed"] is True
 
     tests["tests"][0].update(outcome="failed", message="assert 0.2 < 0.1")
     assert not validate.write_report(tmp_path, _env(), tests, nbs)[1]
     tests["tests"][0]["outcome"] = "passed"
     nbs[0].update(passed=False, failure={"cell": "cell 5.1: the claims", "error": "AssertionError: U: +3e-2"})
     path, passed = validate.write_report(tmp_path, _env(), tests, nbs)
-    assert not passed and "Stopped at `cell 5.1: the claims`: AssertionError: U: +3e-2" in path.read_text()
+    assert not passed and "Stopped at `cell 5.1: the claims`: AssertionError: U: +3e-2" in path.read_text(encoding="utf-8")
     assert validate.write_report(tmp_path, _env(), None, None)[1]                # nothing run, nothing failed
 
 
@@ -94,15 +94,15 @@ def test_a_notebook_runs_from_a_copy_and_its_claims_are_read(monkeypatch, tmp_pa
                      "source": code}],
           "metadata": {"kernelspec": {"name": "python3", "display_name": "Python 3", "language": "python"}},
           "nbformat": 4, "nbformat_minor": 5}
-    (shipped / ("tiny" + NB)).write_text(json.dumps(nb))
-    before = (shipped / ("tiny" + NB)).read_text()
+    (shipped / ("tiny" + NB)).write_text(json.dumps(nb), encoding="utf-8")
+    before = (shipped / ("tiny" + NB)).read_text(encoding="utf-8")
     monkeypatch.setattr(validate, "NOTEBOOKS", shipped)
     (r,) = validate.run_notebooks(tmp_path / "report")
     assert r["passed"] and r["failure"] is None
     assert r["claims"] == [{"claim": "two and two", "passed": True, "value": "4", "reference": "arithmetic",
                             "tolerance": "exact"}]
-    assert (shipped / ("tiny" + NB)).read_text() == before                       # the shipped file untouched
-    ran = json.loads((tmp_path / "report" / "notebooks" / ("tiny" + NB)).read_text())
+    assert (shipped / ("tiny" + NB)).read_text(encoding="utf-8") == before                       # the shipped file untouched
+    ran = json.loads((tmp_path / "report" / "notebooks" / ("tiny" + NB)).read_text(encoding="utf-8"))
     assert "".join(ran["cells"][0]["outputs"][0]["text"]) == "checked\n"         # the copy keeps its outputs
 
 
