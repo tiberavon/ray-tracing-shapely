@@ -2,7 +2,7 @@
 id: C-ZOOM-02
 title: The edge-ray walls of a CPC and an angle transformer are built exactly from their small aperture, points and slopes, the big aperture fixed by étendue; stacked as sections of a nested reflector, a Lambertian strip's light leaves within the last angle
 parties:
-  provides: nonimaging_design (optical_elements.mirrors.edge_ray_walls: EdgeRayWall, angle_transformer_wall, cpc_wall; Section's slopes)
+  provides: 'nonimaging_design (optical_elements.mirrors.edge_ray_walls: EdgeRayWall, angle_transformer_wall, cpc_wall; Section''s slopes)'
   relies:   the patent's first embodiment (notebook 37_ideal_stack); designed walls for the patent's lens-mirror embodiments
 binds: nonimaging_design (optical_elements/mirrors/edge_ray_walls.py)
 port: null

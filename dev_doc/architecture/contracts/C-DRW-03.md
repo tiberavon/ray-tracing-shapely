@@ -1,6 +1,6 @@
 ---
 id: C-DRW-03
-title: Every tolerance on the drawing names its source: a tolerance set's entry with the table and the cell (a span's end taken recorded), or the designer's value with a reason; a bare number is refused
+title: 'Every tolerance on the drawing names its source: a tolerance set''s entry with the table and the cell (a span''s end taken recorded), or the designer''s value with a reason; a bare number is refused'
 parties:
   provides: manufacturability (drawing_spec.Sourced, drawing_spec.validate_drawing)
   relies:   the drawing's tolerance callouts (the review sheet, the drawing); C-MFG-06's tables

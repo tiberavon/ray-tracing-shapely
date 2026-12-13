@@ -166,6 +166,7 @@ def test_the_set_and_the_report_round_trip_through_json():
     assert data["entries"][0]["distance"] is None                    # the unresolved one, first
 
 
+@pytest.mark.validation
 def test_mirror_gap_names_the_worst_point():
     _, lens = lens_scene()
     spans = glass_spans(lens.path)

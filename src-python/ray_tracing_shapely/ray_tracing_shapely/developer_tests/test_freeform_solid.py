@@ -55,6 +55,7 @@ def test_ff_02_a_tilted_plate_its_wall_along_the_normal():
     assert m.wall == pytest.approx(1.0 / math.sqrt(1.25))
 
 
+@pytest.mark.validation
 def test_ff_03_a_dome_its_volume_by_quadrature():
     m = measure_plate(_Dome(), _Plane(0.0), ((-1.0, 1.0), (-1.0, 1.0)), samples=200)
     exact = 4.0 - 0.1 * (2 * 2 * (2.0 / 3.0))          # ∫∫ 1 - 0.1 (x² + y²) over [-1, 1]²

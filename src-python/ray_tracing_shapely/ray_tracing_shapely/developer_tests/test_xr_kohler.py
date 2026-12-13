@@ -68,6 +68,24 @@ def test_c_k3d_02_each_focus_lies_on_its_ovals_axis_and_each_sector_keeps_its_pa
     assert np.allclose(xr.primary_sag(1e-12, y), xr.primary_sag(-1e-12, y), atol=1e-9)
 
 
+def test_c_k3d_02_a_coarse_trace_accounts_for_every_ray_and_the_primary_is_its_paraboloids(xr):
+    """The exact parts (the spot's share and edges are the validation tests'): every ray kept, shaded or missed,
+    the spot's report, each quadrant of the primary a paraboloid, and the knots and refusals."""
+    flat = xr.trace(300, (0.0, 0.0), seed=2)
+    assert abs(flat.kept + flat.shaded + flat.missed_primary + flat.missed_secondary - 1.0) < 1e-12
+    a = spot_report(flat.points, xr.receiver)
+    assert {"inside", "edge_offset", "x0", "x1", "y0", "y1"} <= set(a) and 0.0 <= a["inside"] <= 1.0
+    primary = xr.primary_surface()
+    assert primary.sag_error < 1e-12 and primary.normal_error_deg < 1e-9
+    k = creased_knots(-1.0, 1.0, 2, (0.0,))
+    assert np.count_nonzero(k == 0.0) == 3 and len(k) == 4 + 4 + 3 + 2
+    with pytest.raises(ValueError):
+        creased_knots(-1.0, 1.0, 2, (1.5,))
+    with pytest.raises(ValueError):
+        design_xr_kohler(secondary=1.0)
+
+
+@pytest.mark.validation
 def test_c_k3d_02_the_spot_is_the_receiver_and_its_edges_hold_under_a_07_degree_tilt(xr):
     flat = xr.trace(12000, (0.0, 0.0), seed=2)
     assert flat.kept > 0.97
@@ -81,6 +99,7 @@ def test_c_k3d_02_the_spot_is_the_receiver_and_its_edges_hold_under_a_07_degree_
         assert abs(b[edge] - a[edge]) < 0.05 * 2.0 * xr.receiver                # each edge moves < 5 % of 2r
 
 
+@pytest.mark.validation
 def test_the_faces_fit_as_folded_b_splines_and_bad_layouts_are_refused(xr):
     primary = xr.primary_surface()
     assert primary.sag_error < 1e-12 and primary.normal_error_deg < 1e-9      # each quadrant a paraboloid

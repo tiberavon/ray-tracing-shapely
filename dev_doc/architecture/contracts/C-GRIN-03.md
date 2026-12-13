@@ -2,7 +2,7 @@
 id: C-GRIN-03
 title: A skew ray through a revolved or extruded element, traced in its 2D section with the reduced index, is the 3D ray - the same faces, points, directions and optical path
 parties:
-  provides: nonimaging_design (optical_elements.skew_trace.trace_skew); optiland_scene_bridge (RevolvedProfileSolid, add_rayfile_source_3d: the 3D trace it is checked against)
+  provides: 'nonimaging_design (optical_elements.skew_trace.trace_skew); optiland_scene_bridge (RevolvedProfileSolid, add_rayfile_source_3d: the 3D trace it is checked against)'
   relies:   a revolved or extruded design's skew rays assessed without leaving 2D (the RXI's, a lens's off the meridian)
 binds: nonimaging_design (skew_trace.py)
 port: P-PROFILE

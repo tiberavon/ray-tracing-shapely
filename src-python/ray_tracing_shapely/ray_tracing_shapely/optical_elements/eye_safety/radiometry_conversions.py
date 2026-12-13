@@ -24,7 +24,7 @@ limit once the apparent source's angular subtense exceeds the standard's
 large/small-source boundary, but nothing in this codebase converted a
 measured irradiance to the matching radiance via the source's solid angle.
 That conversion (`L = E / Omega`) was instead done once, by hand, in
-`notebooks/_gen_eye_safety_iec62471_broadband_example_nb.py` while
+`notebooks/18_detector_physics_and_eye_safety/_gen_18_eye_safety_iec62471_broadband_nb.py` while
 reproducing the non-binding guide's D.1.21/D.1.22 worked examples --
 untested as a unit, and easy to get backwards (E/Omega vs E*Omega) without
 a name attached to catch the mistake.

@@ -55,7 +55,7 @@ import copy
 import re
 import warnings
 from dataclasses import replace
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from .explanations import INPUTS, PLACES, block_doc, entry_doc, recipe_docs
 from .registry import Block, Port, _REGISTRY, add_block
@@ -392,6 +392,11 @@ def _primitive_block(kind: str) -> Block:
                  only_with={k: "axis" for k in WITH_AXIS if own and k != "place" and (k != "width" or kind in LINES)})
 
 
+#: (the recipes' and primitives' counts, the blocks made for them) at the last scan: every block lookup
+#: asks for new ones, and a scan resolves every primitive's class, so it is skipped while nothing changed.
+_SCANNED: Optional[tuple] = None
+
+
 def constructor_blocks(refresh: bool = False) -> List[str]:
     """Register a block for every recipe and every primitive with a schema; their names.
 
@@ -399,6 +404,10 @@ def constructor_blocks(refresh: bool = False) -> List[str]:
     ``refresh`` the existing ones are made again.
     """
     from ..analysis import scene_file as sf  # noqa: PLC0415
+    global _SCANNED
+    key = (len(sf._RECIPES), len(sf._PRIMITIVES))
+    if not refresh and _SCANNED is not None and _SCANNED[0] == key and _SCANNED[1] <= _REGISTRY.keys():
+        return []                                     # nothing registered since, nothing removed
     made = []
     for recipe in sf.list_recipes():
         if refresh or recipe not in _REGISTRY:
@@ -411,6 +420,7 @@ def constructor_blocks(refresh: bool = False) -> List[str]:
         if refresh or kind not in _REGISTRY:
             _REGISTRY.pop(kind, None)
             made.append(add_block(_primitive_block(kind)).name)
+    _SCANNED = (key, frozenset(n for n in [*sf.list_recipes(), *sf.list_primitives()] if n in _REGISTRY))
     return made
 
 

@@ -94,6 +94,7 @@ def test_cooling_goes_as_the_wall_squared():
     assert slab_cooling(8.0, b) == pytest.approx(4 * slab_cooling(4.0, b), rel=1e-12)
 
 
+@pytest.mark.validation
 def test_fixed_time_is_the_pc_lens_less_its_cooling():
     lo, hi = FIXED_TIME_S
     assert lo == pytest.approx(13.0, abs=0.01) and hi == pytest.approx(18.3, abs=0.01)
@@ -202,6 +203,7 @@ def test_table_8_4_modules():
     assert round(coated["total"], 2) == 1.50
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("volume, moulding", [(1, 790), (10, 79.8), (100, 8.79), (1000, 1.69), (1e4, 0.98),
                                               (1e5, 0.92), (1e6, 0.92)])
 def test_table_8_2_four_cavity_moulding(volume, moulding):
@@ -218,6 +220,22 @@ def test_tooling_over_a_small_volume_and_a_used_up_mould():
     assert mfg.tooling_cost(c, 1e8) == pytest.approx(0.046)
 
 
+def test_the_sensitivity_s_five_largest_are_the_moulding_s_own():
+    s = cost_sensitivity(240, 1.8, 25)
+    assert {n for n, _ in s[:5]} == {"yield", "cycle_s", "uptime", "cavities", "machine_rate"}
+    assert [v for _, v in s] == sorted((v for _, v in s), reverse=True)
+    from ray_tracing_shapely.optical_elements.manufacturing.cost import yield_costs
+    rows = yield_costs({"a": 0.90, "b": 0.98, "c": 1.00}, 240.0, 1.8, 25.0, parts=500_000)
+    assert rows[0].saving == 0.0 and rows[0].total > rows[1].total > rows[2].total
+    assert rows[2].saving == pytest.approx((rows[0].total - rows[2].total) * 500_000, rel=1e-12)
+    assert rows[1].as_dict()["yield"] == 0.98
+    with pytest.raises(ManufacturingError, match="a yield is in"):
+        yield_costs({"none": 0.0}, 240.0, 1.8, 25.0)
+    with pytest.raises(ManufacturingError, match="no yields"):
+        yield_costs({}, 240.0, 1.8, 25.0)
+
+
+@pytest.mark.validation
 def test_sensitivity_ranking():
     s = cost_sensitivity(240, 1.8, 25)
     assert {n for n, _ in s[:5]} == {"yield", "cycle_s", "uptime", "cavities", "machine_rate"}
@@ -266,6 +284,7 @@ def test_cost_band_contains_the_ends():
 
 # --- the chained estimate ---------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_estimate_of_a_revolved_pmma_rxi():
     pm = material("PMMA")
     r = RXIOpticDirect(Scene(), (-1, 0), (1, 0), theta_deg=10, n=pm.n_d)

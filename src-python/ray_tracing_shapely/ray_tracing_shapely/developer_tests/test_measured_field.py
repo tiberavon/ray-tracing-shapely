@@ -81,6 +81,7 @@ def strip():
     return mf.measure_vector_flux(s, grid)
 
 
+@pytest.mark.validation
 def test_a_lambertian_strip_measures_its_analytic_field(strip):
     assert strip.random_sources and strip.seeds == (1, 2)
     lstar = mf.lstar_of_beam(strip.emitted["AB"], 1.0)
@@ -92,12 +93,14 @@ def test_a_lambertian_strip_measures_its_analytic_field(strip):
     assert strip.at(0.0, 1.0)[1] == pytest.approx(lstar * float(vector_flux(design, (0.0, 1.0))[1]), rel=0.05)
 
 
+@pytest.mark.validation
 def test_the_divergence_is_zero_within_its_noise(strip):
     div, sigma = mf.divergence(strip)
     z = div / sigma
     assert math.sqrt((z ** 2).mean()) < 1.5 and (np.abs(z) < 3).mean() > 0.95
 
 
+@pytest.mark.validation
 def test_the_irradiance_is_j_dot_n_as_the_book_draws_it():
     """Field Theory Fig. 3.15: a Lambertian strip of 20, the irradiance at 50, normalised."""
     s = Scene()
@@ -141,6 +144,7 @@ def _disturbance(make, shift=0.0):
     return mf.mirror_disturbance(field, LambertianSegments.from_dict(e.design_field()), region, lstar)
 
 
+@pytest.mark.validation
 def test_an_ideal_flow_line_mirror_does_not_disturb_its_design_field():
     """C-FIELD-04."""
     cpc = _disturbance(lambda s: CPC(s, 1.0, 20.0, name="cpc"))

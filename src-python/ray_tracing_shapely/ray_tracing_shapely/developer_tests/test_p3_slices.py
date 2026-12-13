@@ -106,6 +106,7 @@ def test_an_extruded_mirror_optic_has_the_same_paths_at_every_p3():
     assert total.fresnel_exact and total.total == pytest.approx(len(plain)) and "KW-SYM-01" not in total.note
 
 
+@pytest.mark.validation
 def test_the_weights_of_the_two_sources():
     iso, lam = ps.slice_weights("isotropic", 64), ps.slice_weights("lambertian", 64)
     assert sum(w for _, w in iso) == pytest.approx(1.0) and sum(w for _, w in lam) == pytest.approx(1.0)
@@ -150,6 +151,7 @@ def bundles_by_p3():
             for p3 in (0.0, 0.1, 0.2, 0.3, 0.7)}
 
 
+@pytest.mark.validation
 def test_the_rr_lens_extruded_degrades_as_p3_squared(bundles_by_p3):
     on_route = {r.seed for r in bundles_by_p3[0.0].counted}
     assert len(on_route) == 45
@@ -168,6 +170,7 @@ def test_the_rr_lens_extruded_degrades_as_p3_squared(bundles_by_p3):
     assert len(kept(0.7)) == 31                                             # the rest leave the route
 
 
+@pytest.mark.validation
 def test_the_led_share_summed_over_slices_says_what_is_approximate():
     plain = _power(_extruded())
     total = ps.sum_over_slices(_extruded(), lambda sc: _power(sc) / plain, slices=4)

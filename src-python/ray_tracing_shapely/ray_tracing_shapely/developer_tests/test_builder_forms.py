@@ -77,6 +77,7 @@ def test_every_palette_recipe_has_an_example_whose_extent_is_recorded():
         assert got == pytest.approx(example.extent, abs=1e-4 * size), recipe
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("viewbox", [[-100.0, -65.0, 200.0, 130.0], [-3.0, -2.0, 6.0, 4.0]])
 def test_a_suggestion_builds_in_the_view_centred_and_sized_to_it(viewbox):
     want = starters.VIEW_SHARE * min(viewbox[2], viewbox[3])
@@ -244,6 +245,7 @@ document.getElementById("result").textContent = JSON.stringify(out);
 _CHROME = next((c for c in ("google-chrome", "chromium", "chromium-browser") if shutil.which(c)), None)
 
 
+@pytest.mark.validation
 @pytest.mark.skipif(_CHROME is None, reason="no Chrome or Chromium on this machine for the page test")
 def test_the_page_draws_the_guides_and_places_from_the_form(tmp_path):
     scene = Scene()

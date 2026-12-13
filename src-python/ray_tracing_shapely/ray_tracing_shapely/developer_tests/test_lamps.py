@@ -54,6 +54,7 @@ def test_a_flat_lamp_sends_a_lambertian_beam_s_rays():
     assert len(lamp) > 100 and [_parts(r) for r in lamp] == [_parts(r) for r in beam]
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("random", [False, True])
 def test_a_round_lamp_s_rays_start_on_it_go_outward_and_dim_by_the_cosine(random):
     lamp, rays = _rays(RoundLamp, {**TUBE, "random": random})
@@ -76,6 +77,7 @@ def test_a_round_lamp_gives_the_light_of_a_flat_one_as_long_as_its_circumference
     assert sum(_parts(r)[2] for r in tube) == pytest.approx(sum(_parts(r)[2] for r in flat))
 
 
+@pytest.mark.validation
 def test_a_round_lamp_shines_the_same_all_round():
     """All its light meets a round wall about it; each quarter takes a quarter."""
     scene = Scene()

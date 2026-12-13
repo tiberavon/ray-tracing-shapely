@@ -99,6 +99,7 @@ def test_an_obstacle_takes_out_its_shadow():
     assert full - lit == pytest.approx(float(np.trapezoid(shade, phi)), rel=1e-8)
 
 
+@pytest.mark.validation
 def test_the_channels_keep_the_etendue_and_the_strings_are_the_analysis_ones():
     xx = XXConcentrator(Scene(), R1, R2, TH, (0.0, 3.0))
     m = march_mirror_channels(xx.primary.curve, xx.secondary.curve, TH, (R1, R2))
@@ -116,6 +117,25 @@ def test_the_channels_keep_the_etendue_and_the_strings_are_the_analysis_ones():
     assert m.etendue < etendue_of_directions(((0.0, 0.0), (rim[0], 0.0)), -TH, TH)
     with pytest.raises(KohlerError, match="across the axis"):         # the first channel would cross it
         march_mirror_channels(xx.primary.curve, xx.secondary.curve, TH, (R1, R2), axis_x=2.5)
+
+
+def test_the_channels_strings_and_the_shadow_are_the_analysis_ones_exactly():
+    xx = XXConcentrator(Scene(), R1, R2, TH, (0.0, 3.0))
+    m = march_mirror_channels(xx.primary.curve, xx.secondary.curve, TH, (R1, R2))
+    assert len(m.channels) == 2 and m.stopped == "axis"
+    for ch in m.channels:
+        assert ch.residual < 1e-10 and ch.u1 == pytest.approx(ch.u3, abs=1e-10)
+        u3 = etendue_strings((ch.q1, ch.q2), (R1, R2)).U
+        assert abs(u3) == pytest.approx(ch.u3, rel=1e-12)
+    with pytest.raises(KohlerError, match="across the axis"):
+        march_mirror_channels(xx.primary.curve, xx.secondary.curve, TH, (R1, R2), axis_x=2.5)
+    _, k = _kxx()
+    got, want = k.shadow(), k.xx.shadow()
+    assert got["aperture_etendue"] == pytest.approx(want["aperture_etendue"], rel=1e-12)
+    assert got["shaded_etendue"] == pytest.approx(want["shaded_etendue"], rel=1e-9)
+    assert len(got["per_channel"]) == len(k.channels)
+    r = k.report()
+    assert r["stopped"] == k.march.stopped and len(r["channels"]) == len(k.channels)
 
 
 def test_the_parabola_sends_the_axis_to_q_and_the_ellipse_images_p_onto_r():
@@ -144,6 +164,7 @@ def test_the_parabola_sends_the_axis_to_q_and_the_ellipse_images_p_onto_r():
         parabola_part(Q, (2.0, 3.5), 1.7)                        # above its focus
 
 
+@pytest.mark.validation
 def test_the_shadow_is_the_xxs():
     _, k = _kxx()
     got, want = k.shadow(), k.xx.shadow()
@@ -175,6 +196,7 @@ def _scene(kind, tilt):
     return s
 
 
+@pytest.mark.validation
 def test_traced_the_xxs_spot_moves_with_the_sun_and_the_kohler_xxs_pattern_keeps_its_shape():
     tilts = [0.0, -4.0, 4.0]                                    # a sun of +-1 degree to the acceptance's edge
     rec = [[0.5, 0.0], [-0.5, 0.0]]                             # light coming down counts

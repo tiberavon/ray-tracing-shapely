@@ -64,4 +64,4 @@ axis, and the lens is built as its own mirror image (Chaves §9.3).
 close at its other edge).
 
 **Checked by.** `test_thin_edge.py`. The prescribed intensity's trace is
-asserted in the notebook `31_sms_wavefronts_prescribed_output_example` (section 9).
+asserted in the notebook `31_sms_wavefronts_prescribed_output` (section 9).

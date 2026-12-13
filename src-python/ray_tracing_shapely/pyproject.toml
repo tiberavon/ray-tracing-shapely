@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ray-tracing-shapely"
-version = "0.4.11"
+version = "0.5.0"
 description = "Python ray tracing library using Shapely for computational geometry"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -112,8 +112,22 @@ notebook = [
     "matplotlib",
 ]
 
+# Repeating a release's validation (python -m ray_tracing_shapely.validate): the tests marked
+# validation, with what they import (the extras below, httpx for the web views), through pytest;
+# the documentation notebooks through nbclient, the Jupyter project's executor, on an ipykernel;
+# matplotlib draws their figures.
+validation = [
+    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web]",
+    "pytest>=7.0.0",
+    "httpx>=0.24",
+    "nbclient>=0.10",
+    "nbformat>=5.9",
+    "ipykernel>=6",
+    "matplotlib",
+]
+
 all = [
-    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,notebook,modal,widgets,web]",
+    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,notebook,modal,widgets,web,validation]",
 ]
 
 # What CI installs to run the suite. Deliberately narrower than `dev`:
@@ -122,7 +136,7 @@ all = [
 # jupyterlab or papermill, which
 # `all` would drag in on every matrix job.
 test = [
-    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web]",
+    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web,validation]",
     "pytest>=7.0.0",
     "httpx>=0.24",            # Starlette's test client, for the web views' tests
 ]
@@ -150,6 +164,10 @@ package-dir = {"" = "."}
 where = ["."]
 include = ["ray_tracing_shapely", "ray_tracing_shapely.*"]
 
+# The documentation notebooks, run by python -m ray_tracing_shapely.validate (outputs stripped).
+[tool.setuptools.package-data]
+"ray_tracing_shapely.validation" = ["notebooks/*.ipynb"]
+
 [tool.ruff]
 line-length = 100
 target-version = "py311"
@@ -172,6 +190,13 @@ select = ["F"]
 
 [tool.pytest.ini_options]
 testpaths = ["ray_tracing_shapely/developer_tests"]
+# A plain `pytest` runs the functional tests; `pytest -m validation` the
+# validation tests (a tolerance on a computed quantity); `pytest -m ""`
+# both. The release pull request into master runs both (Guards, satellites.yml).
+markers = [
+    "validation: checks a design's promise or a reference within a tolerance; runs at a release, not per pull request",
+]
+addopts = "-m 'not validation'"
 # These tests run two ways: under pytest, and as scripts whose `main()` block
 # collects each function's return value to build a summary table. The returns
 # are what the second route needs, so the warning is about the design working

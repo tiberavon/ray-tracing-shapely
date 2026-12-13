@@ -3,7 +3,7 @@ id: C-KOH-06
 title: A periodic Köhler array for a beam at infinity has every channel the same, one pitch wide, closed and étendue-matched, its plate as thick as its pitch; with a finite emitter a flat periodic pair is refused where its image leaves its partner
 parties:
   provides: nonimaging_design (kohler.periodic_channel, periodic_march, matched_separation, PeriodicKohlerLens)
-  relies:   manufacturability (analysis.thinning.pitch_sweep: the pitch traded against the wall, the cycle and the junctions' loss)
+  relies:   'manufacturability (analysis.thinning.pitch_sweep: the pitch traded against the wall, the cycle and the junctions'' loss)'
 binds: nonimaging_design (kohler.py)
 port: null
 viewpoint: numerical

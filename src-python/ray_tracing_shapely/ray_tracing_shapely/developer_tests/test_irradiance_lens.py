@@ -24,7 +24,7 @@ A lens for a prescribed irradiance (Chaves section 10.3, Fig. 10.26-10.30)
 - traced (Fresnel reflection off): a flat target met within 10% across the
   controlled part of the receiver (the book's march steps along the tangent, a
   first-order step; a ramp is in the notebook
-  31_sms_wavefronts_prescribed_output_example, section 5), no light beyond the receiver's
+  31_sms_wavefronts_prescribed_output, section 5), no light beyond the receiver's
   ends, the uncontrolled centre where the design says.
 ===============================================================================
 """
@@ -62,6 +62,7 @@ def test_the_design_has_a_flat_bottom_a_top_to_the_axis_and_an_uncontrolled_cent
     assert lens.path[0]["y"] == pytest.approx(O1[1]) and lens.path[-1]["y"] == pytest.approx(O1[1])
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("shape", ["flat"])
 def test_traced_the_lens_gives_the_irradiance_outside_its_centre(shape):
     f = SHAPES[shape]

@@ -74,6 +74,7 @@ def _lens(scene, w=BLEND, **kw):
 
 # --- the channels ---------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_channels_placed_by_etendue_keep_three_equal_etendues():
     c1, c2 = _curves()
     march = march_on_optic(c1, c2, EMITTER, RECEIVER, N)
@@ -97,6 +98,7 @@ def test_channels_placed_by_etendue_keep_three_equal_etendues():
         assert b.p2 == pytest.approx((-a.p2[0], a.p2[1]), abs=1e-9)
 
 
+@pytest.mark.validation
 def test_channels_placed_by_flow_lines_report_their_mismatch():
     """The flow lines taken as the rays through E and R (Fig. 12.20b) hold far from the emitter; this
     emitter is as wide as its distance from the lens, and the étendues differ by 7%."""
@@ -112,6 +114,7 @@ def test_channels_placed_by_flow_lines_report_their_mismatch():
         march_on_optic(c1, c2, EMITTER, RECEIVER, N, placement="flow")
 
 
+@pytest.mark.validation
 def test_channels_placed_by_sms_chains_report_their_mismatch():
     """Section 12.6 (Fig. 12.64-12.66): the top's ends from the SMS chain through the top's axis point,
     the bottom's from the chain through the bottom's, each followed by the lens's own edge rays. Close
@@ -145,6 +148,7 @@ def test_channels_placed_by_sms_chains_report_their_mismatch():
 
 # --- the lens -------------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_lens_is_one_spline_per_surface_with_filleted_risers():
     lens = _lens(Scene())
     assert len(lens.path) == 4 and "curve" in lens.path[0] and "curve" in lens.path[2]
@@ -164,6 +168,34 @@ def test_the_lens_is_one_spline_per_surface_with_filleted_risers():
     assert report["etendue"] == pytest.approx(2 * (0.329913 + 0.132560), abs=1e-5)
     assert report["unchannelled_etendue"] == pytest.approx(0.0751, abs=1e-4)
     assert 0.0 < report["transition_etendue"] < 0.05 * report["etendue"]
+    assert lens.channel_of((0.2, -0.32)) == 1 and lens.channel_of((-0.55, -0.48)) == -2
+    assert lens.channel_of((0.7, -0.59)) == 0 and lens.channel_of((0.3, -1.04), "bottom") == 1
+    assert lens.join_of((0.658, -0.59)) is not None and lens.channel_of((0.658, -0.59)) is None
+
+
+def test_the_placements_and_the_lens_exactly():
+    """The exact parts of the placement and lens tests (the étendues' values and mismatches are the validation
+    tests'): where each march stops, its channels' ends on the curves, the residual's definition, and the lens's
+    structure and lookups."""
+    c1, c2 = _curves()
+    flow = march_on_optic(c1, c2, EMITTER, RECEIVER, N, placement="flow_line")
+    chains = march_on_optic(c1, c2, EMITTER, RECEIVER, N, placement="sms_chains")
+    assert flow.stopped == "no_root" and "does not reach" in flow.detail and len(flow.channels) == 1
+    assert chains.stopped == "rim" and len(chains.channels) == 2
+    for ch in [*flow.channels, *chains.channels]:
+        assert c1.nearest(ch.p2)[0] < 1e-9 and c2.nearest(ch.q2)[0] < 1e-9
+        assert ch.residual == pytest.approx(max(abs(ch.u1 - ch.u2), abs(ch.u2 - ch.u3)), abs=1e-15)
+    with pytest.raises(KohlerError, match="placement is"):
+        march_on_optic(c1, c2, EMITTER, RECEIVER, N, placement="flow")
+    lens = _lens(Scene())
+    assert len(lens.path) == 4 and "curve" in lens.path[0] and "curve" in lens.path[2]
+    assert {lens._functional_labels[i][0] for i in range(4)} == {"KT", "KB", "RIM"}
+    assert all(len(lens.junctions[surface]) == 5 for surface in ("top", "bottom"))
+    assert glass_to_polygon(lens).is_valid and sym.report_of(lens).all_hold
+    joins = [t for t in lens.transitions if not t["axis"]]
+    assert len(joins) == 4 and all(t["riser"] for t in joins)
+    report = json.loads(json.dumps(lens.report()))
+    assert {"etendue", "unchannelled_etendue", "transition_etendue"} <= set(report)
     assert lens.channel_of((0.2, -0.32)) == 1 and lens.channel_of((-0.55, -0.48)) == -2
     assert lens.channel_of((0.7, -0.59)) == 0 and lens.channel_of((0.3, -1.04), "bottom") == 1
     assert lens.join_of((0.658, -0.59)) is not None and lens.channel_of((0.658, -0.59)) is None
@@ -196,6 +228,7 @@ def test_refusals():
 
 # --- traced ---------------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_traced_the_channels_the_rest_and_the_steps_take_their_etendue():
     """Each emitted ray's first entry into the glass, from an evenly spaced Lambertian beam."""
     s = Scene()

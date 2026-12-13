@@ -58,6 +58,7 @@ def _strip_scene(t, density=10.0):
     return s
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("motion", [Motion("source", translate=(1.0, 0.0)), Motion("source", turn_deg=1.0),
                                     Motion("source", translate=(0.3, 0.4), turn_deg=-2.0, center=(0.2, 0.1))])
 def test_the_first_order_change_equals_the_moved_field_differenced(motion):
@@ -122,9 +123,10 @@ def test_refusals():
     assert math.isfinite(irradiance_sensitivity(STRIP, RECEIVER, Motion("source")).centroid)
 
 
+@pytest.mark.validation
 def test_a_sweep_moves_the_element_puts_it_back_and_charts():
     """That the loss is a V without margin and flat with one is shown, traced, in the notebook
-    30_symmetry_axis_misalignment_example (section 2)."""
+    30_symmetry_axis_misalignment (section 2)."""
     s, receiver = _cpc_scene(1.0)
     s.ray_density = 1.0
     rows = tolerance_sweep(s, "cpc", [0.0, 0.2], receiver, seeds=(1, 2))

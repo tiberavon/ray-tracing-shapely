@@ -54,6 +54,7 @@ def stores(tmp_path):
     clear_context("sweeps_test")
 
 
+@pytest.mark.validation
 def test_half_width_and_shape_rms_are_exact_on_simple_curves():
     assert st.half_width([0, 10, 20], [1.0, 1.0, 0.0], 0.5) == pytest.approx(15.0)
     assert st.half_width([r[0] for r in _beam(12.0)], [r[1] for r in _beam(12.0)], 0.5) == pytest.approx(12.0, abs=0.02)
@@ -89,6 +90,7 @@ def test_a_trend_names_its_flattest_step(stores):
     assert st.sweep_trend("zoom", "nope", "travel")["status"] == "error"
 
 
+@pytest.mark.validation
 def test_compare_and_closest_find_the_matching_configuration(stores):
     best = st.sweep_closest("zoom", "fig_20", fixed={"source": "disc"})["data"]
     assert best["closest"][0]["params"] == {"travel": 3.0, "source": "disc"}
@@ -103,6 +105,25 @@ def test_compare_and_closest_find_the_matching_configuration(stores):
     assert c["shape_rms"] > 0.05 and c["ours_over_peak"][0] == 1.0 and len(c["x"]) == len(c["theirs_over_peak"])
     assert st.sweep_closest("zoom", "fig_20", by="nope")["status"] == "error"
     assert st.sweep_compare("zoom", cid, "nope")["status"] == "error"
+
+
+def test_closest_compare_and_the_curves_exactly(stores):
+    """The exact parts of the curve and matching tests (half-widths read from sampled beams are theirs): a
+    half-width by its linear interpolation, the shape of a curve against its double, the matching configuration
+    and the comparison's form, and the refusals."""
+    assert st.half_width([0, 10, 20], [1.0, 1.0, 0.0], 0.5) == pytest.approx(15.0, abs=1e-12)
+    assert math.isnan(st.half_width([0, 1], [0.0, 0.0]))
+    xs, ys = [r[0] for r in _beam(12.0)], [r[1] for r in _beam(12.0)]
+    assert st.shape_rms(xs, ys, xs, [2 * y for y in ys]) == pytest.approx(0.0, abs=1e-12)
+    best = st.sweep_closest("zoom", "fig_20", fixed={"source": "disc"})["data"]
+    assert best["closest"][0]["params"] == {"travel": 3.0, "source": "disc"}
+    assert best["closest"][0]["shape_rms"] == pytest.approx(0.0, abs=1e-9)
+    by_w = st.sweep_closest("zoom", "spec_15", by="width_50")["data"]
+    assert by_w["closest"][0]["params"]["travel"] == 2.0 and by_w["candidates"] == 8
+    c = st.sweep_compare("zoom", best["closest"][0]["config_id"], "spec_15")["data"]
+    assert c["ours_over_peak"][0] == 1.0 and len(c["x"]) == len(c["theirs_over_peak"])
+    assert st.sweep_closest("zoom", "fig_20", by="nope")["status"] == "error"
+    assert st.sweep_compare("zoom", best["closest"][0]["config_id"], "nope")["status"] == "error"
 
 
 def test_register_adds_the_six_tools_once(monkeypatch):

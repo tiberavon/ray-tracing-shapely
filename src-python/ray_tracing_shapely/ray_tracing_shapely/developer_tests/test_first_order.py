@@ -111,6 +111,7 @@ def _compare(scene, tubes, handle, delta):
     return out
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("kind, delta", [("position", 2e-5), ("normal", 0.02)])
 def test_the_change_of_s_is_right_to_first_order(lens, kind, delta):
     """C-SCULPT-02."""
@@ -124,6 +125,7 @@ def test_the_change_of_s_is_right_to_first_order(lens, kind, delta):
     assert rel < OPL_BOUND * fo.drag_ratio(scene, handle, delta), (rel, fo.drag_ratio(scene, handle, delta))
 
 
+@pytest.mark.validation
 def test_the_turn_of_the_outgoing_ray_is_right_to_first_order_curvature_included(lens):
     scene, tubes = lens
     handle = fo.Handle("lens", 0, 26, "position")
@@ -248,6 +250,7 @@ def _compare_pair(scene, tubes, handle, partner, delta):
     return out
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("kind, delta", [("position", 2e-5), ("normal", 0.02)])
 def test_a_symmetric_pair_moved_is_the_sum_of_its_moves_to_first_order(lens, kind, delta):
     """A point and its mirror partner (20 and 31 of the 52 on the top surface) moved together: the

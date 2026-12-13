@@ -85,6 +85,7 @@ def unit(dx, dy):
 
 # --- the CPC ---------------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_cpc_against_the_book():
     cpc = CPC(Scene(), 1.0, TH, position=(2.0, -1.0))
     th = math.radians(TH)
@@ -110,6 +111,7 @@ def test_the_cpc_transmission_is_a_step_at_theta(alpha, expected):
     assert traced_share(lambda s: CPC(s, 1.0, TH), rays, receiver) == expected
 
 
+@pytest.mark.validation
 def test_a_truncated_cpc_accepts_light_beyond_theta():
     cpc = CPC(Scene(), 1.0, TH, truncation=0.5)
     assert cpc.height == pytest.approx(0.5 * cpc.full_height)
@@ -208,6 +210,7 @@ def test_the_cec_takes_the_source_s_light_through_its_aperture():
     assert max(sums) - min(sums) < 1e-12
 
 
+@pytest.mark.validation
 def test_the_cec_of_a_far_source_is_a_cpc_and_a_near_one_a_spline():
     cpc = CPC(Scene(), 1.0, TH)
     far = CEC(Scene(), 1.0, 2e4 * math.tan(math.radians(TH)), 1e4)
@@ -294,6 +297,7 @@ def tube_share(make, rays, centre, radius):
     return len(roots) / len(rays)
 
 
+@pytest.mark.validation
 def test_the_book_s_cmec():
     """Example 3.2: source R = (-5, 10), G = (5, 10), receiver r = 1."""
     c = CMEC(Scene(), 2.0, 10.0, 10.0)
@@ -321,6 +325,7 @@ def test_the_book_s_cmec():
     assert tube_share(lambda sc: CMEC(sc, 2.0, 10.0, 10.0), rays, (0.0, 0.0), 1.0) == 1.0
 
 
+@pytest.mark.validation
 def test_each_arm_is_one_smooth_curve_from_the_receiver_s_foot():
     for el in (CMEC(Scene(), 2.0, 10.0, 10.0), CMPC(Scene(), 2.0, 40.0)):
         for arm in el.mirrors:
@@ -332,6 +337,7 @@ def test_each_arm_is_one_smooth_curve_from_the_receiver_s_foot():
         assert all(q == pytest.approx((-p[0], p[1]), abs=1e-12) for p, q in zip(left.points, right.points))
 
 
+@pytest.mark.validation
 def test_the_book_s_cmpc_and_its_step_at_theta():
     """Example 3.4: θ = 40°, r = 1; eq. 3.33 for the parabola, the aperture 2 π r / sin θ."""
     c = CMPC(Scene(), 2.0, 40.0)
@@ -372,6 +378,7 @@ def test_a_truncated_cmpc_or_cmec_takes_all_it_lets_in():
     assert cmec.height == pytest.approx(0.5 * cmec.full_height, abs=1e-9)
 
 
+@pytest.mark.validation
 def test_the_book_s_angle_rotator_turns_the_light_by_beta():
     """Example 3.5: θ = 45°, β = 50°, d = 1."""
     a = AngleRotator(Scene(), 1.0, 45.0, 50.0)

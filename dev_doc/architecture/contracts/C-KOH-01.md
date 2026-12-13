@@ -117,4 +117,4 @@ instead).
 
 **Checked by.** `test_kohler.py`, `test_kohler_shell.py`, `test_kohler_plates.py`. The pattern against a plate's
 shift is not a test: it is traced and asserted in the notebook
-`32_kohler_optics_example` (section 7).
+`32_kohler_optics` (section 7).

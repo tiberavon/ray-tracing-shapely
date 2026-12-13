@@ -28,7 +28,7 @@ What is checked
   located on it, a recipe.
 
 That its pattern keeps its shape as the sun moves is shown, traced, in the
-notebook 32_kohler_optics_example (section 8).
+notebook 32_kohler_optics (section 8).
 ===============================================================================
 """
 
@@ -68,6 +68,7 @@ def _unit(v):
     return (v[0] / m, v[1] / m)
 
 
+@pytest.mark.validation
 def test_the_channels_keep_the_etendue_and_take_the_aperture_with_the_central_stretch():
     _, k = _krx()
     ch = k.march.channels
@@ -85,6 +86,7 @@ def test_the_channels_keep_the_etendue_and_take_the_aperture_with_the_central_st
     assert "a channel across the axis" in k.march.detail
 
 
+@pytest.mark.validation
 def test_the_lenticulations_image_as_their_channel_says():
     _, k = _krx()
     for c in k.march.channels[::4]:

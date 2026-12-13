@@ -70,6 +70,20 @@ def test_c_zoom_01_the_placement_is_continuous_across_a_stage_s_end():
     assert stages == [(2, 0.0, 10.0), (1, 10.0, 16.0)]
 
 
+def test_c_zoom_01_a_coarse_scan_finds_the_lost_travel_and_one_section_loses_none():
+    theta = 40.0
+    r = NestedReflector((Section.cone("in", 3.0, 1.0, 2.0, exit_half_angle_deg=theta),
+                         Section.cone("out", 5.0, 2.2, 4.0)), source_radius=1.0)
+    ((t0, t1, k),) = r.lost_travel(step=0.05)
+    assert k == 1 and t1 == 5.0 and not r.placement(t0).lit and r.placement(t0 - 0.05).lit
+    one = NestedReflector((Section.cone("in", 3.0, 1.0, 2.0),), source_radius=1.0)
+    assert one.lost_travel() == [] and one.placement(0.0).outer == 0
+    with pytest.raises(ValueError, match="one slope a profile point"):
+        Section("w", ((0.0, 1.0), (1.0, 2.0)), slopes=(1.0,))
+    assert Section("w", ((0.0, 1.0), (1.0, 2.0)), slopes=(1, 1)).slopes == (1.0, 1.0)
+
+
+@pytest.mark.validation
 def test_c_zoom_01_the_lost_travel_against_its_closed_form():
     # two cones, the chain's angle given: the steepest ray from the chain's rim r1, at θ, reaches the outer
     # cone's wall before the exit plane while the gap g ≥ (r2 − r1') ... for tan θ above the wall's slope:

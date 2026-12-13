@@ -107,6 +107,7 @@ def test_arc_midpoint_and_length_are_on_the_curve():
 
 # --- the outline ------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_polygon_has_the_true_area():
     assert glass_to_polygon(_lens()).area == pytest.approx(_true_area(), abs=1e-3)
 
@@ -198,6 +199,7 @@ def test_rays_crossing_a_curved_edge_are_found_on_the_curve():
     assert {s.uuid for s in roots} <= {s.uuid for s in crossing}
 
 
+@pytest.mark.validation
 def test_database_records_crossings_at_the_local_normal():
     scene, lens, segments = _traced_lens_scene()
     conn = create_database(scene, segments)
@@ -222,6 +224,7 @@ def _crossings(scene, segments, monkeypatch, **kw):
     return rows, len(calls)
 
 
+@pytest.mark.validation
 def test_crossing_angles_reuse_the_normals_the_simulator_recorded(monkeypatch):
     scene, lens, segments = _traced_lens_scene(record_surface_hits=True)
     recorded, computed_b = _crossings(scene, segments, monkeypatch)

@@ -45,4 +45,4 @@ sweep, an element attached to a scene axis (`C-SYM-10`).
 
 **Checked by.** `test_misalignment.py`. The V without margin and the flat with
 one are not a test: they are traced and asserted in the notebook
-`30_symmetry_axis_misalignment_example` (section 2).
+`30_symmetry_axis_misalignment` (section 2).

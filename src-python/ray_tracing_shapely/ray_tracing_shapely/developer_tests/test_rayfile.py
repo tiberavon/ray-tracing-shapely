@@ -67,6 +67,7 @@ def test_a_written_file_reads_back_ray_for_ray(written):
     assert np.array_equal(rf.spectrum_nm, np.array(SPECTRUM)) and rf.peak_wavelength_um() == pytest.approx(0.854)
 
 
+@pytest.mark.validation
 def test_a_lambertian_file_has_a_cosine_far_field(written):
     rf = read_rayfile(written[0])
     theta, intensity = intensity_vs_angle(rf, n_bins=18)

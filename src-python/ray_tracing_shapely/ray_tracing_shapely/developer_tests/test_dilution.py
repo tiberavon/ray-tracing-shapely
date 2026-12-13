@@ -101,6 +101,7 @@ def truncated():
     return {t: cut(t) for t in (0.7, 0.5)}
 
 
+@pytest.mark.validation
 def test_the_ideal_cpc_dilutes_nothing(ideal):
     _, cpc, ts, mc = ideal
     s = mc.source("die")
@@ -114,6 +115,7 @@ def test_the_ideal_cpc_dilutes_nothing(ideal):
     assert s.source_fill == 1.0
 
 
+@pytest.mark.validation
 def test_a_truncated_cpc_dilutes_and_says_where(truncated):
     windows = {}
     for t, (_, _, _, mc) in truncated.items():
@@ -129,6 +131,7 @@ def test_a_truncated_cpc_dilutes_and_says_where(truncated):
     assert shares[0] > shares[3] and shares[-1] > shares[4]            # the outer tubes spoil most
 
 
+@pytest.mark.validation
 def test_liouville_the_covered_cells_are_kept(ideal, truncated):
     # The ideal CPC's light covers a box at both ends: exactly the same cells. A truncated CPC's is
     # sheared, and coarse cells along its edge read it within about 12 % (measured at M = 60-100):
@@ -140,6 +143,7 @@ def test_liouville_the_covered_cells_are_kept(ideal, truncated):
         assert s.rays_per_cell[16] == pytest.approx(M * M / 256)
 
 
+@pytest.mark.validation
 def test_a_lambertian_beam_gives_the_same_window():
     _, _, _, mc = cut(1.0, source="beam", tubes=4)
     s = mc.source("die")

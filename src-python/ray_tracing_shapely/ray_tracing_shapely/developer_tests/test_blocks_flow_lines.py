@@ -39,6 +39,7 @@ def _field(trace, **inputs):
     return call_block("flow_lines", {"trace": trace, "start": "0 mm", "end": "10 mm", "width": "12 mm", **inputs}, {"axis": AXIS})
 
 
+@pytest.mark.validation
 def test_a_parallel_beam_s_lines_are_straight_and_evenly_spaced():
     found = _field(_trace("Beam", 10, 20), lines=5)
     assert found["between"] == pytest.approx(0.2)                                      # a fifth of the light
@@ -49,6 +50,7 @@ def test_a_parallel_beam_s_lines_are_straight_and_evenly_spaced():
     assert inside and all((v["forward"], v["left"]) == pytest.approx((0.1, 0.0), abs=0.006) for v in inside)      # 1 over 10 mm
 
 
+@pytest.mark.validation
 def test_a_lamp_s_lines_are_hyperbolas_about_its_ends():
     """A flat Lambertian lamp's flow lines are the hyperbolas with its ends as foci (Chaves 4.5)."""
     found = _field(_trace("FlatLamp", 2, 6, power="100 mW"), lines=10, end="5 mm", width="8 mm")
@@ -58,6 +60,7 @@ def test_a_lamp_s_lines_are_hyperbolas_about_its_ends():
         assert off and off == pytest.approx([off[0]] * len(off), abs=0.06)
 
 
+@pytest.mark.validation
 def test_the_vectors_are_the_lamp_s_vector_flux():
     lamp = LambertianSegments([((-1.0, 0.0), (1.0, 0.0))])
     found = _field(_trace("FlatLamp", 2, 7), lines=0, vectors=10, end="5 mm", width="4 mm")
@@ -69,6 +72,7 @@ def test_the_vectors_are_the_lamp_s_vector_flux():
         assert (v["forward"], -v["left"]) == pytest.approx((jy / 4.0, jx / 4.0), abs=0.02)
 
 
+@pytest.mark.validation
 def test_lines_stop_where_the_light_is_taken_out():
     stop = call_block("Blocker", {"width": "20 mm", "along": "6 mm", "name": "stop"}, {"axis": AXIS})["entry"]
     found = _field(_trace("Beam", 10, 20, stop), lines=5)

@@ -130,6 +130,7 @@ def lands_on_opposite_edges(bundles, edge_a, edge_b, tol):
 # The RR: rays from E1 land on R2 (the positive control)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_rr_images_e1_onto_r2():
     def make(sc):
         return RRLens(sc, RR["e1"], RR["e2"], RR["r1"], RR["r2"], seed_n_angle_deg=303.3, seed_x_angle_deg=42.7)
@@ -207,6 +208,7 @@ def test_the_xr_takes_its_edge_rays_to_the_receiver_edges():
     assert _worst(rim_dense) < _worst(rim_coarse) / 10.0
 
 
+@pytest.mark.validation
 def test_a_denser_xr_seed_builds():
     """With many seed points, some chains end where no lens point can be reached; such points lie
     beyond the primary, and are left out of it, not an error."""
@@ -244,6 +246,7 @@ def test_the_rx_takes_its_edge_rays_to_the_receiver_edges():
     assert _worst(spline) < _worst(polyline) / 100.0
 
 
+@pytest.mark.validation
 def test_the_rx_accepts_inside_its_angle_and_not_outside():
     """On-axis rays land at the receiver's centre, rays at half the angle halfway to its edge, and
     rays at 1.5 times the angle beyond it."""

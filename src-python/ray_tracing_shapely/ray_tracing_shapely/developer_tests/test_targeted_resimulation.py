@@ -43,6 +43,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import math
 import sys
 from pathlib import Path
@@ -240,6 +241,7 @@ def test_isolated_resimulation_reproduces_the_class():
     return True
 
 
+@pytest.mark.validation
 def test_ray_density_override_increases_samples_and_is_restored():
     """A narrower cone at the SAME ray_density would trace FEWER root rays
     (fan_width_rad / angular_step shrinks); ray_density must be boosted to

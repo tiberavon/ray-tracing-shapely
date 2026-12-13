@@ -56,6 +56,7 @@ def _angles(trace):
     return np.degrees(np.arctan(trace.direction[:, :2] / -trace.direction[:, 2:]))
 
 
+@pytest.mark.validation
 def test_c_k3d_06_on_a_centre_plane_the_pair_is_the_2d_one():
     xs = [-0.83, -0.31, 0.42, 0.71, 1.2]
     scene = Scene()
@@ -76,6 +77,7 @@ def test_c_k3d_06_on_a_centre_plane_the_pair_is_the_2d_one():
         assert angle[0] == pytest.approx(p.theta_out_deg, abs=1e-3) and angle[1] == pytest.approx(0.0, abs=1e-6)
 
 
+@pytest.mark.validation
 def test_c_k3d_06_a_shift_tilts_the_beam_along_it_and_a_turn_tilts_each_cells_its_own_way(pair):
     r = pair.trace(*pair.beam(4000), shift=(0.0, 0.2)).report()
     expected = math.degrees(math.atan(0.2 / pair.focal_length))
@@ -89,6 +91,7 @@ def test_c_k3d_06_a_shift_tilts_the_beam_along_it_and_a_turn_tilts_each_cells_it
     assert turned.kept.all()
 
 
+@pytest.mark.validation
 def test_c_k3d_06_up_to_the_clean_turn_no_more_light_crosses_and_the_beam_widens_with_its_centre_as_bright(pair):
     clean = pair.clean_turn_deg()
     assert clean == pytest.approx(math.degrees((1.0 - pair.fill) / 10.0))
@@ -104,6 +107,14 @@ def test_c_k3d_06_up_to_the_clean_turn_no_more_light_crosses_and_the_beam_widens
     assert still.tally.forward_w + still.lost == pytest.approx(1.0)
     # 1 W over the square of +-10 degrees: the centre's irradiance, at 1 m
     assert still.centre_mw_cm2_1m == pytest.approx(0.1 / (2.0 * math.tan(math.radians(10.0))) ** 2, rel=0.1)
+
+
+def test_c_k3d_06_a_coarse_turn_sweep_has_its_rows(pair):
+    """The form of `rotation_zoom_sweep` on 200 rays (the numbers are the validation test's)."""
+    (row,) = rotation_zoom_sweep(pair, (0.0,), rays=200)
+    assert row.turn_deg == 0.0 and row.tally.rays == 200
+    assert row.kept + row.crosstalk + row.lost == pytest.approx(1.0, abs=1e-12)
+    assert row.rms_deg > 0.0 and row.edge_deg > 0.0 and row.centre_mw_cm2_1m > 0.0
 
 
 def test_c_k3d_06_what_cannot_be_traced_is_refused_and_what_misses_is_lost(pair):

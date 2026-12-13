@@ -60,6 +60,7 @@ def _pair(scene=None, count=3, **kw):
     return periodic_plates(scene or Scene(), ALPHA, BETA, (0.0, 0.0), PITCH, count, 0.005, **kw)
 
 
+@pytest.mark.validation
 def test_c_koh_07_every_cell_is_the_same_and_holds_its_light():
     a, b = _pair()
     layers = LayeredPath(N, *a.faces)
@@ -133,6 +134,7 @@ def pair():
     return _pair()
 
 
+@pytest.mark.validation
 def test_c_koh_07_the_shift_tilts_the_beam_and_inside_the_range_no_light_crosses(pair):
     d = 0.95 * pair[0].clean_shift
     sweep = steering_sweep(*pair, (0.0, d, -d), rays=250)
@@ -148,12 +150,26 @@ def test_c_koh_07_the_shift_tilts_the_beam_and_inside_the_range_no_light_crosses
     assert steering_sweep(*pair, (d,), rays=250).rows[0] == right   # the same rays every time
 
 
+@pytest.mark.validation
 def test_c_koh_07_past_the_range_the_crosstalk_is_the_paraxial_line_and_a_matched_beam_crosses_at_once(pair):
     past = steering_sweep(*pair, (0.4,), rays=250).rows[0]
     assert past.crosstalk_predicted == pytest.approx(0.248, abs=1e-3)
     assert past.crosstalk == pytest.approx(past.crosstalk_predicted, abs=0.03)
     matched = steering_sweep(*pair, (0.1,), beam_half_angle_deg=ALPHA, rays=250).rows[0]
     assert matched.crosstalk_predicted == pytest.approx(0.1) and matched.crosstalk == pytest.approx(0.1, abs=0.03)
+
+
+def test_c_koh_07_a_coarse_sweep_has_its_rows_and_repeats(pair):
+    """The form of a sweep on 20 rays a shift: one row a shift, profiles of the entering light, the same rays
+    every time (the numbers are the validation tests')."""
+    sweep = steering_sweep(*pair, (0.0, 0.1), rays=20, bins=10)
+    assert [r.shift for r in sweep.rows] == [0.0, 0.1] and len(sweep.edges_deg) == 11
+    for r in sweep.rows:
+        assert len(r.profile) == 10 and r.width_deg == r.high_deg - r.low_deg
+        assert r.kept + r.crosstalk + r.lost == pytest.approx(1.0, abs=1e-12)
+    assert steering_sweep(*pair, (0.1,), rays=20, bins=10).rows[0] == sweep.rows[1]
+    d = json.loads(json.dumps(sweep.as_dict()))
+    assert d["beam_half_angle_deg"] == BETA and d["rows"][1]["width_deg"] == sweep.rows[1].width_deg
 
 
 def test_c_koh_07_what_is_not_a_pair_is_not_swept(pair):
@@ -165,6 +181,25 @@ def test_c_koh_07_what_is_not_a_pair_is_not_swept(pair):
             steering_sweep(*args)
 
 
+def test_an_agent_reads_the_pair_s_fill_and_is_told_of_a_missing_half():
+    """The exact parts of `test_an_agent_reads_the_pair_as_it_stands` (its kept share and tilt are that test's)."""
+    scene = Scene()
+    for p in _pair(scene, count=2):
+        scene.add_object(p)
+    xs = [-0.8 + 0.4 * k for k in range(5)]
+    scene.add_object(RaySetSource.from_rays(scene, [(x, 1.0) for x in xs], [(0.0, -1.0)] * 5, [1.0] * 5))
+    agentic.attach(SceneEditor(scene, quick_max_rays=0))
+    try:
+        out = kohler_tools.kohler_report("plate2", measured=True)
+        assert out["status"] == "ok", out
+        assert out["data"]["fill"] == pytest.approx(0.3966, abs=1e-4) and "traced" in out["data"]
+        agentic._editor().scene.remove_object(agentic._editor().scene.objs[0])
+        assert "other half" in kohler_tools.kohler_report("plate2", measured=True)["message"]
+    finally:
+        agentic.detach()
+
+
+@pytest.mark.validation
 def test_an_agent_reads_the_pair_as_it_stands():
     scene = Scene()
     for p in _pair(scene, count=2):

@@ -55,6 +55,7 @@ def test_c_far_01_a_top_hat_gives_its_own_widths_efficiency_and_uniformity():
     assert not m["ring"] and not m["dark_centre"]
 
 
+@pytest.mark.validation
 def test_c_far_01_a_ring_and_a_dark_centre_are_flagged():
     t = _profile(lambda th: math.exp(-((th - 12.0) / 4.0) ** 2))
     m = beam_metrics(t)
@@ -100,6 +101,17 @@ def test_c_far_01_tallies_merge_by_addition():
         FarFieldTally.empty(bin_deg=0.7)
 
 
+def test_c_far_01_the_units_and_identical_chunks_exactly():
+    assert mw_cm2_at_1m(1.0) == pytest.approx(0.1, rel=1e-15)
+    t = _profile(lambda th: math.cos(math.radians(th)) / math.pi)
+    n = chunk_noise([t, t, t])
+    assert n["peak_rel_noise_pct"] == 0.0 and n["curve_noise_pct_of_peak"] == pytest.approx(0.0, abs=1e-12)
+    assert math.isnan(chunk_noise([t])["peak_rel_noise_pct"])
+    th, cut = t.cut_w_sr()
+    assert rms_against(th, cut, th, 3.0 * cut) == pytest.approx(0.0, abs=1e-12)     # peak-normalised
+
+
+@pytest.mark.validation
 def test_c_far_01_units_noise_and_the_comparison_with_a_curve():
     assert mw_cm2_at_1m(1.0) == pytest.approx(0.1)              # 1 W/sr = 1 W/m² at 1 m = 0.1 mW/cm²
     t = _profile(lambda th: math.cos(math.radians(th)) / math.pi)

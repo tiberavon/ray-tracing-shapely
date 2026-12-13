@@ -30,6 +30,7 @@ from ray_tracing_shapely.analysis.fresnel_trade import (MAKINEN_FIG_8_16, Fresne
 from ray_tracing_shapely.optical_elements import manufacturing as mfg
 
 
+@pytest.mark.validation
 def test_the_module_formula_gives_makinens_figure():
     for rings, cost, t, eur_w in MAKINEN_FIG_8_16:
         assert module_eur_per_w(cost, t, 0.05 * 0.05) == pytest.approx(eur_w, rel=0.01), rings

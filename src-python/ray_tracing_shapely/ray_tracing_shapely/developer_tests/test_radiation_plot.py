@@ -46,6 +46,17 @@ def _lambertian(n, seed=3, offset=None):
     return Rayfile(positions=pos, directions=dirs, flux=np.full(n, 2.0 / n))
 
 
+def test_a_point_s_slice_is_its_3d_halves_on_a_few_rays():
+    rf = _lambertian(4_000)
+    pat = radiation_pattern(rf, slice_rayfile(rf, (0.0, 0.0), 0.0, max_offset_mm=0.0), bin_deg=10.0)
+    assert np.allclose(pat.curves["slice"], pat.curves["3d_halves"], rtol=1e-12, atol=1e-12)
+    s = pat.summary()
+    for a in (30.0, 60.0):
+        assert s["within_deg"]["slice"][a] == pytest.approx(s["within_deg"]["3d"][a], abs=1e-12)
+    assert s["skew_share"] == 0.0 and s["flux_unit"] == "W/sr" and set(s["curves"]) >= {"3d_halves", "slice"}
+
+
+@pytest.mark.validation
 def test_a_lambertian_point_and_its_slice():
     rf = _lambertian(400_000)
     pat = radiation_pattern(rf, slice_rayfile(rf, (0.0, 0.0), 0.0, max_offset_mm=0.0), bin_deg=10.0)
@@ -61,6 +72,7 @@ def test_a_lambertian_point_and_its_slice():
     assert s["skew_share"] == 0.0 and s["flux_unit"] == "W/sr"
 
 
+@pytest.mark.validation
 def test_a_slice_of_an_extended_emitter_is_scaled_to_the_whole_flux():
     disc = lambda rng, n: np.c_[2.0 * rng.random(n) - 1.0, 2.0 * rng.random(n) - 1.0, np.zeros(n)]
     rf = _lambertian(300_000, seed=5, offset=disc)

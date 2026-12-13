@@ -159,6 +159,7 @@ def test_mn_takes_the_cone_reflected_at_c_to_r1(rxi):
 # The chain (Figures 9.66-9.69)
 # ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_every_chain_point_keeps_its_optical_path_and_its_law(rxi):
     """Each top point: w2, through the top, reflected at the bottom point it was made from, then at
     the top point to R1 through the cavity, at the path S23. Each bottom point: w4 (from R2 through
@@ -238,6 +239,7 @@ W2_ON_R1 = [0.65, 0.7, 0.75, 0.8, 0.9, 0.95]
 W1_ON_R2 = [0.4, 0.5, 0.6, 0.7, 0.8]
 
 
+@pytest.mark.validation
 def test_the_edge_rays_reach_the_receiver_edges(rxi):
     """The bundle perpendicular to w2 (toward -x) lands on R1, the one perpendicular to w1 on R2,
     over the aperture outside the central shadow and the start's portion."""
@@ -249,6 +251,7 @@ def test_the_edge_rays_reach_the_receiver_edges(rxi):
     assert all(v is not None and abs(v - R2[0]) < 2e-3 for v in on_r2.values()), on_r2
 
 
+@pytest.mark.validation
 def test_the_central_mirror_shades_the_centre(rxi):
     """Light arriving on m_T from outside is reflected away: nothing reaches the receiver."""
     half = rxi.half_aperture
@@ -259,6 +262,7 @@ def test_the_central_mirror_shades_the_centre(rxi):
     assert rxi.mirror_x < 0.5 * half
 
 
+@pytest.mark.validation
 def test_the_rxi_accepts_inside_its_angle_and_not_outside(rxi):
     """Of a bundle filling the aperture, more than half reaches the receiver at 0 and at half the
     acceptance angle (m_T shades the central 36 %; 54 % and 56 % measured), and almost none at

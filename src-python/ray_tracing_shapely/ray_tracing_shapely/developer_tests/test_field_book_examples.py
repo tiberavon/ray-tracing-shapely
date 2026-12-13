@@ -65,6 +65,7 @@ def test_example_4_1():
     assert _from_far(3.0, 0.0, theta) == pytest.approx(2 * 3 * math.sin(theta), rel=1e-9)
 
 
+@pytest.mark.validation
 def test_example_4_2():
     a, gamma, theta = 3.0, math.radians(60), math.radians(10)
     phi = math.pi / 2 - gamma
@@ -78,6 +79,7 @@ def test_example_4_2():
     assert et.etendue_of_beam(a * math.cos(gamma), 10.0).u_2d == pytest.approx(projected, rel=1e-12)
 
 
+@pytest.mark.validation
 def test_example_4_3():
     theta, rim = math.radians(5), math.radians(30)
     # the book's parabola c(phi) = 2 / (1 - cos phi) (cos phi, sin phi): focus at 0, vertex (-1, 0)
@@ -107,6 +109,7 @@ def test_example_4_3():
         assert u == pytest.approx(0.186826, abs=5e-7)
 
 
+@pytest.mark.validation
 def test_example_5_1():
     field = LambertianSegments([[[-0.5, 0.0], [0.5, 0.0]]])
     J = vector_flux(field, (0.5, 0.35))
@@ -114,6 +117,7 @@ def test_example_5_1():
     assert half_angle_deg(field, (0.5, 0.35)) == pytest.approx(35.355, abs=5e-4)
 
 
+@pytest.mark.validation
 def test_example_5_2():
     n, alpha, P, A = 1.5, math.radians(30), (1.0, 1.5), (-1.0, 0.0)
     design = dict(CPC(Scene(), 2.0, 30.0).design_field(), n=n)

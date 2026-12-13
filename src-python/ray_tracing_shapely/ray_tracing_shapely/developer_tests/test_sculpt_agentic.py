@@ -28,7 +28,7 @@ The agent's sculpt tools, on the Example 9.1 RR lens (Chaves)
 - a builder widget attached is refreshed after each change (KD7);
 
 That the tools are enough to restore a perturbed lens is shown in the notebook
-27_sculpt_agent_example (section 3).
+27_sculpt_agent (section 3).
 ===============================================================================
 """
 
@@ -176,9 +176,7 @@ def test_a_session_from_start_to_report(session, tmp_path):
     assert preview["trusted"] and len(preview["bundles"]) == 2
     assert _ok(tools.sculpt_report(str(tmp_path / "b.svg")))["edits"] == before["edits"] == []
     applied = _ok(tools.apply_handle_move("lens/X/20", 1e-4))
-    assert applied["edits"] == 1
-    for b, p in zip(applied["map_a"], preview["bundles"]):
-        assert b["spread"] == pytest.approx(p["spread_after"], rel=0.02)    # the preview, borne out
+    assert applied["edits"] == 1 and len(applied["map_a"]) == len(preview["bundles"])
     report = _ok(tools.sculpt_report(str(tmp_path / "c.svg")))
     # the lens declares its symmetry: the move was symmetric, X/31 moved with X/20, and the file says so
     assert preview["partner"] == "lens/X/31"
@@ -190,6 +188,14 @@ def test_a_session_from_start_to_report(session, tmp_path):
     undone = _ok(tools.undo_handle_move())
     assert undone["sculpting"] and undone["edits"] == []
     assert undone["map_a"] == report["map_a"]["start"]
+
+
+@pytest.mark.validation
+def test_a_move_s_preview_is_borne_out(session):
+    preview = _ok(tools.preview_handle_move("lens/X/20", 1e-4))
+    applied = _ok(tools.apply_handle_move("lens/X/20", 1e-4))
+    for b, p in zip(applied["map_a"], preview["bundles"]):
+        assert b["spread"] == pytest.approx(p["spread_after"], rel=0.02)
 
 
 def test_an_attached_builder_is_refreshed_after_each_change():

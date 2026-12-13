@@ -138,6 +138,7 @@ class Inflated(Counting):
                 for k in range(config["chunks"])]
 
 
+@pytest.mark.validation
 def test_c_flow_04_a_sweep_says_when_its_budgets_were_inflated(tmp_path):
     ex = LocalProcessExecutor(tmp_path / "jobs")
     with SweepStore(tmp_path / "s.sqlite") as store:

@@ -70,6 +70,7 @@ def _through(flow, path, width="3 mm", length="3 mm"):
     flow.provide_profile()
 
 
+@pytest.mark.validation
 def test_the_table_of_a_four_die_emitter(tmp_path):
     path = _four_dies(tmp_path / "dies.TM25RAY")
     flow = RayfileSlicingFlow(tmp_path / "runs", render_svg=False)

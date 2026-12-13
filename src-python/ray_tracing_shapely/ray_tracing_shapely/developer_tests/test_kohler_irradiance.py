@@ -25,7 +25,7 @@ eq. 12.7, Fig. 12.37-12.44), `C-KOH-02` and `C-KOH-03`
 - the refusals, and the scene-file round trip the measuring tools rely on.
 
 That it keeps the smooth lens's pattern, and its shape as a source moves, is
-shown, traced, in the notebook 32_kohler_optics_example (section 4).
+shown, traced, in the notebook 32_kohler_optics (section 4).
 
 The smooth lens is `test_irradiance_lens.py`'s: an emitter 0.5 wide, a flat
 receiver 6 wide 6 above it, a uniform irradiance.
@@ -98,6 +98,7 @@ def test_u3_from_the_eikonals_is_the_strings_to_the_sampled_wavefronts(lens):
         assert strings == pytest.approx(c.u3, abs=1e-7)              # 2e-8 measured: the polylines' chords
 
 
+@pytest.mark.validation
 def test_the_channels_keep_their_etendue_and_take_most_of_the_smooth_lenss(lens):
     r = lens.report()
     assert r["stopped"] == "min_share" and len(r["channels"]) == 5

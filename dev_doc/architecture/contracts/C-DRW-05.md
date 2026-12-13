@@ -1,6 +1,6 @@
 ---
 id: C-DRW-05
-title: The material callout is complete: type, manufacturer and grade, with the fixed notes (no substitution without written approval, no regrind)
+title: 'The material callout is complete: type, manufacturer and grade, with the fixed notes (no substitution without written approval, no regrind)'
 parties:
   provides: manufacturability (drawing_spec.MaterialCallout, drawing_spec.validate_drawing)
   relies:   the drawing's material note; the moulder

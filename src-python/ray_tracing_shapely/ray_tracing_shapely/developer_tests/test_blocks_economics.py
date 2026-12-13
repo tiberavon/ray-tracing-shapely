@@ -249,6 +249,7 @@ def test_an_agent_gets_a_summary_and_a_handle(scene):
     assert cost["status"] == "ok"
 
 
+@pytest.mark.validation
 def test_a_graph_estimates_the_tolerances_as_many_traces():
     from ray_tracing_shapely.graph.runner import GraphRunner
     runner = GraphRunner()

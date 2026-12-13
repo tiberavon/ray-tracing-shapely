@@ -145,4 +145,4 @@ sun (its spot moves, about a fifth of the light).
 
 **Checked by.** `test_kohler_optic.py`, `test_kohler_irradiance.py`, `test_kohler_mirrors.py`, `test_kohler_rx.py`. The Köhler RX's
 pattern as the sun moves is not a test: it is traced and asserted in the
-notebook `32_kohler_optics_example` (section 8).
+notebook `32_kohler_optics` (section 8).

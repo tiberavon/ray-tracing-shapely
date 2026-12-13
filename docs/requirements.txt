@@ -1,5 +1,7 @@
 sphinx>=8
-myst-parser>=4
+# MyST markdown, and notebooks rendered with the outputs they were stored with (never executed
+# here: the validation section shows the release run's outputs). It brings myst-parser.
+myst-nb>=1.1
 furo
 sphinx-design
 # The package itself, for autodoc.

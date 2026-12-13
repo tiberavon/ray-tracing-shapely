@@ -122,6 +122,7 @@ def test_c_drw_02_every_optical_face_and_only_those():
         _spec(lens, datums=({"letter": "B", "span": "FLANGE"},))
 
 
+@pytest.mark.validation
 def test_c_drw_02_the_simplest_kind_and_a_fit_outside_refused():
     prof = profile_of(_singlet())
     z = 12.0 ** 2 / (2 * R)

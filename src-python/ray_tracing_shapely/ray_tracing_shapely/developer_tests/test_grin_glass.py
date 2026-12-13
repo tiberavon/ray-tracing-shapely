@@ -111,6 +111,15 @@ def test_steppers_follow_the_interface():
     assert opl == pytest.approx(7.5, abs=1e-13)
 
 
+def test_c_grin_04_upstream_s_euler_steps_are_each_one_step_long():
+    y, slope, _, segs = _slab('euler', 4)
+    steps = [math.dist((x.p1['x'], x.p1['y']), (x.p2['x'], x.p2['y'])) for x in segs if x.interaction_type == 'grin']
+    assert len(steps) == 50 and steps.count(min(steps)) == 1                 # a shorter last one, to the face
+    assert all(v == pytest.approx(4.0, abs=1e-12) for v in steps if v != min(steps))
+    assert y < 0.0 and slope < 0.0                                         # bent toward the axis and past it
+
+
+@pytest.mark.validation
 def test_c_grin_04_rk4_slab_matches_trace_grin_to_fourth_order():
     """Exit point, exit direction (Snell with the trace's momentum) and optical path, as trace_grin's;
     the error falls as h⁴ (h 2 -> 4: about 16 times)."""

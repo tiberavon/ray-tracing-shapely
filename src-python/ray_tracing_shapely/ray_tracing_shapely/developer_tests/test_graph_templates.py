@@ -104,6 +104,7 @@ def test_each_fills_its_cell():
     assert {k: e.table().cell[k] for k in cells} == cells == {"optic": (1, 0), "light": (1, column_of("Beam")[0])}
 
 
+@pytest.mark.validation
 def test_a_lens_has_the_detector_at_its_focus():
     e = _begun()
     _ok(e, "choose", id="optic", block="SingletLens")
@@ -115,6 +116,7 @@ def test_a_lens_has_the_detector_at_its_focus():
     assert _reading(e)["share"] == pytest.approx(0.96 ** 2, abs=2e-3)          # 4 % lost at each face
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("first", ["light", "optic"])
 def test_a_concentrator_is_lit_through_its_opening_and_read_at_its_receiver(first):
     e = _begun()
@@ -298,6 +300,7 @@ def test_a_pair_of_plates_fills_the_optic_s_blank_by_one_wire():
     assert {"from": "optic.entries"} in entries and {"from": "optic.entry"} not in entries
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("name, share", [("sms_rr", 0.91), ("sms_rx", 0.96 * 11 / 12), ("sms_xr", 1 - 14 / 42), ("sms_xx", 1 - 4.27 / 5.9),
                                          ("sms_rxi", None)])
 def test_an_sms_optic_s_template_runs_whole(name, share):

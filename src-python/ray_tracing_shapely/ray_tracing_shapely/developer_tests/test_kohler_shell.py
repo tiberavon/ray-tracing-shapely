@@ -90,6 +90,7 @@ def test_each_channel_keeps_its_paths_and_three_equal_etendues():
         assert math.dist(ch.bottom[-1].p, ch.q2) < 1e-12 and math.dist(ch.top[-1].p, ch.p2) < 1e-12
 
 
+@pytest.mark.validation
 def test_the_march_goes_around_the_emitter_and_stops_on_its_rule():
     march = march_shell((E1, E2), P0, Q0, N)
     chs = march.channels
@@ -140,6 +141,20 @@ def _traced(xs, shell=True):
     return apparent_origins(scene, E1, E2, exclude_within=1.9 if shell else 0.0).summary()
 
 
+def test_the_apparent_origins_of_a_coarse_trace():
+    """The form of `apparent_origins` on a coarse trace (the numbers are the validation test's)."""
+    scene = Scene()
+    scene.ray_density = 1
+    scene.add_object(ShellMixer(scene, E1, E2, P0, Q0, 0.01, name="shell", partial_reflect=False))
+    scene.add_object(PointSource(scene, {"x": 0.3, "y": 1e-3, "brightness": 0.5}))
+    seen = apparent_origins(scene, E1, E2, exclude_within=1.9)
+    assert len(seen.positions) == len(seen.powers) > 0 and seen.length == pytest.approx(E2[0] - E1[0])
+    s = seen.summary(bins=6)
+    assert set(s) == {"inside", "mean", "spread", "uniform_spread", "profile"} and len(s["profile"]) == 6
+    assert 0.0 <= s["inside"] <= 1.0 and s["uniform_spread"] == pytest.approx(seen.length / math.sqrt(12.0))
+
+
+@pytest.mark.validation
 def test_traced_a_point_of_the_emitter_appears_as_all_of_it():
     centred, moved = _traced(0.0), _traced(0.3)
     for s in (centred, moved):

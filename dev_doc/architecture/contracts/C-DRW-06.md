@@ -1,6 +1,6 @@
 ---
 id: C-DRW-06
-title: No drawing without a physical scale: drawing.json is in mm, and its scale (mm per design unit, with the length it came from) is required
+title: 'No drawing without a physical scale: drawing.json is in mm, and its scale (mm per design unit, with the length it came from) is required'
 parties:
   provides: manufacturability (drawing_spec.PartDrawingSpec, drawing_spec.validate_drawing)
   relies:   every length on the drawing and in the solid, which multiply the profile by the scale

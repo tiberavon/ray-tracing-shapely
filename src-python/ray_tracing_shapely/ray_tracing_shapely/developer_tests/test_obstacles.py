@@ -131,11 +131,13 @@ def _traced_share(blockers, a, b, width=2.0, density=5.0):
     return crossed / emitted["die"]
 
 
+@pytest.mark.validation
 def test_the_etendue_past_an_obstacle_is_the_traced_share():
     U = et.etendue_strings((F, G), TARGET, obstacles=CASES["centred segment"]).U
     assert _traced_share([CASES["centred segment"][0]], *TARGET) == pytest.approx(U / 4.0, rel=0.003)
 
 
+@pytest.mark.validation
 def test_the_kohler_shadow():
     """Application 7.5: a die of 1, the primary's aperture of 6 at 5, a centred secondary at 4."""
     die, aperture = ((-0.5, 0.0), (0.5, 0.0)), ((-3.0, 5.0), (3.0, 5.0))
@@ -149,6 +151,7 @@ def test_the_kohler_shadow():
     assert traced == pytest.approx(total * (1 - shadow[1.0]) / 2.0, rel=0.003)
 
 
+@pytest.mark.validation
 def test_the_gap():
     """Application 7.3: a die of 1; the reflector starts at rim points 0.3 out and 1 up; the light
     under them leaves through the windows there, and the mirror starts on the flow line through

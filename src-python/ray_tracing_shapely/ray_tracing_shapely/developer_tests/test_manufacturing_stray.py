@@ -52,6 +52,7 @@ TIR_RECEIVER = [[100.0, 60.0], [100.0, -60.0]]
 
 # --- scatter (C-MFG-13) ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_schaubs_worked_example():
     t = mfg.tis(40.0, 0.45, 1.5354)
     assert round(100 * t, 4) == 0.0894
@@ -73,6 +74,15 @@ def test_the_harvey_bsdf_integrates_to_its_tis():
         assert mfg.harvey_bsdf(0.0, b0, 0.01, s) == pytest.approx(b0)
 
 
+def test_the_abg_form_at_slope_minus_two_and_its_lobe_elsewhere():
+    t = mfg.tis(40.0, 0.45, 1.5354)
+    same = mfg.abg_from_harvey(mfg.harvey_b0(t, 0.01, -2.0), 0.01, -2.0)
+    assert same.max_ratio == pytest.approx(1.0, abs=1e-12)
+    c = mfg.abg_from_harvey(mfg.harvey_b0(t, 0.01, -1.5), 0.01, -1.5)
+    assert (c.l0, c.g) == (0.01, 1.5) and c.max_ratio > 1.0 and c.tis_abg < c.tis_harvey
+    assert json.loads(json.dumps(c.as_dict()))["abg"]["g"] == 1.5
+
+@pytest.mark.validation
 def test_the_abg_form_is_harveys_only_at_slope_minus_two():
     t = mfg.tis(40.0, 0.45, 1.5354)
     same = mfg.abg_from_harvey(mfg.harvey_b0(t, 0.01, -2.0), 0.01, -2.0)
@@ -201,6 +211,7 @@ def flange():
     return s, stray_scan(s, TIR_RECEIVER)
 
 
+@pytest.mark.validation
 def test_the_flange_tir_path_is_found_and_ranked(flange):
     s, sc = flange
     assert sc.closes
@@ -257,6 +268,22 @@ def test_critical_and_illuminated_faces():
         critical_illuminated(s, PC_RECEIVER, field_deg=0.0)
 
 
+
+def test_an_ar_coating_is_costed_and_the_finishes_restored():
+    s = _pc_scene(0.5)
+    lens = s.get_object_by_name("pc")
+    saved = dict(getattr(lens, "edge_finishes", None) or {})
+    m = mitigate(s, PC_RECEIVER, "pc", ("S1", "S2"), "ar", moulding=0.5)
+    assert m.coating["eur_per_piece"] == pytest.approx(coating_cost(0.5, cost_inputs()), rel=1e-12)
+    assert "8.9" in m.coating["source"] and "ar on pc" in m.describe() and "coating:" in m.describe()
+    assert dict(lens.edge_finishes or {}) == saved and m.as_dict()["coating"] == m.coating
+    assert m.removed and f"  {len(m.removed)} stray paths removed, each below" in m.describe(top=0)
+    assert mitigate(s, PC_RECEIVER, "pc", "S1", "ar", before=m.before).coating is None    # no moulding: no cost
+    with pytest.raises(StrayError, match="no element"):
+        mitigate(s, PC_RECEIVER, "nope", "S1", "black")
+
+
+@pytest.mark.validation
 def test_an_ar_coating_with_its_gain_and_cost():
     s = _pc_scene(1.0)
     m = mitigate(s, PC_RECEIVER, "pc", ("S1", "S2"), "ar", moulding=0.5)

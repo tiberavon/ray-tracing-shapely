@@ -45,6 +45,7 @@ A, B = np.array([1.5, 0.0]), np.array([4.5, 8.0])
 CONE = np.linspace(A, B, 21)
 
 
+@pytest.mark.validation
 def test_c_mfg_20_a_conical_shell_is_pappus_closed_form():
     shell = reflector_shell(CONE, SCALE, light_point=(0.0, 4.0), generator=AXIS, wall_mm=2.0)
     length = float(np.linalg.norm(B - A))
@@ -76,6 +77,7 @@ def test_c_mfg_20_a_shell_is_costed_with_its_metallisation():
     assert len(planar) == 2                                           # the two ends; the face and back are curves
 
 
+@pytest.mark.validation
 def test_c_mfg_20_the_wall_map_leaves_the_shells_ends_out():
     cpc = CPC(Scene(), 3.0, 30.0)
     shell = reflector_shell([cpc.mirrors[1]], SCALE, light_point=(0.0, 4.0), generator=AXIS, wall_mm=2.0)
@@ -107,6 +109,25 @@ def test_c_mfg_20_refusals():
         curve_points([object()])
 
 
+def test_c_mfg_20_a_filled_back_takes_a_trough_or_a_cusp_and_refuses_the_rest():
+    t = np.linspace(math.pi, 2 * math.pi, 31)
+    trough = np.c_[5.0 * np.cos(t), 5.0 + 5.0 * np.sin(t)]
+    shell = reflector_shell(trough, SCALE, light_point=(0.0, 5.0), generator=Extrude(60.0), wall_mm=2.0, back="filled")
+    assert mfg.volume_mass(shell.part(), SCALE).volume_mm3 > 0
+    cusp = np.array([[-5.0, 10.0], [-1.0, 0.0], [0.0, 3.0], [1.0, 0.0], [5.0, 10.0]])
+    with pytest.raises(mfg.ManufacturingError, match="folds"):
+        reflector_shell(cusp, SCALE, light_point=(0.0, 8.0), generator=Extrude(60.0), wall_mm=2.0)
+    filled = reflector_shell(cusp, SCALE, light_point=(0.0, 8.0), generator=Extrude(60.0), wall_mm=2.0,
+                             back="filled")
+    assert mfg.volume_mass(filled.part(), SCALE).volume_mm3 > 0
+    with pytest.raises(mfg.ManufacturingError, match="'offset' or 'filled'"):
+        reflector_shell(cusp, SCALE, light_point=(0.0, 8.0), generator=Extrude(60.0), back="solid")
+    with pytest.raises(mfg.ManufacturingError, match="do not enclose a region"):
+        reflector_shell(np.array([[-5.0, 0.0], [0.0, 0.0], [5.0, 0.0]]), SCALE, light_point=(0.0, 5.0),
+                        generator=Extrude(60.0), back="filled")
+
+
+@pytest.mark.validation
 def test_c_mfg_20_a_filled_back_is_the_trough_grown_by_its_wall():
     t = np.linspace(math.pi, 2 * math.pi, 181)
     trough = np.c_[5.0 * np.cos(t), 5.0 + 5.0 * np.sin(t)]            # a half circle, open at the top

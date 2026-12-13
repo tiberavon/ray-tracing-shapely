@@ -41,6 +41,7 @@ def _share(glass, at, half, **beam):
     return call_block("detector_reading", {"trace": call_block("trace", {"scene": scene})["trace"], "detector": "screen"})["reading"]["share"]
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("formula", ["1.5 sech(0.03 y)", "1.5/cosh(0.03*y)", r"\frac{1.5}{\cosh(0.03\cdot y)}"])
 def test_parallel_light_meets_a_quarter_wave_into_a_sech_slab(formula):
     meets = math.pi / 2 / 0.03
@@ -49,6 +50,7 @@ def test_parallel_light_meets_a_quarter_wave_into_a_sech_slab(formula):
     assert _share(glass, meets - 2.0, 0.02) < 0.2
 
 
+@pytest.mark.validation
 def test_a_luneburg_ball_brings_parallel_light_to_its_far_side():
     ball = _glass("CircleGrinGlass", refIndexFn="sqrt(2 - (x^2 + y^2)/20^2)")
     assert _share(ball, 20.01, 0.05) == pytest.approx(1.0, abs=0.02)

@@ -65,6 +65,7 @@ def lens(flat):
     return design_seeded_lens_3d(*FRONTS, N, seed, T, seeds=5, skin=3)
 
 
+@pytest.mark.validation
 def test_c_sms3d_04_in_the_plane_y_0_the_centre_rib_is_the_2d_chain(lens, flat):
     assert lens.S == pytest.approx(flat.S_A, abs=1e-12) and flat.S_B == pytest.approx(flat.S_A, abs=1e-12)
     rib = lens.ribs[0]

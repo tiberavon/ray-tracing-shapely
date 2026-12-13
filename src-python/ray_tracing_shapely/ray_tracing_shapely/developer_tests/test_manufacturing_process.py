@@ -95,6 +95,7 @@ def _face_points(glass, label, count=401):
 # --- the changes ----------------------------------------------------------------------------------
 
 
+@pytest.mark.validation
 def test_a_scale_keeps_every_face_kind():
     rr = _rr()
     p0 = profile_of(rr)
@@ -146,6 +147,7 @@ def test_each_step_carries_its_constants():
     assert lens.refIndex == pytest.approx(_rr().refIndex + t.errors[0].value)
 
 
+@pytest.mark.validation
 def test_a_sink_has_its_depth_and_shape():
     pc = _pc()
     scale = PhysicalScale.from_lengths("thickness", "16.5 mm", 16.5)
@@ -193,6 +195,7 @@ def test_the_design_is_untouched_and_the_refusals():
 # --- mould compensation -----------------------------------------------------------------------------
 
 
+@pytest.mark.validation
 def test_compensation_from_a_measured_sink():
     s = Scene()
     design = SculptedGlass(s, BASE, [], name="rr")
@@ -207,6 +210,47 @@ def test_compensation_from_a_measured_sink():
     declare(insert, Revolve((0, 0), (0, 1)))
     again = insert_correction(design, "X", _face_points(apply_process(insert, st, s), "X") * MM, MM)
     assert again.rms_mm < 0.02 * first.rms_mm
+    with pytest.raises(ManufacturingError, match="crosses none"):
+        insert_correction(design, "X", [[100.0, 100.0], [101.0, 100.0]], MM)
+    with pytest.raises(ManufacturingError, match="not a spline"):
+        insert_correction(design, "RIM", [[0.0, 0.0], [1.0, 0.0]], MM)
+
+
+def test_the_process_steps_exactly():
+    """The exact parts of the scale, sink and compensation tests (their fitted radii, sampled depths and residual
+    shares are the validation tests')."""
+    rr, pc = _rr(), _pc()
+    p0 = profile_of(rr)
+    p1 = _scaled(p0, 0.99, (0.0, 0.0))
+    for a, b in zip(p0["spans"][0]["curve"]["points"], p1["spans"][0]["curve"]["points"]):
+        assert b == pytest.approx([0.99 * a[0], 0.99 * a[1]], abs=1e-12)
+    circle = profile_of(apply_process(pc, shrink(0.01, source="test"), Scene()))["spans"][2]["curve"]
+    assert circle["type"] == "circle" and circle["radius"] == pytest.approx(0.99 * 21.6, rel=1e-9)
+    asph = {"spans": [{"curve": {"type": "asphere", "vertex": [0.0, 0.0], "axis": [1.0, 0.0], "radius": 10.0,
+                                 "conic": -0.5, "coefficients": [0.0, 1e-4, -2e-6]}}], "points": [[0.0, 0.0]]}
+    out = _scaled(asph, 1.2, (0.0, 0.0))["spans"][0]["curve"]
+
+    def sag(c, h):
+        cv = 1.0 / c["radius"]
+        z = cv * h * h / (1 + math.sqrt(1 - (1 + c["conic"]) * cv * cv * h * h))
+        return z + sum(a * h ** (2 * (j + 1)) for j, a in enumerate(c["coefficients"]))
+    for h in (0.5, 2.0, 4.0):                                # the scaled sag at the scaled height
+        assert sag(out, 1.2 * h) == pytest.approx(1.2 * sag(asph["spans"][0]["curve"], h), rel=1e-12)
+    scale = PhysicalScale.from_lengths("thickness", "16.5 mm", 16.5)
+    st = sink_at_cooling_wall(pc, 1.05, "S1", scale, source="[web] the PC study")
+    assert st.errors[0].at == pytest.approx((0.0, 0.0), abs=1e-6) and "cooling wall" in st.note
+    glass = apply_process(pc, st, Scene())
+    after = profile_of(glass)
+    assert after["spans"][0]["curve"]["type"] == "spline" and after["spans"][2]["curve"] == profile_of(pc)["spans"][2]["curve"]
+    sunk = apply_process(rr, sink(0.1, "X", MM, source="test"), Scene())
+    c = np.array(profile_of(sunk)["spans"][2]["curve"]["points"])
+    assert c[len(c) // 2][1] - _face_points(rr, "X")[200][1] == pytest.approx(0.1 / MM, rel=1e-6)
+    s = Scene()
+    design = SculptedGlass(s, BASE, [], name="rr")
+    declare(design, Revolve((0, 0), (0, 1)))
+    part = apply_process(design, sink(0.05, "X", MM, source="test"), s)
+    first = insert_correction(design, "X", _face_points(part, "X") * MM, MM)
+    assert first.pv_mm > 0.0 and first.rms_mm > 0.0 and all(e["kind"] == "position" and e["delta"] >= -1e-12 for e in first.edits)
     with pytest.raises(ManufacturingError, match="crosses none"):
         insert_correction(design, "X", [[100.0, 100.0], [101.0, 100.0]], MM)
     with pytest.raises(ManufacturingError, match="not a spline"):
@@ -248,15 +292,19 @@ def scale_effect():
     return process_effect(_pc_scene(DENSITY), "pc", PC_RECEIVER, shrink(0.01, source="test"), bins=20)
 
 
-def test_a_prediction_comes_with_its_retrace(scale_effect):
-    d = scale_effect.as_dict()
-    assert d["noise"]["density"] == pytest.approx(DENSITY * 1.13)
+SMALL_DENSITY = 0.5                                                   # the form of a result, not its noise
+
+
+def test_a_prediction_comes_with_its_retrace():
+    d = process_effect(_pc_scene(SMALL_DENSITY), "pc", PC_RECEIVER, shrink(0.01, source="test"), bins=20).as_dict()
+    assert d["noise"]["density"] == pytest.approx(SMALL_DENSITY * 1.13)
     for row in d["rows"]:
         assert set(row) >= {"predicted", "retraced", "error", "noise", "within_noise"}
         assert row["predicted"]["pattern"] and row["retraced"]["pattern"]
     assert d["step"]["constants"][0]["source"] == "test"
 
 
+@pytest.mark.validation
 def test_a_uniform_scale_is_predicted_within_the_trace_noise(scale_effect):
     for r in scale_effect.rows:
         assert r.retraced_shape > 3 * r.noise_shape                         # a change the trace can see

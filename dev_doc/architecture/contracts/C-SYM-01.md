@@ -2,7 +2,7 @@
 id: C-SYM-01
 title: Every symmetry constraint a designed element declares holds on it as built, and the optical paths its construction takes as equal by symmetry are equal when traced
 parties:
-  provides: nonimaging_design (the designed elements' symmetry(): RRLens, RXConcentrator, XRConcentrator, RXIOpticDirect, DomeOverMirror, DTIRCPrism, the flow-line mirrors CPC, Trumpet and CEC; build_angle_transformer's returned symmetry)
+  provides: 'nonimaging_design (the designed elements'' symmetry(): RRLens, RXConcentrator, XRConcentrator, RXIOpticDirect, DomeOverMirror, DTIRCPrism, the flow-line mirrors CPC, Trumpet and CEC; build_angle_transformer''s returned symmetry)'
   relies:   the export to a solid of revolution (C-SYM-03), sculpting a symmetric glass, and whatever takes a shortcut only where symmetry holds
 binds: nonimaging_design (symmetry.py, rr_lens.py, rx_concentrator.py, xr_concentrator.py, rxi_direct.py, dome_over_mirror.py, dtirc.py, angle_transformer.py, flowline/base.py)
 port: null

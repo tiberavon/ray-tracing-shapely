@@ -2,7 +2,7 @@
 id: C-ZOOM-01
 title: A reflector in nested sections is placed by one travel, by the mirror-splitting rule; a placement that cuts one wall through another is refused, the outer section's lit test is the chain's steepest ray against its wall, and the walls go to a scene as 2D mirrors and through a sheet profile to 3D
 parties:
-  provides: nonimaging_design (optical_elements.mirrors.nested_reflector: Section, NestedReflector, Placement, NestingError, sections_from_profile)
+  provides: 'nonimaging_design (optical_elements.mirrors.nested_reflector: Section, NestedReflector, Placement, NestingError, sections_from_profile)'
   relies:   a zoom luminaire's sweep over its travel (the 37_ notebooks); export_sheet_profile and mirrors_from_sheet_profile (C-PROFILE-01, C-BRIDGE-15) for the 3D scene
 binds: nonimaging_design (optical_elements/mirrors/nested_reflector.py)
 port: null

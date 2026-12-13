@@ -177,6 +177,7 @@ def test_a_slab_gives_its_thickness_and_a_disc_its_diameter():
     assert mfg.cooling_wall(_disc(1.0), two, max_sag=1e-6).wall_mm == pytest.approx(4.0, rel=1e-5)
 
 
+@pytest.mark.validation
 def test_the_rxi_cooling_wall_is_its_ring(rxi):
     w = mfg.cooling_wall(rxi, MM)
     assert round(w.diameter, 3) == 2.285 and round(abs(w.centre[0]), 2) == 2.56          # F9
@@ -283,6 +284,7 @@ def test_planarity_is_sag_over_chord():
     assert all(f.ratio == 0.0 for f in flat) and {f.label for f in flat} >= {"West Edge", "East Edge"}
 
 
+@pytest.mark.validation
 def test_demould_finds_an_undercut_and_the_mould_halves():
     box = Outline(_pts((0, 0), (4, 0), (4, 2), (0, 2)))
     d = mfg.demould(box, (0, 1))
@@ -300,6 +302,7 @@ def test_demould_finds_an_undercut_and_the_mould_halves():
         mfg.demould(c)
 
 
+@pytest.mark.validation
 def test_the_gate_edge_and_the_flow_restriction(rxi):
     slab = _slab(2.0)
     g = mfg.gate_edge(slab, MM, (1.0, 5.0))

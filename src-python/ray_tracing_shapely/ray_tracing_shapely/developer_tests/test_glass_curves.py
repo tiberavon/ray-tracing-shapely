@@ -180,6 +180,7 @@ def test_a_hyperbolic_face_focuses_collimated_light_exactly():
     assert max(sphere) - min(sphere) > 1.0          # the sphere's aberration, for contrast
 
 
+@pytest.mark.validation
 def test_a_spline_face_converges_to_the_conic_and_a_polyline_does_not():
     spreads = {}
     for knots in (9, 33, 65):

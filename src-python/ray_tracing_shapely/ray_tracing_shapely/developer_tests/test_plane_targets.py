@@ -118,6 +118,7 @@ def _fan_profile(law_dim, D=10.0, tm=math.radians(40.0), n=4000, bins=20):
     return s - X, E, I0
 
 
+@pytest.mark.validation
 def test_c_plane_02_a_fan_with_the_2d_law_lights_a_line_and_the_3d_law_does_not():
     x, E, I0 = _fan_profile(2)
     assert E.max() / E.min() - 1.0 < 0.02                        # 4000 rays in 20 bins: binning only

@@ -37,6 +37,7 @@ def _point(x=0.0):
     return ("PointSource", {"position": [x, 0.001], "name": "point"})
 
 
+@pytest.mark.validation
 def test_a_bare_point_seems_to_be_where_it_is():
     read = _seen(_traced(_point(0.3)))
     assert read["middle"] == pytest.approx(0.3, abs=1e-6) and read["wide"] < 0.01 and read["nearest"] == pytest.approx(0.001, abs=1e-6)
@@ -44,12 +45,14 @@ def test_a_bare_point_seems_to_be_where_it_is():
     assert sum(p["light"] for p in read["parts"][7:9]) == pytest.approx(10)       # at the edge of two of the ten
 
 
+@pytest.mark.validation
 def test_plus_is_to_the_right_of_the_light_whichever_way_it_goes():
     axis = call_block("axis", {"point": [0, 0], "direction": [0, -1]})["axis"]      # down: its right is -x
     read = call_block("seems_from", {"trace": _traced(_point(0.3)), "axis": axis, "seen_from": "9 mm", "width": "1 mm"})
     assert read["middle"] == pytest.approx(-0.3, abs=1e-3)
 
 
+@pytest.mark.validation
 def test_behind_a_lens_it_seems_to_be_at_the_lens_s_picture_of_it():
     lens = ("IdealLens", {"p1": [-9, 4], "p2": [9, 4], "focalLength": "8 mm"})      # 4 mm from it: 8 mm back, twice as big
     read = _seen(_traced(_point(0.3), lens), angle="30 deg")
@@ -57,6 +60,7 @@ def test_behind_a_lens_it_seems_to_be_at_the_lens_s_picture_of_it():
     assert _seen(_traced(_point(0.3), lens), angle="30 deg", at="-4 mm")["middle"] == pytest.approx(0.6, abs=0.01)
 
 
+@pytest.mark.validation
 def test_parallel_light_seems_to_come_from_far_away_and_an_eye_sees_what_passes_it():
     trace = _traced(("Beam", {"p1": [2, 0], "p2": [-2, 0]}))
     read = _seen(trace, width="4 mm")
@@ -64,6 +68,7 @@ def test_parallel_light_seems_to_come_from_far_away_and_an_eye_sees_what_passes_
     assert _seen(trace, width="4 mm", eye="1 mm")["seen"] == pytest.approx(0.25, abs=0.02)
 
 
+@pytest.mark.validation
 def test_through_a_shell_mixer_a_point_seems_as_wide_as_the_lamp():
     shell = ("ShellMixer", {"e1": [-0.5, 0], "e2": [0.5, 0], "p0": [0, 2], "q0": [0, 2.6], "blend_width": "0.01 mm", "partial_reflect": False})
     read = _seen(_traced(_point(0.3), shell))

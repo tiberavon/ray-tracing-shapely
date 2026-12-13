@@ -83,6 +83,7 @@ def test_the_disk_field_is_the_book_formula_and_its_flux_is_the_etendue():
     assert f3.disk_half_angle_deg(D, 1.0) == pytest.approx(45.0)
 
 
+@pytest.mark.validation
 def test_the_disk_etendue_is_the_view_factor_counted_from_rays():
     rng = np.random.default_rng(7)
     k = 400_000
@@ -100,6 +101,7 @@ def test_the_disk_etendue_is_the_view_factor_counted_from_rays():
         assert abs(share - expected) < 4 * sigma, (rho, h, share, expected)
 
 
+@pytest.mark.validation
 def test_check_10_the_disk_lines_are_the_strips_hyperbolas_and_its_magnitude_is_not():
     strip = LambertianSegments([[[-D, 0.0], [D, 0.0]]])
     ratios = []
@@ -115,6 +117,22 @@ def test_check_10_the_disk_lines_are_the_strips_hyperbolas_and_its_magnitude_is_
         assert line.stopped == "length" and max(v) - min(v) < 1e-9, (start, max(v) - min(v))
     back = f3.disk_flow_line(D, (0.5, 0.5), step=0.01, max_length=6.0, direction="backward")
     assert back.stopped == "source" and back.points[-1][1] < 0.02
+
+
+def test_check_10_a_coarse_disk_flow_line_keeps_its_hyperbola_and_bad_starts_are_refused():
+    for start in ((0.5, 0.5), (1.8, 0.3)):
+        line = f3.disk_flow_line(D, start, step=0.05, max_length=1.0)
+        v = [math.dist(p, (-D, 0.0)) - math.dist(p, (D, 0.0)) for p in line.points]
+        assert (line.stopped, len(line.points)) == ("length", 21) and max(v) - min(v) < 1e-7
+    back = f3.disk_flow_line(D, (0.5, 0.5), step=0.05, max_length=6.0, direction="backward")
+    assert back.stopped == "source" and all(p[1] > 0.0 for p in back.points)
+    assert back.as_dict()["points"][0] == [0.5, 0.5] and back.as_dict()["length"] == back.length
+    with pytest.raises(f3.Field3DError, match="direction"):
+        f3.disk_flow_line(D, (0.5, 0.5), direction="sideways")
+    with pytest.raises(f3.Field3DError, match="in front of the disk"):
+        f3.disk_flow_line(D, (0.5, 0.0))
+    with pytest.raises(f3.Field3DError):
+        f3.disk_flow_line(D, (0.5, 0.5), step=0.0)
 
 
 def test_check_11_a_troughs_etendue_is_the_sections_over_p3():

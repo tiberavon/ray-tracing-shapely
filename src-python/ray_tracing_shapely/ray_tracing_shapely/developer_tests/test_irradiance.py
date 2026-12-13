@@ -41,6 +41,7 @@ from ray_tracing_shapely.optical_elements.lenses import SingletLens
 from ray_tracing_shapely.optical_elements.sources import RaySetSource
 
 
+@pytest.mark.validation
 def test_a_collimated_disc_gives_its_flux_over_its_area():
     rng = np.random.default_rng(3)
     n, radius = 200_000, 4.0
@@ -83,6 +84,44 @@ def test_rays_land_where_the_planes_axes_put_them():
         imap.section("u", 3.0)
 
 
+def test_a_line_profile_and_a_radial_profile_of_a_few_placed_rays():
+    plane = ExitPlane.at((0.0, 0.0), 0.0)                              # u is the scene's +b
+    y = np.array([-0.5, 0.0, 0.5, 5.0, 0.0])
+    points = np.column_stack([np.where(np.arange(5) == 4, 1.0, -1.0), y])   # the last starts past the plane
+    prof = line_profile(points, np.tile([1.0, 0.0], (5, 1)), np.array([1.0, 2.0, 1.0, 1.0, 1.0]), plane,
+                        half_size_mm=1.0, bins=4)
+    assert prof.values.tolist() == [0.0, 2.0, 4.0, 2.0]
+    assert (prof.flux_on_line, prof.flux_total, prof.rays_on_line, prof.rays_total, prof.rays_past_plane) == \
+        (4.0, 6.0, 3, 5, 1)
+    r = prof.summary()
+    assert (r["peak"], r["peak_at_mm"], r["centroid_mm"], r["fwhm_mm"]) == (4.0, 0.25, 0.25, None)
+    assert r["share_on_line"] == pytest.approx(4.0 / 6.0) and r["unit"] == "W/mm"
+    radii, per_mm = prof.folded()
+    assert radii.tolist() == [0.25, 0.75] and per_mm.tolist() == [6.0, 2.0]
+    assert [a.tolist() for a in prof.folded(np.array([0.0, 1.0]))] == [[0.5], [4.0]]
+    assert json.loads(json.dumps(prof.to_dict()))["values"] == [0.0, 2.0, 4.0, 2.0]
+    with pytest.raises(ValueError, match="must be"):
+        line_profile(points[:, :1], points, np.ones(5), plane, half_size_mm=1.0)
+    with pytest.raises(ValueError, match="half_size_mm"):
+        line_profile(points, points, np.ones(5), plane, half_size_mm=0.0)
+    imap = irradiance_map(np.array([[-1.0, 0.5, 0.5]]), np.array([[1.0, 0.0, 0.0]]), np.array([4.0]), plane,
+                          half_size_mm=1.0, pixels=2)
+    assert imap.values.tolist() == [[0.0, 0.0], [0.0, 4.0]]
+    assert [a.tolist() for a in imap.radial_profile(subdivide=1)] == [[0.5], [4.0]]
+    assert [a.tolist() for a in imap.radial_profile(np.array([0.0, 2.0]), subdivide=2)] == [[1.0], [2.0]]
+    assert json.loads(json.dumps(imap.to_dict()))["values"] == [[0.0, 0.0], [0.0, 4.0]]
+
+
+def test_the_rays_that_leave_need_the_surface_hits():
+    from types import SimpleNamespace as S
+    parent, child = S(uuid="a", parent_uuid=None, hit_surface_uuid=None), S(uuid="b", parent_uuid="a",
+                                                                             hit_surface_uuid=None)
+    with pytest.raises(ValueError, match="record_surface_hits"):
+        exit_rays_2d([parent, child])
+    assert [a.shape for a in exit_rays_2d([])] == [(0, 2), (0, 2), (0,)]
+
+
+@pytest.mark.validation
 def test_a_2d_lens_profile_and_its_refusal():
     scene = Scene()
     scene.add_object(SingletLens(scene, radius_front=60.0, radius_back=-20.0, thickness=5.0, semi_diameter=10.0,
@@ -105,6 +144,7 @@ def test_a_2d_lens_profile_and_its_refusal():
         exit_rays_2d(plain)
 
 
+@pytest.mark.validation
 def test_flux_per_mm_of_radius_is_what_a_2d_section_carries():
     rng = np.random.default_rng(5)
     n, radius = 200_000, 4.0

@@ -62,6 +62,7 @@ def test_lum_02_near_edge_diverging_to_the_books_digits():
     assert el.end[1] == pytest.approx(0.0, abs=1e-9)                 # it ends on the source's line
 
 
+@pytest.mark.validation
 def test_lum_03_tubular_to_the_books_digits():
     el = TubularLuminaire(Scene(), 1.0, (10.4, 6.5))
     assert el.Q == pytest.approx((3.04049, 0.22058), abs=1e-5)
@@ -101,6 +102,7 @@ def _intensity(el, rays):
     return th, f
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("edge, start", [("far", (1.82, 1.3)), ("near", NEAR_R0)])
 def test_lum_05_a_trace_gives_the_designed_intensity_and_share(edge, start):
     el = EdgeRayLuminaire(Scene(), 1.0, start, edge, samples=61)
@@ -118,6 +120,7 @@ def test_lum_05_a_trace_gives_the_designed_intensity_and_share(edge, start):
     assert np.all(np.abs(got / want - 1.0) < 0.06), (got, want)
 
 
+@pytest.mark.validation
 def test_lum_06_the_tube_luminaire_gives_the_designed_share_none_back_on_the_tube():
     el = TubularLuminaire(Scene(), 1.0, (10.4, 6.5), samples=61)
     rays = IlluminatorSetup().tube_rays((0.0, 0.0), 2.0, n_rays=1500, dim=2, seed=2)
@@ -126,6 +129,7 @@ def test_lum_06_the_tube_luminaire_gives_the_designed_share_none_back_on_the_tub
     assert tube_arrivals_2d(el.scene, rays, (0.0, 0.0), 2.0).fraction < 0.01
 
 
+@pytest.mark.validation
 def test_lum_07_the_tube_emitter():
     r = IlluminatorSetup().tube_rays((5.0, 1.0), 3.0, length_mm=60.0, n_rays=4000, seed=3)
     assert r.power_w == pytest.approx(1.0) and r.flux.sum() == pytest.approx(1.0)

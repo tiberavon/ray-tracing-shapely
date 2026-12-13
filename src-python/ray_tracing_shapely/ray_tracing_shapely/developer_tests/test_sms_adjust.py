@@ -54,6 +54,7 @@ def _fronts(tilt):
             Front.point(R1), Front.point(R2))
 
 
+@pytest.mark.validation
 def test_symmetric_fronts_need_no_adjustment():
     r = adjust_path_lengths(*_fronts(0.0), P0, N, T)
     assert r.S_B == r.S_A and abs(r.beta_deg) < 1e-12
@@ -62,6 +63,7 @@ def test_symmetric_fronts_need_no_adjustment():
     assert r.mismatch_deg["top"] < 0.5 and r.mismatch_deg["bottom"] < 0.5
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("tilt", [1.0, 3.0, 6.0])
 def test_a_tilted_beam_undulates_until_adjusted(tilt):
     fronts = _fronts(tilt)
@@ -87,6 +89,7 @@ def _landings(glass, angle, half=0.28):
             if abs(sg.p2["y"] + 3.0) < 1e-9 and sg.p1["y"] < -0.3]
 
 
+@pytest.mark.validation
 def test_traced_the_adjusted_lens_takes_the_tilted_edge_beams_to_the_receivers_edges():
     tilt = 3.0
     adjusted = adjust_path_lengths(*_fronts(tilt), P0, N, T)

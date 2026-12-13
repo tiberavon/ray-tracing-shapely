@@ -217,6 +217,34 @@ def bounce_groups(result: Any, detector_uuid: Optional[str],
             'groups': ordered}
 
 
+#: Paths ranked for the flow's choice: all of them a combined graph has, up to this many.
+RANKED_PATHS = 10_000
+
+
+def _ranked_paths(bidir: Any) -> List[Dict[str, Any]]:
+    """The combined graph's source-to-detector paths, ranked once per bidirectional result.
+
+    Yen's algorithm costs a shortest-path search per path (about 50 s for the 1 228 paths of the
+    glass slab of the tests), and every flow started on one result ranked them again. The ranking
+    depends on the graph only, so it is kept on the result, keyed by the graph and its size (a
+    graph changed since is ranked again). Each flow gets its own copy.
+    """
+    import copy
+
+    from .bidirectional import extract_ranked_paths
+
+    graph = bidir.combined
+    key = (id(graph), graph.number_of_nodes(), graph.number_of_edges())
+    kept = getattr(bidir, "_ranked_paths_cache", None)
+    if kept is None or kept[0] != key:
+        kept = (key, extract_ranked_paths(graph, top_n=RANKED_PATHS))
+        try:
+            bidir._ranked_paths_cache = kept
+        except AttributeError:                       # a result that takes no new attribute: not kept
+            pass
+    return copy.deepcopy(kept[1])
+
+
 class _Quiet:
     """A job context that reports nowhere: the pilot runs a job's function directly, here."""
 
@@ -311,9 +339,7 @@ class TargetedResimulationFlow(ObservableFlow):
         if bidir is None or getattr(bidir, "forward_lineage", None) is None or bidir.combined is None:
             raise ValueError(f"context {name!r} holds no bidirectional result with its graph: the path is "
                              "chosen from one (set_bidirectional_context)")
-        from .bidirectional import extract_ranked_paths
-
-        self.ranked = extract_ranked_paths(bidir.combined, top_n=10_000)
+        self.ranked = _ranked_paths(bidir)
         if not self.ranked:
             raise ValueError(f"context {name!r}'s bidirectional result has no source-to-detector path")
         self.context_name, self.ctx = name, ctx

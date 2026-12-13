@@ -14,15 +14,15 @@ WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 See the License for the specific language governing permissions and
 limitations under the License.
 
-What is checked, on sheets whose étendue is known (a sheet traced through an optic is the sheet-étendue
-notebook's):
-- A sheet normal to a wavefront (Chaves eq. 18.44): 0 around a closed curve, exactly for a plane
-  wavefront, and converging to 0 as the square of the spacing for a spherical one.
-- A strip of rays at ±θ (eq. 18.48, 18.50, 18.51): 2 n L sin θ, L the curve's extent along p_R − p_L,
-  whatever the curve's shape.
-- Two edge points (eq. 18.54): Hottel's strings, equal in size to `etendue_strings` on the same points, and
-  the limit of the line integral of eq. 18.49 over any curve from A to B; a sheet in any plane in 3D has the
-  2D étendue of that plane's optic (Fig. 18.14). The refusals.
+What is checked here, small and exact: a plane wavefront's sheet, 0 (Chaves eq. 18.44); a strip of rays at ±θ (Chaves eq. 18.48, 18.50, 18.51), 2 n L sin θ
+whatever the curve's shape; two edge points (eq. 18.54), Hottel's strings, signed, and unchanged moved
+rigidly into 3D; the refusals.
+
+What the documentation notebook `notebooks/documentation/etendue_of_a_sheet_of_rays.ipynb` asserts in its
+Checked section, run at a release (the two validation tests that were here moved into it): a wavefront's
+sheet carries none (exactly for a plane wavefront, as the spacing squared for a spherical one); the edge
+points' sheet in any plane in 3D, and along any curve from A to B converging on the strings; a sheet
+traced through a lens.
 """
 
 import math
@@ -37,11 +37,6 @@ from ray_tracing_shapely.analysis.etendue_2d import (Etendue2DError, etendue_2d,
 N_GLASS = 1.5
 
 
-def _loop(count):
-    t = np.linspace(0.0, 2.0 * np.pi, count, endpoint=False)
-    return np.stack([np.cos(t), 0.5 * np.sin(t), 0.2 * np.cos(2 * t)], axis=1)
-
-
 def _from(point, n):
     R = np.asarray(point, dtype=float)
     return lambda x: n * (x - R) / np.linalg.norm(x - R)
@@ -53,16 +48,10 @@ def _rotation(axis, angle):
     return np.eye(3) + math.sin(angle) * K + (1 - math.cos(angle)) * K @ K
 
 
-def test_a_sheet_normal_to_a_wavefront_has_none():
-    P = _loop(64)
-    plane = momentum((0.2, -0.1, 1.0), N_GLASS)
-    assert abs(etendue_2d_from_trace(P, plane)) < 1e-14                       # a plane wavefront: exact
-    errors = []
-    for count in (100, 200, 400, 800):
-        P = _loop(count)
-        errors.append(abs(etendue_2d_from_trace(P, [_from((0.3, -0.2, -5.0), N_GLASS)(x) for x in P])))
-    assert errors[-1] < 1e-8
-    assert all(3.8 < a / b < 4.2 for a, b in zip(errors, errors[1:]))       # as the spacing squared
+def test_a_plane_wavefronts_sheet_has_none():
+    t = np.linspace(0.0, 2.0 * np.pi, 64, endpoint=False)
+    P = np.stack([np.cos(t), 0.5 * np.sin(t), 0.2 * np.cos(2 * t)], axis=1)       # a closed loop in space
+    assert abs(etendue_2d_from_trace(P, momentum((0.2, -0.1, 1.0), N_GLASS))) < 1e-14
 
 
 def test_a_strip_of_rays_at_plus_and_minus_theta():
@@ -79,21 +68,17 @@ def test_a_strip_of_rays_at_plus_and_minus_theta():
     assert etendue_2d_from_trace(loop, moms) == pytest.approx(2 * N_GLASS * 2.0 * math.sin(th), rel=1e-14)
 
 
-def test_two_edge_points_give_hottels_strings_in_any_plane():
+def test_two_edge_points_are_the_strings_signed_and_moved_rigidly():
     A, B, RL, RR = (0.0, 0.0), (2.0, 0.0), (-1.0, -3.0), (1.0, -3.0)
     U = etendue_2d_from_points(A, B, RL, RR, 1.3)
     assert abs(U) == pytest.approx(etendue_strings((RL, RR), (A, B), 1.3).U, rel=1e-14)
-    assert etendue_2d_from_points(B, A, RL, RR, 1.3) == pytest.approx(-U, rel=1e-14)      # signed
-    for axis, angle, shift in (((1, 2, 3), 0.7, (0.5, -2.0, 4.0)), ((0, 1, 0), 2.1, (0.0, 0.0, 0.0))):
-        R, s = _rotation(axis, angle), np.array(shift)
-        a, b, rl, rr = (R @ np.r_[p, 0.0] + s for p in (A, B, RL, RR))
-        assert etendue_2d_from_points(a, b, rl, rr, 1.3) == pytest.approx(U, rel=1e-13)   # Fig. 18.14
-    diffs = []
-    for count in (20, 40, 80):
-        x = np.linspace(0.0, 2.0, count)
-        curve = np.stack([x, 0.3 * np.sin(np.pi * x / 2), 0.2 * x * (2 - x)], axis=1)  # any curve from A to B
-        diffs.append(abs(etendue_2d(curve, _from(np.r_[RR, 0], 1.3), _from(np.r_[RL, 0], 1.3)) - U))
-    assert diffs[-1] < 2e-5 and all(3.5 < a / b < 4.5 for a, b in zip(diffs, diffs[1:]))
+    assert etendue_2d_from_points(B, A, RL, RR, 1.3) == pytest.approx(-U, rel=1e-14)
+    R, s = _rotation((1, 2, 3), 0.7), np.array((0.5, -2.0, 4.0))
+    a, b, rl, rr = (R @ np.r_[p, 0.0] + s for p in (A, B, RL, RR))
+    assert etendue_2d_from_points(a, b, rl, rr, 1.3) == pytest.approx(U, rel=1e-13)
+    x = np.linspace(0.0, 2.0, 20)
+    curve = np.stack([x, 0.3 * np.sin(np.pi * x / 2), 0.2 * x * (2 - x)], axis=1)
+    assert math.isfinite(etendue_2d(curve, _from(np.r_[RR, 0], 1.3), _from(np.r_[RL, 0], 1.3)))
 
 
 def test_refusals():

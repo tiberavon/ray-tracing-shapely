@@ -68,6 +68,7 @@ def test_table_4_1_cell_by_cell():
             assert m.cell(row) == cell, (key, row)
 
 
+@pytest.mark.validation
 def test_the_parsed_values_are_the_cells():
     for key, (code, svc, dndt, trans, haze, water, bire, sg, colour) in BOOK.items():
         m = mfg.MATERIALS[key]
@@ -106,6 +107,7 @@ def test_materials_are_found_by_key():
     assert listed["PMMA"]["not_given"] == [] and listed["PMMA"]["thermal"]
 
 
+@pytest.mark.validation
 def test_a_constant_carries_its_source_and_mark():
     c = mfg.material("PC").constant("dn_dt")
     assert (c.value, c.unit, c.mark) == (-130.0, "ppm/°C", "cited")

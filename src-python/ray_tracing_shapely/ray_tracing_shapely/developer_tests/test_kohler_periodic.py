@@ -46,6 +46,7 @@ def _lens(pitch, count=3, w=0.004):
     return PeriodicKohlerLens.for_beam(Scene(), ALPHA, (0.0, 0.6), pitch, count, w, N, name="k")
 
 
+@pytest.mark.validation
 def test_every_channel_is_the_same_and_the_plate_scales_with_the_pitch():
     a, b = _lens(0.2), _lens(0.1, count=6)
     for lens, p in ((a, 0.2), (b, 0.1)):
@@ -81,6 +82,27 @@ def test_the_lens_round_trips_through_a_scene_file():
     assert type(back.objs[0]).__name__ == "PeriodicKohlerLens" and back.objs[0].path == s.objs[0].path
 
 
+def test_the_pitch_sweep_s_rows_and_refusals():
+    """The exact parts of `test_the_pitch_sweep` (its thickness ratios and cycle times are that test's)."""
+    scale = mfg.PhysicalScale.from_lengths("aperture", "15 mm", 2.0)
+    sw = pitch_sweep([1.0, 0.5, 0.25], aperture=2.0, half_angle_deg=15.0, blend_width=0.01, scale=scale,
+                     material="PMMA", trace=False)
+    assert [r.channels for r in sw.rows] == [2, 4, 8] and all(r.shape is None for r in sw.rows)
+    assert [r.wall_mm for r in sw.rows] == sorted((r.wall_mm for r in sw.rows), reverse=True)
+    assert [r.gap_loss for r in sw.rows] == sorted(r.gap_loss for r in sw.rows)
+    traced = pitch_sweep([1.0, 0.5], aperture=2.0, half_angle_deg=15.0, blend_width=0.01, scale=scale,
+                         material="PMMA", density=1.0, seeds=(1, 2), bins=12)
+    assert traced.rows[0].power == 1.0 and traced.rows[0].shape["max"] == 0.0      # the reference row
+    assert set(traced.rows[1].shape) == {"max", "rms", "rms_noise"}
+    json.dumps(traced.as_dict())
+    assert "gap loss" in traced.describe()
+    with pytest.raises(ThinningError, match="does not divide"):
+        pitch_sweep([0.3], aperture=2.0, half_angle_deg=15.0, blend_width=0.01, scale=scale, material="PMMA")
+    with pytest.raises(ThinningError, match="at least one"):
+        pitch_sweep([], aperture=2.0, half_angle_deg=15.0, blend_width=0.01, scale=scale, material="PMMA")
+
+
+@pytest.mark.validation
 def test_the_pitch_sweep():
     scale = mfg.PhysicalScale.from_lengths("aperture", "15 mm", 2.0)
     sw = pitch_sweep([1.0, 0.5, 0.25], aperture=2.0, half_angle_deg=15.0, blend_width=0.01, scale=scale,

@@ -203,6 +203,7 @@ def test_containers_failing_to_start_fail_the_job_before_its_start_limit(fake_mo
     assert call.cancelled
 
 
+@pytest.mark.validation
 def test_many_queued_jobs_share_their_functions_statistics(fake_modal, tmp_path):
     ex = ModalExecutor("never", default_start_limit_s=600.0)
     handles = ex.submit_many([Job(f"{JOBS}:count", {"n": k}) for k in range(60)])

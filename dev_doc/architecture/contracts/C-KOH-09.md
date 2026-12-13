@@ -2,7 +2,7 @@
 id: C-KOH-09
 title: The irradiance of each die of a source, on one grid, under the die's name and with its noise; the dies' maps add up to the whole source's, in 2D and in 3D
 parties:
-  provides: analysis_field (analysis.per_die: per_die_maps, PerDieMaps, DieMap, die_names); optiland_scene_bridge (ray_tracing_shapely_optiland.per_die: per_die_maps_3d; sweep_jobs' map and plates)
+  provides: 'analysis_field (analysis.per_die: per_die_maps, PerDieMaps, DieMap, die_names); optiland_scene_bridge (ray_tracing_shapely_optiland.per_die: per_die_maps_3d; sweep_jobs'' map and plates)'
   relies:   a designer or an agent asking whether the dies of a source mix behind an optic (Chaves section 12.5); builder (die_mixing)
 binds: analysis_field (per_die.py); optiland_scene_bridge (per_die.py, sweep_jobs.py)
 port: null

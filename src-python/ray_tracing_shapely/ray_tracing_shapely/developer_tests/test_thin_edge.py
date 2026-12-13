@@ -93,6 +93,7 @@ def test_the_edge_is_on_the_ellipse_and_the_etendue_is_the_same_both_ways(flat):
     assert flat.top[0].p == flat.Y and flat.top[-1].p == flat.X == flat.bottom[-1].p
 
 
+@pytest.mark.validation
 def test_traced_each_beam_lands_on_a_receiver_edge(flat):
     for angle, edge in ((TH, R2[0]), (-TH, R1[0])):
         d = _dir(angle)
@@ -105,6 +106,7 @@ def test_traced_each_beam_lands_on_a_receiver_edge(flat):
     assert len(on) == 21 and max(abs(x) for x in on) < 0.5
 
 
+@pytest.mark.validation
 def test_a_finite_emitters_edges_are_imaged_on_the_receivers(finite):
     for source, edge in ((E1, R2[0]), (E2, R1[0])):
         xs = [finite.Y[0] + 0.01 + (finite.X[0] - finite.Y[0] - 0.02) * k / 40 for k in range(41)]
@@ -131,6 +133,7 @@ def test_the_chain_carried_past_the_axis_is_its_own_mirror_image(flat):
             assert y == pytest.approx(ya + (-x - xa) / (xb - xa) * (yb - ya), abs=2e-5)
 
 
+@pytest.mark.validation
 def test_a_thick_rim_lens_differs_in_and_out_less_toward_the_rim():
     w1, w2, r1, r2 = (Front.plane((0.0, 5.0), _dir(TH)), Front.plane((0.0, 5.0), _dir(-TH)),
                       Front.point(R1), Front.point(R2))
@@ -182,8 +185,21 @@ def _cos3(t):
     return math.cos(math.radians(t)) ** 3
 
 
+def test_a_coarse_intensity_lens_has_its_edge_and_axis_and_is_buildable():
+    design = XThetaDesign.from_intensity(_cos3, 25.0, 1.0, samples=101)
+    il = design_intensity_lens(design, 1.0, n_points=20)
+    (e1, _), (e2, _) = il.emitter
+    xl, xr = design.aperture
+    c = 0.5 * (xl + xr)
+    assert 0.5 * (e1 + e2) == pytest.approx(c, abs=1e-9) and il.aperture == ((xl, 1.0), (xr, 1.0))
+    assert il.lens.X == pytest.approx((xr, 1.0), abs=1e-12) and il.lens.axis_x == c
+    s = Scene()
+    assert il.lens.glass(s, partial_reflect=False).path and len(il.blockers(s)) == 2
+
+
+@pytest.mark.validation
 def test_a_thin_edge_lens_for_a_prescribed_intensity():
-    """Its geometry; its traced intensity is in the notebook 31_sms_wavefronts_prescribed_output_example (section 9)."""
+    """Its geometry; its traced intensity is in the notebook 31_sms_wavefronts_prescribed_output (section 9)."""
     design = XThetaDesign.from_intensity(_cos3, 25.0, 1.0, samples=401)
     il = design_intensity_lens(design, 1.0)
     (e1, _), (e2, _) = il.emitter

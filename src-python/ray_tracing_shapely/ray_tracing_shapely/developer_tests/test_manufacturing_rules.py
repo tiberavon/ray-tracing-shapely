@@ -113,6 +113,7 @@ def test_a_threshold_changes_by_an_override_in_its_unit(rxi_part):
 
 # --- on the RXI -----------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_rxi_gated_at_its_rim(rxi_part):
     r = dfm_check(measure(*rxi_part, gate_at=GATE, volume=1e6))
     found = {f.rule: f for f in r.findings}
@@ -129,6 +130,7 @@ def test_the_rxi_gated_at_its_rim(rxi_part):
     assert {"GATE_EDGE", "FLOW_RESTRICTION", "HIGH_MACHINE_HOURS"} <= set(ungated.not_checked)
 
 
+@pytest.mark.validation
 def test_the_clear_aperture_is_traced(traced):
     s, r, ca = traced
     assert ca.kept > 0 and ca.ratio > 0.95                     # a lower bound: a sampled trace
@@ -140,6 +142,28 @@ def test_the_clear_aperture_is_traced(traced):
     assert {"EDGE_BREAK", "CLEAR_APERTURE_90"} <= found and not rules.not_checked.get("EDGE_BREAK")
     # PLANAR_FACE judges only the faces the light uses: not the flat foot and rim
     assert not any("FOOT" in f.message or "RIM" in f.message for f in rules.findings if f.rule == "PLANAR_FACE")
+
+
+def test_the_traced_aperture_s_rules_read_its_own_numbers(traced, rxi_part):
+    _, r, ca = traced
+    m = measure(mfg.MoldedPart(r, PMMA), mfg.scale_from_source(r, "3 mm"), clear_aperture=ca)
+    res = dfm_check(m, rules=["EDGE_BREAK", "CLEAR_APERTURE_90", "PLANAR_FACE"])
+    assert "EDGE_BREAK" not in res.not_checked and "CLEAR_APERTURE_90" not in res.not_checked
+    rule = {x.id: x for x in RULES}
+    by_label = {x.label: x for x in ca.surfaces}
+    for f in (f for f in res.findings if f.rule == "EDGE_BREAK"):
+        s = by_label[f.measured["surface"]]
+        assert s.hits and f.measured["edge_break_mm"] == s.edge_break_mm < rule["EDGE_BREAK"].threshold.value
+    wide = [f for f in res.findings if f.rule == "CLEAR_APERTURE_90"]
+    assert [f.measured["ratio"] for f in wide] == ([ca.ratio] if ca.ratio > rule["CLEAR_APERTURE_90"].threshold.value
+                                                   else [])
+    used = {i for x in ca.surfaces if x.hits for i in x.spans}
+    flat = {f.index for f in m.faces if f.ratio < rule["PLANAR_FACE"].threshold.value}
+    assert {f.measured["index"] for f in res.findings if f.rule == "PLANAR_FACE"} == flat & used
+    assert flat - used                                                   # an unlit flat face is passed over
+    hours = dfm_check(measure(*rxi_part, gate_at=GATE, volume=1e6), rules=["HIGH_MACHINE_HOURS"])
+    (h,) = [f for f in hours.findings if f.rule == "HIGH_MACHINE_HOURS"]
+    assert h.measured["cavities"] == 4.0 and h.severity == "warn"
 
 
 def test_a_smaller_led_narrows_the_clear_aperture_on_the_same_outline(traced):

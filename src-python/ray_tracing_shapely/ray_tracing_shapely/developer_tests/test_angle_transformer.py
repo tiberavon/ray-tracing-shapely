@@ -29,6 +29,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import math
 import sys
 from pathlib import Path
@@ -71,6 +72,7 @@ def test_angle_transformer_example_3_3():
     return True
 
 
+@pytest.mark.validation
 def test_angle_transformer_theta2_to_90_limit():
     """As theta2 -> 90deg, the flat mirror segment [E,P] shrinks toward
     zero length -- the analytic CPC limit (Fig. 3.5 caption)."""

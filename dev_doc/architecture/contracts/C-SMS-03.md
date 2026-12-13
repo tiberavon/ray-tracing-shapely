@@ -41,4 +41,4 @@ monotonically along the aperture, and a Lambertian emitter in air.
   angle.
 
 **Checked by.** `test_xtheta_reflector.py`. The cos³ target's trace is
-asserted in the notebook `31_sms_wavefronts_prescribed_output_example` (section 3).
+asserted in the notebook `31_sms_wavefronts_prescribed_output` (section 3).

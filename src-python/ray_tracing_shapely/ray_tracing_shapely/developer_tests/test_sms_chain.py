@@ -36,6 +36,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import math
 import sys
 from pathlib import Path
@@ -298,6 +299,7 @@ def test_seed_arc_raises_on_too_few_points():
     return True
 
 
+@pytest.mark.validation
 def test_build_sms_chain_reaches_axis_and_alternates():
     """
     A minimal synthetic chain (not a real optical device) confirms

@@ -51,6 +51,7 @@ def _glass_dome(scene, x0, y0):
                                   {"x": x0 + R, "y": y0, "arc": False}], "refIndex": 1.5})
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("make", [_singlet_dome, _glass_dome], ids=["SingletLens", "Glass"])
 @pytest.mark.parametrize("x0, y0", [(0.0, 0.0), (0.5, 0.0), (3.0, 0.0), (30.0, 0.0), (100.0, 0.0),
                                     (300.0, 100.0), (-250.0, 40.0)])

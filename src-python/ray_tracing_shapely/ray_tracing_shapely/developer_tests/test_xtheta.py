@@ -100,6 +100,7 @@ def test_the_placement_from_the_edge_fits_or_is_refused():
         XThetaDesign.from_intensity(LAMBERT, 95.0, 1.0)
 
 
+@pytest.mark.validation
 def test_the_wavefronts_are_normal_to_their_rays_and_are_sms_targets():
     d = XThetaDesign.from_intensity(BATWING, 25.0, 1.0, samples=801)
     w1, w2 = wavefronts(d, y0=0.5, distance=2.0)

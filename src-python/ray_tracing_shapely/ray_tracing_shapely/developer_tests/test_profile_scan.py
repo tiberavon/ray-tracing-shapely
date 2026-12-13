@@ -136,6 +136,7 @@ def test_a_lwpolyline_meridian_and_a_branching_one(tmp_path):
         read_profile_scan(_write_dxf(tmp_path / "b.dxf", pts, chord=False, extra=branch), unit="mm")
 
 
+@pytest.mark.validation
 def test_a_noiseless_conic_is_recovered_and_a_sphere_reports_its_degeneracy():
     exact = np.array([_dome(13.4, -0.5, [], 12.0).point(s) for s in np.linspace(-12.0, 12.0, 241)])
     fit = fit_scan_asphere(exact, terms=0)
@@ -148,6 +149,7 @@ def test_a_noiseless_conic_is_recovered_and_a_sphere_reports_its_degeneracy():
     assert fit_scan_asphere(sphere, terms=0, conic=0.0).alignment_correlation > 0.99
 
 
+@pytest.mark.validation
 def test_the_acl25416u_face_is_recovered_from_a_synthetic_scan(tmp_path):
     truth = _dome(**ACL)
     scan = read_profile_scan(_write_dxf(tmp_path / "acl.dxf", _scan(truth, 11.45, noise_mm=0.5e-3)), unit="mm")
@@ -200,6 +202,18 @@ def _ends(desc):
     return c.start, c.end
 
 
+def test_a_scan_s_fit_is_its_curve_and_what_it_cannot_give_is_refused():
+    fit = fit_scan_asphere(_bumpy_scan()[0])
+    c = fit.curve()
+    assert (c.radius, c.conic, tuple(c.vertex)) == (fit.radius, fit.conic, tuple(fit.vertex))
+    assert scanned_face(fit, "fitted", half_width_mm=11.0)["type"] == "asphere"
+    with pytest.raises(ValueError, match="model"):
+        scanned_face(fit, "polished")
+    with pytest.raises(ValueError, match="beyond"):
+        scanned_face(fit, "fitted", half_width_mm=20.0)
+
+
+@pytest.mark.validation
 def test_the_as_measured_model_follows_form_error_the_fit_cannot():
     pts, extra = _bumpy_scan()
     fit = fit_scan_asphere(pts)

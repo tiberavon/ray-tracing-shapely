@@ -9,8 +9,8 @@ port: null
 viewpoint: numerical
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_two_edge_points_give_hottels_strings_in_any_plane
-witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_two_edge_points_give_hottels_strings_in_any_plane
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_two_edge_points_are_the_strings_signed_and_moved_rigidly
+witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_two_edge_points_are_the_strings_signed_and_moved_rigidly
 tracked_by: null
 conflicts_with: null
 refines: C-ET2D-02

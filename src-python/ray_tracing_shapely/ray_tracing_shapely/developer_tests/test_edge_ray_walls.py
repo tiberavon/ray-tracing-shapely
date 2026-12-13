@@ -29,6 +29,36 @@ from ray_tracing_shapely.optical_elements.mirrors.edge_ray_walls import angle_tr
 from ray_tracing_shapely.optical_elements.prisms.angle_transformer import build_angle_transformer
 
 
+def test_c_zoom_02_the_walls_exactly_and_cut():
+    """The exact parts (the slopes against a finite difference and a fine sampling are the validation tests'):
+    a wall ends where the library's angle transformer does, a CPC's sizes are their closed forms, and a cut wall
+    keeps its points, its length and its small end."""
+    w = angle_transformer_wall(1.0, 30.0, 70.0)
+    at = build_angle_transformer(Scene(), 30.0, 70.0, 1.0)
+    assert (w.r[w.flat_points - 1], w.z[w.flat_points - 1]) == pytest.approx(at["P"], abs=1e-12)
+    assert (w.r[-1], w.z[-1]) == pytest.approx(at["A"], abs=1e-12)
+    c = cpc_wall(3.0, 30.0)
+    assert c.flat_points == 0 and c.big_width == pytest.approx(6.0, rel=1e-12)
+    assert c.length == pytest.approx((3.0 + 6.0) / 2.0 / math.tan(math.radians(30.0)), rel=1e-12)
+    coarse = angle_transformer_wall(6.5, 13.75, 27.5)
+    for share in (0.3, 0.95):
+        cut = coarse.truncated(share * coarse.length)
+        assert cut.length == pytest.approx(share * coarse.length, abs=1e-12)
+        assert cut.big_width == pytest.approx(2 * cut.r[-1], abs=1e-12)
+        assert all(a < b for a, b in zip(cut.z, cut.z[1:])) and cut.z[:-1] == coarse.z[:len(cut.z) - 1]
+        assert cut.small_width == coarse.small_width and cut.narrow_deg == coarse.narrow_deg
+        assert len(cut.section("cut").profile) == len(cut.z)
+    assert coarse.truncated(coarse.length) is coarse
+    for bad in (lambda: coarse.truncated(1.01 * coarse.length), lambda: coarse.truncated(0.0)):
+        with pytest.raises(ValueError):
+            bad()
+    with pytest.raises(ValueError, match="narrow < wide"):
+        angle_transformer_wall(1.0, 40.0, 30.0)
+    with pytest.raises(ValueError, match="one slope"):
+        Section("s", ((0.0, 1.0), (1.0, 2.0)), slopes=(1.0,))
+
+
+@pytest.mark.validation
 def test_c_zoom_02_the_walls_against_their_closed_forms_and_the_library():
     w = angle_transformer_wall(1.0, 30.0, 70.0)
     at = build_angle_transformer(Scene(), 30.0, 70.0, 1.0)
@@ -49,6 +79,7 @@ def test_c_zoom_02_the_walls_against_their_closed_forms_and_the_library():
         Section("s", ((0.0, 1.0), (1.0, 2.0)), slopes=(1.0,))
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("stack", [(30.0,), (30.0, 20.0)])
 def test_c_zoom_02_a_lambertian_strip_leaves_the_stack_within_its_last_angle(stack):
     """A CPC to theta1, then a theta1-theta2 transformer on it: the 3 mm strip's light leaves within the last angle."""
@@ -69,6 +100,7 @@ def test_c_zoom_02_a_lambertian_strip_leaves_the_stack_within_its_last_angle(sta
     assert f[up][angle <= stack[-1] + 0.5].sum() / f[up].sum() > 0.995
 
 
+@pytest.mark.validation
 def test_c_zoom_02_a_truncated_wall_lies_on_the_wall():
     """Cut at any length, the wall keeps its points up to there and ends on the wall itself: the cut
     point and its slope match a finely sampled copy of the same wall, and the big aperture is the

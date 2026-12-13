@@ -251,6 +251,7 @@ class BaseCustomSurface(BaseSceneObj):
         original_wavelength = ray.wavelength if hasattr(ray, 'wavelength') else GREEN_WAVELENGTH
         original_body_merging_obj = body_merging_obj
         original_gap = ray.gap if hasattr(ray, 'gap') else False
+        as_dicts = isinstance(ray.p1, dict)        # every outgoing ray's points as the incident ray's
 
         new_rays = []
         is_absorbed = False
@@ -372,7 +373,7 @@ class BaseCustomSurface(BaseSceneObj):
                 else:
                     inc_x, inc_y = incident_point['x'], incident_point['y']
 
-                if isinstance(ray1.p1 if hasattr(ray1, 'p1') else None, dict):
+                if as_dicts:
                     ray1.p1 = {'x': inc_x, 'y': inc_y}
                     ray1.p2 = {
                         'x': inc_x + math.cos(out_angle),

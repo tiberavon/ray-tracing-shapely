@@ -141,6 +141,7 @@ def test_the_march_ends_by_itself():
 
 # --- the lens -------------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_each_surface_is_one_spline_with_no_vertex_between_lenticulations():
     lens = _lens(Scene())
     assert len(lens.path) == 4 and "curve" in lens.path[0] and "curve" in lens.path[2]
@@ -216,6 +217,7 @@ def _traced(lens, scene):
     return inside
 
 
+@pytest.mark.validation
 def test_traced_each_channel_takes_its_etendue_and_the_blends_theirs():
     s = Scene()
     lens = _lens(s, max_channels=4)

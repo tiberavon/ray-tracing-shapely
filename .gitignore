@@ -162,5 +162,9 @@ docs/reference/api/
 /flow_runs/
 
 # Flow runs and scene files written by notebooks
-# an example notebook's save folder: notebooks/_<name>_runs/ (CONTRIBUTING.md)
-/notebooks/_*_runs/
+# an example notebook's save folder: notebooks/<stream folder>/_<name>_runs/ (CONTRIBUTING.md)
+/notebooks/**/_*_runs/
+# a documentation notebook run in place, in the package (CONTRIBUTING.md)
+/src-python/ray_tracing_shapely/ray_tracing_shapely/validation/notebooks/_*_runs/
+# python -m ray_tracing_shapely.validate's default report folder
+validation_report/

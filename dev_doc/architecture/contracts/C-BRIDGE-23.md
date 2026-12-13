@@ -2,7 +2,7 @@
 id: C-BRIDGE-23
 title: A chunk of a revolved scene (profile files, a source and a seed in) is traced in Optiland's non-sequential engine to a far-field tally in watts; the same seed and chunk give the same tally bin for bin wherever it runs; lambertian discs and domes emit their closed-form laws; flux is conserved
 parties:
-  provides: optiland_scene_bridge (ray_tracing_shapely_optiland.sweep_jobs: revolved_chunk_job, trace_tally, RevolvedSweepSpec, trace_here, lambertian_source, chunk_seed, ray_paths, render_paths_3d)
+  provides: 'optiland_scene_bridge (ray_tracing_shapely_optiland.sweep_jobs: revolved_chunk_job, trace_tally, RevolvedSweepSpec, trace_here, lambertian_source, chunk_seed, ray_paths, render_paths_3d)'
   relies:   a sweep on any executor (C-FLOW-03), Modal's rts-jobs included; the far-field tally (C-FAR-01); components_3d (C-BRIDGE-15)
 binds: optiland_scene_bridge (ray_tracing_shapely_optiland/sweep_jobs.py)
 port: null

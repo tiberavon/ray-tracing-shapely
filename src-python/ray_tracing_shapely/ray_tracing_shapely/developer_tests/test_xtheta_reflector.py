@@ -24,7 +24,7 @@ A mirror optic for a prescribed intensity (Chaves Fig. 10.14a, 10.15)
   refused, naming the angle;
 - traced: the CPC's intensity, within the noise of the prescribed shape,
   nothing outside the prescribed region (an I ~ cos^3 target is traced in the
-  notebook 31_sms_wavefronts_prescribed_output_example, section 3);
+  notebook 31_sms_wavefronts_prescribed_output, section 3);
 - the cos^3 design's gap past the arms is reported;
 - the achieved region drawn against the prescribed one.
 ===============================================================================
@@ -68,11 +68,11 @@ def test_a_target_met_approximately_says_so():
     assert design_reflector(XThetaDesign.from_intensity(COS3, 25.0, 1.0, samples=401)).tail_error_deg > 1.0
 
 
-def _traced(shape, th):
+def _traced(shape, th, density=6.0):
     design = XThetaDesign.from_intensity(shape, th, 1.0, samples=401)
     R = design_reflector(design)
     s = Scene()
-    s.ray_density = 6.0
+    s.ray_density = density
     for m in R.mirrors(s):
         s.add_object(m)
     E1, E2 = R.emitter
@@ -84,6 +84,7 @@ def _traced(shape, th):
     return design, R, region
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("shape, th", [(COS, 20.0)])
 def test_traced_the_optic_gives_the_prescribed_intensity(shape, th):
     design, R, region = _traced(shape, th)
@@ -94,5 +95,17 @@ def test_traced_the_optic_gives_the_prescribed_intensity(shape, th):
         elif abs(t) < th - 2.0:                                      # bins wholly inside
             assert abs(traced - target) <= 4 * noise + 0.03 * target, (t, traced, target, noise)
     assert outside_share(region, design) < 1e-3
+    svg = draw_regions(region, design)
+    assert 'class="prescribed"' in svg and "achieved-cell" in svg
+
+
+def test_a_coarse_trace_has_its_comparison_and_drawing():
+    """The form of the comparison and the drawing on a coarse trace; nothing leaves past theta_R + 2 degrees
+    (the intensity's agreement is the validation test's)."""
+    design, R, region = _traced(COS, 20.0, density=0.5)
+    cmp = intensity_against(region, lambda t: COS(t) if abs(t) <= 20.0 else 0.0)
+    assert len(cmp["theta_deg"]) == len(cmp["traced"]) == len(cmp["target"]) == len(cmp["noise"]) == 12
+    assert all(traced == 0.0 for t, traced in zip(cmp["theta_deg"], cmp["traced"]) if abs(t) > 22.0)
+    assert 0.0 <= outside_share(region, design) <= 1.0
     svg = draw_regions(region, design)
     assert 'class="prescribed"' in svg and "achieved-cell" in svg

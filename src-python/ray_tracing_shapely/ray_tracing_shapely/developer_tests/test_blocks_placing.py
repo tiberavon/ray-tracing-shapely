@@ -198,6 +198,7 @@ def test_a_placement_s_inverse_undoes_it():
     assert p.then(p.inverse()).apply((4.0, 5.0)) == pytest.approx((4.0, 5.0))
 
 
+@pytest.mark.validation
 def test_light_meets_at_a_lens_s_focus():
     axis = _axis()
     lens = run_block("on_axis", {"entry": run_block("SingletLens", LENS)["entry"], "axis": axis, "along": "20 mm"})
@@ -207,6 +208,7 @@ def test_light_meets_at_a_lens_s_focus():
         pytest.approx(0.96 ** 2, abs=2e-3))
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("direction", DIRECTIONS)
 def test_a_cpc_delivers_the_same_turned_any_way(direction):
     axis = _axis(direction, point=(1, 2))
@@ -516,6 +518,7 @@ def test_the_numbers_as_a_table():
     assert "CPC works out" in out["picture"] and ">4 mm<" in out["picture"] and ">2 times<" in out["picture"]
 
 
+@pytest.mark.validation
 def test_what_a_fresnel_lens_wastes_is_what_a_trace_loses():
     entry = {"recipe": "FresnelLens", "args": {"focal_distance": 20.0, "semi_diameter": 15.0, "zones": 5}}
     told = _told("FresnelLens", entry["args"])

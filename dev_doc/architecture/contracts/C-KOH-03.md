@@ -71,4 +71,4 @@ shrinks. An absolute bound on a Köhler pattern's shape difference: it is
 stated against the base optic's, at the seed noise the test can afford.
 
 **Checked by.** `test_kohler_view.py`. The prescribed-irradiance lens's pattern is
-traced and asserted in the notebook `32_kohler_optics_example` (section 4).
+traced and asserted in the notebook `32_kohler_optics` (section 4).

@@ -54,6 +54,7 @@ def test_the_direct_rxi_is_a_fixed_point_of_the_books_bottom_step(rxi):
     assert distance_to([q.p for _, q in found], rxi.bottom_points) < 1e-4
 
 
+@pytest.mark.validation
 def test_a_perturbed_top_iterates_back_to_the_direct_rxi(rxi):
     top, x0, xc = rxi.top_points, rxi.top_points[-1].p[0], rxi.C[0]
 

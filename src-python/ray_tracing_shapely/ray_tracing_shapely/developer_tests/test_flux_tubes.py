@@ -81,6 +81,7 @@ def _delivered(t):
     return sum(a.power for a in t.arrivals)
 
 
+@pytest.mark.validation
 def test_the_tubes_deliver_equal_shares(tubes):
     assert [t.tube_id for t in tubes.tubes] == [f"E1/T{k}" for k in range(8)]
     total = sum(_delivered(t) for t in tubes.tubes)
@@ -119,6 +120,7 @@ def test_the_seeds_replayed_give_back_every_arrival(tubes):
         assert r.signature == t.signature and abs(r.delivered_fraction - t.delivered_fraction) < 1e-12
 
 
+@pytest.mark.validation
 def test_light_lost_inside_a_tube_stays_in_it(tubes):
     middle = tubes.tubes[4]
     d = middle.seeds[len(middle.seeds) // 2].d

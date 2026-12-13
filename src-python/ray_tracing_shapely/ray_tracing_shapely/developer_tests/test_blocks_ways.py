@@ -89,7 +89,7 @@ def test_an_outline_that_crosses_itself_is_warned_of():
     bow = [{"x": x, "y": y} for x, y in ((0, 0), (10, 10), (10, 0), (0, 10))]
     with pytest.warns(BlockWarning, match="crosses itself near x = 5, y = 5 mm"):
         call_block("Glass", {"path": bow})
-    rxi = {"r1": [-1, 0], "r2": [1, 0]}
+    rxi = {"r1": [-1, 0], "r2": [1, 0], "n_points": 3}                     # coarse: crosses at 7.5, not 7.8
     with pytest.warns(BlockWarning, match="RXIOpticDirect: its outline crosses itself"):
         call_block("RXIOpticDirect", {**rxi, "theta_deg": "7.5 deg"})
     with warnings.catch_warnings():

@@ -88,6 +88,7 @@ def test_bad_arguments_come_back_as_errors():
     assert "moves is 1 to" in t.pattern_stability([[0.5, -2.5], [-0.5, -2.5]], [])["message"]
 
 
+@pytest.mark.validation
 def test_any_kohler_element_is_read_and_a_lens_traced(attached):
     s = Scene()
     s.ray_density = 4.0
@@ -120,6 +121,7 @@ def _small_source_scene(channels):
     return s
 
 
+@pytest.mark.validation
 def test_the_dies_of_a_scene_are_told_apart(attached):
     """C-KOH-09 asked through the tool: two dies imaged apart by the ideal lens, and the tool's refusals."""
     s = Scene()
@@ -137,6 +139,39 @@ def test_the_dies_of_a_scene_are_told_apart(attached):
     assert [r["die"] for r in d["dies"]] == ["red", "blue"] and d["mixing"]["rms"] > 2.5
     assert all(0.0 < r["share_on_receiver"] < 1.0 for r in d["dies"])
     assert len(s.objs) == 3
+    assert "sources in the attached scene: red, blue" in t.die_mixing([[-1, 12], [1, 12]], dies=["red"])["message"]
+    assert "no source named green" in t.die_mixing([[-1, 12], [1, 12]], dies=["red", "green"])["message"]
+
+
+def test_the_tools_on_coarse_traces_and_their_refusals(attached):
+    """The form of the two tools' answers on coarse traces (their shares and mixing are the validation tests')."""
+    s = Scene()
+    s.ray_density = 0.5
+    s.add_object(KohlerLens(s, *map(tuple, E), *map(tuple, R), (0.0, 0.6), (0.0, -0.6), blend_width=0.004,
+                            name="k", partial_reflect=False))
+    s.add_object(KohlerXX(s, (29.5, 0.0), (30.5, 0.0), 5.0, (30.0, 3.0), name="kxx"))
+    s.add_object(_beam(s, *E))
+    attached(s)
+    out = t.kohler_report("k", measured=True)
+    assert out["status"] == "ok", out
+    tr = json.loads(json.dumps(out))["data"]["traced"]
+    assert tr["channels_total"] == 12 and len(tr["channels"]) == 12
+    xx = t.kohler_report("kxx")
+    assert xx["status"] == "ok" and xx["data"]["kind"] == "KohlerXX"
+    assert "pattern_stability" in t.kohler_report("kxx", measured=True)["message"]
+    assert "k (KohlerLens), kxx (KohlerXX)" in t.kohler_report("nope")["message"]
+    s = Scene()
+    s.ray_density = 0.5
+    for name, x in (("red", 0.25), ("blue", -0.25)):
+        die = _beam(s, (x + 0.1, 0.0), (x - 0.1, 0.0))
+        die.name = name
+        s.add_object(die)
+    s.add_object(IdealLens(s, {"p1": {"x": -2.0, "y": 6.0}, "p2": {"x": 2.0, "y": 6.0}, "focalLength": 3.0}))
+    attached(s)
+    out = t.die_mixing([[-1.0, 12.0], [1.0, 12.0]], bins=4, seeds=[1, 2])
+    assert out["status"] == "ok", out
+    d = json.loads(json.dumps(out))["data"]
+    assert [r["die"] for r in d["dies"]] == ["red", "blue"] and "rms" in d["mixing"] and len(s.objs) == 3
     assert "sources in the attached scene: red, blue" in t.die_mixing([[-1, 12], [1, 12]], dies=["red"])["message"]
     assert "no source named green" in t.die_mixing([[-1, 12], [1, 12]], dies=["red", "green"])["message"]
 

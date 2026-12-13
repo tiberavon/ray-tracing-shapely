@@ -47,6 +47,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import math
 import shutil
 import sys
@@ -590,6 +591,7 @@ def test_checked_scalar_angle_converts_degrees():
     assert math.isclose(v, math.pi / 2)
 
 
+@pytest.mark.validation
 def test_checked_radiance_from_irradiance_matches_worked_example():
     """Reproduces D.1.21's own E->L conversion via the checked wrapper."""
     result = checked_radiance_from_irradiance(Q(3, "mW/m^2"), Q(0.055, "sr"))
@@ -597,6 +599,7 @@ def test_checked_radiance_from_irradiance_matches_worked_example():
     assert result.check(RADIANCE)
 
 
+@pytest.mark.validation
 def test_checked_radiance_from_irradiance_accepts_strings():
     result = checked_radiance_from_irradiance("3 mW/m^2", "0.055 sr")
     assert math.isclose(result.to("mW/(m^2*sr)").magnitude, 54.545, rel_tol=1e-3)

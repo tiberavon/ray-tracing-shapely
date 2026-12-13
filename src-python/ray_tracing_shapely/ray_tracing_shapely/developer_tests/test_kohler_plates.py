@@ -29,7 +29,7 @@ No example of the book checks this channel. It is checked by:
   recipe; attached to the scene axis, plate 2's shift is one number.
 
 The pattern against the shift is shown, traced, in the notebook
-32_kohler_optics_example (section 7).
+32_kohler_optics (section 7).
 
 The layout is Example 12.1's (E1E2 0.8 wide at y = 2, R1R2 1 wide at
 y = -2.5, P0 at 0.6, Q0 at -0.6, n = 1.5), the flat faces at y = 0.1 and -0.1.
@@ -100,6 +100,7 @@ def _least(f, lo, hi, tol=1e-12):
     return f(0.5 * (lo + hi))
 
 
+@pytest.mark.validation
 def test_each_channel_keeps_its_paths_and_three_equal_etendues():
     march = march_plates((E1, E2), (R1, R2), P0, Q0, FACES, N)
     layers, d = LayeredPath(N, *FACES), math.dist

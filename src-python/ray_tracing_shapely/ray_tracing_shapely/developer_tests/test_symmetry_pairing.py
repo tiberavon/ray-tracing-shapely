@@ -81,6 +81,7 @@ def _differences(delta):
     return pairs, [d["difference"] for d in ft.tube_pair_differences(pairs, cut)]
 
 
+@pytest.mark.validation
 def test_tubes_pair_about_the_scene_axis_and_read_the_decenter():
     """C-SYM-11: about the axis, a decentred lens pairs and its differences read the decenter."""
     centred, d0 = _differences(0.0)

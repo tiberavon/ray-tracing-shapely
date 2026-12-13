@@ -55,6 +55,7 @@ def test_the_new_faces_keep_every_rays_optical_path(split):
     assert all(k.S in (split.gap.S_A, split.gap.S_B) for k in split.links)
 
 
+@pytest.mark.validation
 def test_symmetric_fronts_give_a_symmetric_gap(split):
     g = split.gap
     assert g.S_B == pytest.approx(g.S_A, abs=1e-5)
@@ -66,6 +67,7 @@ def test_symmetric_fronts_give_a_symmetric_gap(split):
     json.dumps(split.as_dict())
 
 
+@pytest.mark.validation
 def test_the_new_faces_end_inside_the_lens():
     # in a slab 4 wide the chain's eight steps reach |x| = 0.555; in one 0.6 wide it ends inside it
     narrow = AdjustedChain(0.0, 0.0, 0.0, 0.0, (SMSPoint((0.3, 1.0), (0.0, 1.0)), SMSPoint((-0.3, 1.0), (0.0, 1.0))),

@@ -208,14 +208,13 @@ def test_the_tools_on_real_cases():
         name = cpc["added_as"]
         assert cpc["concentration"] == pytest.approx(1 / math.sin(math.radians(TH)), rel=1e-6)     # given to 6 digits
         assert name in agentic._editor().scene.objs[0].name or any(o.name == name for o in agentic._editor().scene.objs)
-        # the flow line from the aperture's corner runs down the arm to the receiver's edge
         corner = cpc["aperture"][1]
         line = _ok(tools.trace_field_line([corner[0] - 1e-6, corner[1]], element=name, step=0.01, max_length=7,
                                           direction="backward", max_points=50))
         assert len(line["points"]) == 50 and line["truncated"]
-        assert math.dist(line["points"][-1], cpc["receiver"][1]) < 0.05
-        dist = _ok(tools.mirror_disturbance(name))
-        assert dist["ratio"] < 1.5 and dist["relative"] < 0.03
+        coarse = _ok(tools.mirror_disturbance(name, density=1))          # the form; the numbers need density
+        assert coarse["element"] == name and coarse["density"] == 1
+        assert {"rms", "noise_rms", "ratio", "worst", "relative", "cells"} <= set(coarse)
 
         _err(tools.vector_flux_at([[0, 1]], element="nope"), "no element named 'nope'", name)
         _err(tools.vector_flux_at([[0, 1]]), "either field")
@@ -229,6 +228,37 @@ def test_the_tools_on_real_cases():
         agentic.detach()
 
 
+@pytest.mark.validation
+def test_the_tools_measure_a_cpc():
+    """The flow line from the aperture's corner runs down the arm to the receiver's edge; the mirror disturbs the
+    field little."""
+    agentic.attach(Scene())
+    try:
+        cpc = _ok(tools.design_flowline_mirrors("CPC", receiver_width=1.0, half_angle_deg=TH, add=True))
+        name = cpc["added_as"]
+        corner = cpc["aperture"][1]
+        line = _ok(tools.trace_field_line([corner[0] - 1e-6, corner[1]], element=name, step=0.01, max_length=7,
+                                          direction="backward", max_points=50))
+        assert math.dist(line["points"][-1], cpc["receiver"][1]) < 0.05
+        dist = _ok(tools.mirror_disturbance(name))
+        assert dist["ratio"] < 1.5 and dist["relative"] < 0.03
+    finally:
+        agentic.detach()
+
+
+def test_map_c_through_the_tool_has_its_tubes_and_refusals():
+    from ray_tracing_shapely.developer_tests.test_dilution import cpc_scene
+    scene, _ = cpc_scene(1.0)
+    agentic.attach(scene)
+    try:
+        out = _ok(tools.etendue_dilution(receiver="exit", tubes=2))
+        assert len(out["sources"]) == 1 and len(out["tubes"]) == 2
+        _err(tools.etendue_dilution(receiver="ghost"), "detectors in the scene: exit")
+    finally:
+        agentic.detach()
+
+
+@pytest.mark.validation
 def test_map_c_through_the_tool():
     from ray_tracing_shapely.developer_tests.test_dilution import cpc_scene
     scene, _ = cpc_scene(1.0)

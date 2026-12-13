@@ -231,6 +231,7 @@ def test_a_failed_chunk_ends_the_run(live, tmp_path, monkeypatch):
     assert not get_context("f")
 
 
+@pytest.mark.validation
 def test_the_modal_estimate_counts_chunks_and_cost(live, tmp_path, monkeypatch):
     monkeypatch.setattr(trf, "_modal_installed", lambda: True)
     monkeypatch.setattr(trf, "ASK_OVER_S", 1e-3)

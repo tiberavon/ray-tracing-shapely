@@ -95,6 +95,23 @@ def test_above_tolerance_it_is_refused_with_what_it_missed_by():
         ps.export_surface(g, "S1", SCALE, fit_points=41, check_points=21)
 
 
+def test_the_descriptor_and_the_fitted_face_read_back_exactly():
+    g = _parabola()
+    e = ps.export_surface(g, "S1", SCALE)
+    d = e.descriptor()
+    assert d["type"] == "asphere" and d["radius"] == pytest.approx(R, rel=1e-9)
+    assert d["conic"] == pytest.approx(-1.0, abs=1e-9) and np.allclose(d["vertex"], [0.0, 0.0], atol=1e-9)
+    design, _ = ps.face_samples(g, "S1", 101)
+    fitted = ps.reimported_glass(g, [e], Scene())
+    assert [sp["curve"]["type"] for sp in profile_of(fitted)["spans"]] == ["asphere", "line", "circle", "line"]
+    assert np.abs(ps.face_samples(fitted, "S1", 101)[0] - design).max() < 1e-9
+    measured = ps.reimported_glass(g, [e], Scene(), model="as_measured")
+    assert profile_of(measured)["spans"][0]["curve"]["type"] == "spline"
+    with pytest.raises(ps.ExportError, match="0 faces labelled"):
+        ps.reimported_glass(g, [dataclasses.replace(e, face="Q")], Scene())
+
+
+@pytest.mark.validation
 def test_the_descriptor_and_the_face_read_back():
     g = _parabola()
     e = ps.export_surface(g, "S1", SCALE)

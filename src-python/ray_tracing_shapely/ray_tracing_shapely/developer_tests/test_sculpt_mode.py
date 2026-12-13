@@ -111,6 +111,7 @@ def test_a_preview_traces_nothing_and_changes_nothing(started):
     assert s["sculpt"]["preview"] is None and "sculpt-preview-outline" not in s["svg"]
 
 
+@pytest.mark.validation
 def test_apply_records_the_edit_retraces_and_learns_the_limit():
     e = SceneEditor(_scene(), quick_max_rays=1000)
     _ok(e, {"type": "sculpt_start", "glass": "lens"})

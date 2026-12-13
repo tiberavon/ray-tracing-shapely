@@ -489,7 +489,9 @@ def test_rxi_receiver_acceptance_curve_matches_15_bidirectional_3_4():
         Simulator(scene, max_rays=8000).run()
         return det.power
 
-    angles_deg = [-40.0, -30.0, -20.0, -10.0, 0.0, 10.0, 20.0, 30.0, 40.0]
+    # The cavity is mirror-symmetric about x = 0, so -a gives a's powers to
+    # every digit: the sweep traces the non-negative half (the anomaly is at 30).
+    angles_deg = [0.0, 10.0, 20.0, 30.0, 40.0]
 
     two_sided_powers = [_receiver_power(a, two_sided=True) for a in angles_deg]
     one_sided_powers = [_receiver_power(a, two_sided=False) for a in angles_deg]

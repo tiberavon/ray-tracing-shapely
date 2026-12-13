@@ -87,6 +87,7 @@ def test_the_edge_rays_land_on_the_receiver_edges():
         assert max(abs(v - edge) for v in landed) < 1e-5, (angle, landed)
 
 
+@pytest.mark.validation
 def test_inside_the_acceptance_on_the_receiver_beyond_it_off():
     for angle in (0.0, 0.5 * TH, -0.8 * TH):
         scene, x = _xx()
@@ -98,6 +99,23 @@ def test_inside_the_acceptance_on_the_receiver_beyond_it_off():
         assert sum(1 for v in landed if abs(v) <= 0.5) < 0.2 * len(starts)
 
 
+def test_its_symmetry_holds_moved_and_attached_and_its_decenter_is_saved():
+    scene, x = _xx()
+    x.move(0.3, -0.2)
+    x.rotate(math.radians(4.0))
+    assert sym.symmetry_report(scene, sym.declared(x), tol=1e-9).all_hold
+    scene, x = _xx()
+    sym.add_axis(scene)
+    sym.attach(scene, "xx")
+    assert sym.coaxial_offsets(scene, "xx") == pytest.approx((0.0, 0.0), abs=1e-12)
+    scene, x = _xx(secondary_decenter=0.02)
+    rep = {r.id: r for r in sym.symmetry_report(scene, sym.declared(x), tol=1e-9).entries}
+    assert rep["symmetric:xx_primary~xx_primary@axis"].status == "holds"
+    assert rep["symmetric:xx_secondary~xx_secondary@axis"].status != "holds"
+    assert sf.scene_from_dict(sf.scene_to_dict(scene)).objs[0].secondary_decenter == 0.02
+
+
+@pytest.mark.validation
 def test_its_symmetry_holds_moved_attached_and_a_decentred_secondary_reads_it():
     scene, x = _xx()
     assert sym.symmetry_report(scene, sym.declared(x), tol=1e-9).all_hold
@@ -116,6 +134,7 @@ def test_its_symmetry_holds_moved_attached_and_a_decentred_secondary_reads_it():
     assert back.objs[0].secondary_decenter == 0.02
 
 
+@pytest.mark.validation
 def test_the_shadow_is_the_secondarys_share_of_the_beam():
     """Pencils spread across the aperture at angles within the acceptance: those the secondary does not
     shade all reach the receiver, so the share that does not is the shadow's, about the secondary's chord
@@ -132,6 +151,7 @@ def test_the_shadow_is_the_secondarys_share_of_the_beam():
     assert 1.0 - landed / total == pytest.approx(share, abs=0.03)
 
 
+@pytest.mark.validation
 def test_a_decentred_secondary_loses_light_in_a_v():
     """Pencils at 21 angles uniform in sin across the acceptance (a Lambertian beam's), outside the shadow:
     the share that reaches the receiver falls as the secondary is decentred, alike either way, more for more."""

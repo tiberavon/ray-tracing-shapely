@@ -38,6 +38,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -383,6 +384,7 @@ def test_draw_annotation_angle_arc_raises_on_reversed_angles():
     return True
 
 
+@pytest.mark.validation
 def test_annotation_default_stroke_width_scales_with_size():
     """
     Regression test: stroke_width must default to a fraction of the method's
@@ -556,6 +558,7 @@ def test_a_line_s_label_stands_above_its_higher_end():
         assert (float(text.get("x")), float(text.get("y"))) == at and text.get("text-anchor") == anchor, p1
 
 
+@pytest.mark.validation
 def test_an_ideal_lens_s_symbol_is_sized_by_the_line():
     from ray_tracing_shapely.core.scene import Scene
     from ray_tracing_shapely.core.scene_objs.glass.ideal_lens import IdealLens

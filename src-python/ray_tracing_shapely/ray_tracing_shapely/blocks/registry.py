@@ -301,9 +301,22 @@ def list_blocks(kind: Optional[str] = None) -> List[str]:
     return sorted(n for n, b in _REGISTRY.items() if kind is None or b.kind == kind)
 
 
+_CATALOGUE: Optional[tuple] = None
+
+
 def catalogue() -> List[Dict[str, Any]]:
-    """Every block, described as JSON."""
-    return [get_block(n).describe() for n in list_blocks()]
+    """Every block, described as JSON.
+
+    Kept for as long as the registry holds the same blocks (the graph editor asks for it on every
+    action, and describing every block's types costs about 0.15 s); each caller gets its own list, whose
+    entries are shared: read them, do not change them.
+    """
+    global _CATALOGUE
+    _ensure()
+    key = tuple((n, id(b)) for n, b in sorted(_REGISTRY.items()))
+    if _CATALOGUE is None or _CATALOGUE[0] != key:
+        _CATALOGUE = (key, [_REGISTRY[n].describe() for n, _ in key])
+    return list(_CATALOGUE[1])
 
 
 def run_block(name: str, inputs: Dict[str, Any]) -> Dict[str, Any]:

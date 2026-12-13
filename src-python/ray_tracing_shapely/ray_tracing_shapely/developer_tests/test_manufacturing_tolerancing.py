@@ -36,6 +36,7 @@ Tolerances as optical errors (`manufacturing`, `C-MFG-10`, `C-MFG-15`)
 ===============================================================================
 """
 
+import json
 import math
 
 import numpy as np
@@ -126,6 +127,7 @@ def test_schaub_table_4_2_kept_and_the_names():
 # --- the draws are Optiland's --------------------------------------------------------------------
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("name", ["normal", "uniform", "parabolic", "end_point"])
 def test_draws_are_optilands(name):
     dist = pytest.importorskip("optiland.tolerancing.distributions")
@@ -136,6 +138,7 @@ def test_draws_are_optilands(name):
     assert all(-0.3 <= x <= 0.5 for x in ours)
 
 
+@pytest.mark.validation
 def test_draw_shapes_and_refusals():
     rng = np.random.default_rng(1)
     ends = {mfg.draw("end_point", rng, -1.0, 1.0) for _ in range(50)}
@@ -156,6 +159,7 @@ def test_rr_faces(rr):
     assert fs[0].vertex[1] == pytest.approx(-0.2849, abs=1e-4) and fs[0].outward[1] == pytest.approx(1.0)
 
 
+@pytest.mark.validation
 def test_a_scaled_face_keeps_its_aperture(rr):
     before = faces_of(rr)
     g = perturb(rr, [Perturbation("each_face_scale", 0.02, "N")], Scene())
@@ -167,6 +171,7 @@ def test_a_scaled_face_keeps_its_aperture(rr):
     assert [a.radius / b.radius for a, b in zip(both, before)] == pytest.approx([0.99, 0.99], abs=2e-4)
 
 
+@pytest.mark.validation
 def test_shift_decenter_wedge_move_the_vertex(rr):
     fs = faces_of(rr)
     ax = ((0, 0), (0, 1))
@@ -184,6 +189,7 @@ def test_shift_decenter_wedge_move_the_vertex(rr):
     assert faces_of(rr) == fs                                     # the design untouched
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("mode", ["face_shift", "face_decenter", "face_wedge"])
 def test_a_spherical_face_moved_is_still_the_sphere(mode):
     from ray_tracing_shapely.optical_elements.lenses import SingletLens
@@ -262,7 +268,8 @@ def test_mc_requires_end_point_and_parabolic():
 
 def test_mc_names_its_distributions_and_keeps_patterns():
     spec = Spec(min_power=0.99, max_shape=0.2)
-    run = lambda: tolerance_mc(_scene(), "rr", RECEIVER, "molded_standard", MM, spec=spec, n=4, keep=2,  # noqa: E731
+    run = lambda: tolerance_mc(_scene(0.3), "rr", RECEIVER, "molded_standard", MM, spec=spec, n=4,  # noqa: E731
+                               keep=2,                                    # a coarse trace: the form, not yields
                                distributions=("end_point", "parabolic", "uniform"))
     mc = run()
     assert mc.distributions == ["end_point", "parabolic", "uniform"]
@@ -303,6 +310,7 @@ def test_spec_too_tight(sens):
 # --- the yield into the cost ----------------------------------------------------------------------
 
 
+@pytest.mark.validation
 def test_section_8_9_yield_to_cost():
     """C-MFG-15: Mäkinen §8.9, yields of 90, 98 and 100 % on Table 8.1's prism (240 s, 1.8 g, 25 €/kg)."""
     rows = yield_costs({"set 1": 0.90, "set 2": 0.98, "set 3": 1.00}, 240.0, 1.8,
@@ -318,6 +326,32 @@ def test_section_8_9_yield_to_cost():
 # --- 2D against Optiland's sequential model --------------------------------------------------------
 
 
+def test_decenter_comparison_its_twins_and_refusals(rr):
+    """A coarse trace: the form of the comparison, and the 2D twin's chief ray equal to Optiland's."""
+    pytest.importorskip("optiland")
+    from ray_tracing_shapely.analysis.revolved_tolerance import (RevolvedToleranceError, compare_decenter,
+                                                                 fit_faces)
+    c = compare_decenter(rr, (0.0, 2.0), (0.0, -2.0), face="X", density=0.5, rings=3)
+    assert c.face == "X" and [f.face for f in c.fits] == ["N", "X"]
+    assert [r.model for r in c.rows] == ["2D, design faces", "2D, fitted faces", "3D Optiland, fitted faces"]
+    assert c.ratios()["chief"] == pytest.approx(1.0, abs=1e-9)     # the same lens: the same chief ray
+    assert all(len(f.coefficients) == 8 for f in c.fits)
+    assert c.fits[0].sag(0.0) == 0.0
+    d = json.loads(json.dumps(c.as_dict()))
+    assert d["describe"].startswith("image shift per unit decenter of face X") and len(d["notes"]) == 2
+    with pytest.raises(KeyError):
+        c.row("no such model")
+    for points, kw, match in [(((1.0, 2.0), (0.0, -2.0)), {}, "not on the axis"),
+                              (((0.0, 2.0), (0.0, 2.0)), {}, "the same point"),
+                              (((0.0, 2.0), (0.0, -2.0)), {"face": "nope"}, "no face 'nope'"),
+                              (((0.0, 2.0), (0.0, -2.0)), {"face": 2}, "no face 2; the faces in the light's order: N, X")]:
+        with pytest.raises(RevolvedToleranceError, match=match):
+            compare_decenter(rr, *points, **kw)
+    with pytest.raises(RevolvedToleranceError, match="cannot fit 500 terms"):
+        fit_faces(rr, (0.0, 2.0), (0.0, -2.0), terms=500)
+
+
+@pytest.mark.validation
 def test_decenter_2d_against_optiland(rr):
     pytest.importorskip("optiland")
     from ray_tracing_shapely.analysis.revolved_tolerance import compare_decenter

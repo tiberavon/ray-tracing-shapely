@@ -73,6 +73,7 @@ def test_the_optical_form_equals_the_strings():
     assert optical == pytest.approx(strings, rel=1e-14)
 
 
+@pytest.mark.validation
 def test_the_led_budget_of_the_proposal():
     die = etendue_of_beam(1.0, 90.0, area=1.0)
     beam = etendue_of_beam(60.0, 1.0)

@@ -78,3 +78,24 @@ def test_c_freeform_01_the_dict_round_trips_and_bad_input_is_refused():
         s.sag([2.5], [0.0])
     with pytest.raises(ValueError, match="not a 'bspline_sag'"):
         BSplineSurface.from_dict({**d, "type": "nurbs"})
+
+
+def test_c_k3d_03_a_cut_height_field_keeps_each_strip_s_plane_and_steps_at_the_cut():
+    from ray_tracing_shapely.optical_elements.freeform.fit import fit_cut_height_field
+    xs, ys = np.meshgrid(np.linspace(0.0, 1.0, 7), np.linspace(-1.0, 1.0, 7))
+
+    def strip(a, z):
+        P = np.column_stack([a + xs.ravel(), ys.ravel(), np.full(xs.size, z)])
+        return P, np.tile([0.0, 0.0, 1.0], (len(P), 1))
+    fit = fit_cut_height_field([strip(0.0, 0.5), strip(1.0, 0.8)], [0.0, 1.0, 2.0], (-1.0, 1.0), (2, 2))
+    assert fit.sag_error < 1e-9 and fit.normal_error_deg < 1e-6
+    assert fit.surface.sag(np.array([0.3, 1.0 - 1e-12, 1.0, 1.7]), np.zeros(4)) == pytest.approx(
+        [0.5, 0.5, 0.8, 0.8], abs=1e-9)                                     # the step is at the cut
+    with pytest.raises(ValueError, match="increasing"):
+        fit_cut_height_field([strip(0.0, 0.5)], [1.0, 0.0], (-1.0, 1.0), (2, 2))
+    with pytest.raises(ValueError, match="strips between"):
+        fit_cut_height_field([strip(0.0, 0.5)], [0.0, 1.0, 2.0], (-1.0, 1.0), (2, 2))
+    with pytest.raises(ValueError, match="outside"):
+        fit_cut_height_field([strip(1.0, 0.5)], [0.0, 1.0], (-1.0, 1.0), (2, 2))
+    with pytest.raises(ValueError, match="too few"):
+        fit_cut_height_field([strip(0.0, 0.5)], [0.0, 1.0], (-1.0, 1.0), (8, 8))

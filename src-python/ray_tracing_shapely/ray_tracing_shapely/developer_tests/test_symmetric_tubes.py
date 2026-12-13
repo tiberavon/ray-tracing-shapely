@@ -108,6 +108,7 @@ def test_an_even_k_pairs_with_the_axial_ray_in_one_central_tube():
     assert all(abs(d) < 1e-9 for d in diffs[:3]) and abs(diffs[3]) < 1e-5   # that ray's share, no more
 
 
+@pytest.mark.validation
 def test_the_led_moved_reads_delta_and_map_b_differs_linearly(on_axis):
     scene, tubes, pairs = on_axis
     delta = 0.003
@@ -163,6 +164,7 @@ def _asymmetry(edits):
     return only
 
 
+@pytest.mark.validation
 def test_map_a_asymmetry_is_round_off_when_symmetric_and_grows_with_a_break():
     exact = _asymmetry([])
     assert (exact.a, exact.b, exact.unmatched) == ("E1->R2", "E2->R1", 0) and len(exact.differences) == 45

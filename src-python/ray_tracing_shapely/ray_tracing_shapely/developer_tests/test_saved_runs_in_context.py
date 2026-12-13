@@ -58,8 +58,11 @@ from ray_tracing_shapely.core.simulator import Simulator
 from test_signature_analysis import _build_and_run_dtirc_bidirectional
 
 
+DENSITY = 4                         # the runs are saved and compared, not measured
+
+
 def _live(n_prism):
-    scene, sim, bidir = _build_and_run_dtirc_bidirectional(n_prism=n_prism)
+    scene, sim, bidir = _build_and_run_dtirc_bidirectional(n_prism=n_prism, ray_density=DENSITY)
     return scene, sim.run_with_result(name=f'dtirc_n{n_prism}'), bidir
 
 
@@ -77,7 +80,7 @@ def saved(runs, tmp_path_factory):
         set_context_from_result(scene, result)
         set_bidirectional_context(bidir)
         out = save_context_tool(str(out_dir), 'dtirc', f'n{n}', physical_params={'n_prism': n},
-                                numerical_params={'ray_density': 8})
+                                numerical_params={'ray_density': DENSITY})
         assert out["status"] == "ok", out
         dirs[n] = Path(out["data"]["run_dir"])
     agentic_tools.clear_context()

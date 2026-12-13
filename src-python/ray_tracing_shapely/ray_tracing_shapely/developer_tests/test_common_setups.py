@@ -49,6 +49,7 @@ def _within(d: Delivered, expected: float, k: float = 4.0) -> bool:
     return abs(d.power_w - expected) <= k * d.sigma_w + 1e-12
 
 
+@pytest.mark.validation
 def test_c_econ_01_common_numbers_and_ideal_sizes():
     f, i, e = FiniteSourceSetup(), IlluminatorSetup(), Envelope()
     assert f.distance_mm == pytest.approx(125.0 / math.tan(math.radians(5.0)))
@@ -90,6 +91,58 @@ def test_c_econ_01_sunlight_power_through_the_aperture(dim):
     assert off.min() >= 25.0 - c.sun_half_angle_deg - 1e-9 and off.max() <= 25.0 + c.sun_half_angle_deg + 1e-9
 
 
+def test_c_econ_01_the_setups_formulas_power_and_refusals():
+    """The exact parts of the setups (the cited sizes and the statistics are the validation tests'): each ideal
+    size by its formula, a set of rays carrying the setup's power, rays on the dome and within the cone."""
+    f, i, e, c = FiniteSourceSetup(), IlluminatorSetup(), Envelope(), ConcentratorSetup()
+    assert f.distance_mm == pytest.approx(125.0 / math.tan(math.radians(5.0)), rel=1e-12)
+    assert f.ideal_entrance_mm(dim=2) == pytest.approx(3.0 / math.sin(math.radians(5.0)), rel=1e-12)
+    assert f.ideal_entrance_mm(shape="square") == pytest.approx(math.sqrt(4 * 9.0 / math.pi) / math.sin(math.radians(5)),
+                                                                rel=1e-12)
+    assert i.target_half_angle_deg == pytest.approx(math.degrees(math.atan(0.125)), rel=1e-12)
+    assert i.ideal_exit_mm(dim=2) > 0.0 and i.ideal_exit_mm(shape="circumscribed") > i.ideal_exit_mm()
+    assert e.min_acceptance_deg() == pytest.approx(math.degrees(math.asin(0.05)), rel=1e-12)
+    assert c.ideal_aperture_mm(30.0) == pytest.approx(6.0, rel=1e-12) and c.ideal_acceptance_deg(6.0) == pytest.approx(30.0)
+    assert c.etendue(dim=2, n=1.5) == pytest.approx(9.0, rel=1e-12) and c.etendue(shape="square") == pytest.approx(9 * math.pi)
+    assert shape_area_mm2(3.0, "circumscribed") == pytest.approx(2 * shape_area_mm2(3.0, "disc"), rel=1e-12)
+    assert e.check(61.0, 10.0).fits is False and e.check(60.0, 60.0).fits
+    for bad in (lambda: Envelope(diameter_mm=4.0).min_acceptance_deg(n=1.5), lambda: c.etendue(dim=4),
+                lambda: c.diffuse_rays(6.0, (0.0, 10.0), -90.0, half_angle_deg=0.0),
+                lambda: i.dome_rays((0.0, 0.0), 90.0, diameter_mm=0.0)):
+        with pytest.raises(SetupError):
+            bad()
+    with pytest.raises(SetupError, match="2D set has none"):
+        c.rays(14.0, (0.0, 0.0), -90.0, dim=2, length_mm=60.0)
+    with pytest.raises(SetupError, match="positive"):
+        c.power_w(14.0, length_mm=0.0)
+    # a trough: the power of its rectangle, every ray inside it
+    r = c.rays(14.0, (0.0, 10.0), -90.0, length_mm=60.0, n_rays=200, lead_mm=0.0, sun=False, seed=1)
+    assert r.power_w == pytest.approx(1e-3 * 14.0 * 60.0, rel=1e-12) == c.power_w(14.0, length_mm=60.0)
+    assert np.abs(r.positions[:, 0]).max() <= 7.0 and np.abs(r.positions[:, 2]).max() <= 30.0
+    dr = c.diffuse_rays(14.0, (0.0, 10.0), -90.0, half_angle_deg=40.0, length_mm=60.0, n_rays=50)
+    assert dr.power_w == pytest.approx(1e-3 * 14.0 * 60.0, rel=1e-12)
+    for dim in (2, 3):
+        cone = c.diffuse_rays(6.0, (0.0, 10.0), -90.0, half_angle_deg=30.0, n_rays=200, dim=dim, seed=3)
+        assert cone.power_w == pytest.approx(c.power_w(6.0, dim=dim), rel=1e-12) == pytest.approx(cone.flux.sum())
+        assert np.degrees(np.arccos(np.clip(-cone.directions[:, 1], -1, 1))).max() <= 30.0 + 1e-9
+        src = f.rays(30.0, (0.0, 0.0), -90.0, entrance_offset_mm=0.0, n_rays=200, dim=dim, seed=1)
+        d = delivered(src.positions, src.directions, src.flux, (0.0, 0.0), -90.0, 10.0, dim=dim)
+        assert src.power_w == pytest.approx(src.flux.sum(), rel=1e-12) and 0.0 <= d.power_w <= src.power_w
+        dome = i.dome_rays((0.0, 0.0), 90.0, n_rays=200, dim=dim, seed=4)
+        assert np.allclose(np.linalg.norm(dome.positions, axis=1), 1.5, atol=1e-5)
+        assert dome.flux.sum() == pytest.approx(1.0, rel=1e-12)
+        assert np.sum(dome.directions * dome.positions / 1.5, axis=1).min() > -1e-9    # all leave the dome
+    tube = i.tube_rays((5.0, 1.0), 3.0, length_mm=60.0, n_rays=200, seed=3)
+    radial = tube.positions[:, :2] - [5.0, 1.0]
+    assert np.allclose(np.linalg.norm(radial, axis=1), 1.5, atol=1e-5) and np.all(np.abs(tube.positions[:, 2]) <= 30.0)
+    assert tube.flux.sum() == pytest.approx(tube.power_w, rel=1e-12)
+    assert np.all(np.sum(radial / 1.5 * tube.directions[:, :2], axis=1) > 0.0)            # all outwards
+    with pytest.raises(SetupError):
+        i.tube_rays((0.0, 0.0), 3.0, n_rays=10)                                         # 3D needs its length
+    assert e.as_dict()["diameter_mm"] == e.diameter_mm
+
+
+@pytest.mark.validation
 @pytest.mark.parametrize("dim,width", [(2, 3.0), (3, 3.0)])
 def test_c_econ_01_finite_source_gives_its_irradiance_at_the_receiver(dim, width):
     f = FiniteSourceSetup()
@@ -167,6 +220,7 @@ def test_c_econ_01_a_2d_trace_of_the_setup_through_a_cpc():
     assert len(scene.objs) == n_objects                     # the source taken out again
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("dim", [2, 3])
 def test_c_econ_01_light_filling_the_acceptance(dim):
     """``diffuse_rays``: E · area through the aperture, directions by projected solid angle within the cone."""
@@ -181,6 +235,7 @@ def test_c_econ_01_light_filling_the_acceptance(dim):
         setup.diffuse_rays(6.0, (0.0, 10.0), -90.0, half_angle_deg=0.0)
 
 
+@pytest.mark.validation
 def test_c_econ_01_an_ideal_concentrator_takes_the_etendue_s_share_of_light_filling_an_angle():
     """A 2D CPC of 30° takes all the light filling ±30°, and sin 30° / sin 40° of the light filling ±40°."""
     scene = Scene()
@@ -219,6 +274,7 @@ def _estimate(p05, median, p95):
     return SimpleNamespace(band=SimpleNamespace(p05=p05, median=median, p95=p95))
 
 
+@pytest.mark.validation
 def test_c_econ_01_a_trough_s_rectangular_aperture():
     c, f = ConcentratorSetup(), FiniteSourceSetup()
     assert c.power_w(14.0, length_mm=60.0) == pytest.approx(1e-3 * 14.0 * 60.0)
@@ -283,6 +339,7 @@ def test_c_econ_02_cost_per_watt_needs_a_traced_power(tmp_path):
         write_result(tmp_path / "x.json", {"example": "2.1"})
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("dim, below", [(3, 0.25), (2, 0.5 - 1 / math.pi)])
 def test_c_econ_01_a_domed_emitter(dim, below):
     """The emitting hemisphere: every ray starts on the dome, the power is the emitter's, and the share that

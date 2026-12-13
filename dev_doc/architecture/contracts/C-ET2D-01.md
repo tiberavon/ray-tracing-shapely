@@ -9,8 +9,8 @@ port: null
 viewpoint: numerical
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_a_sheet_normal_to_a_wavefront_has_none; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_refusals
-witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_a_sheet_normal_to_a_wavefront_has_none
+checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_a_plane_wavefronts_sheet_has_none; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_refusals
+witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_etendue_2d.py::test_a_plane_wavefronts_sheet_has_none
 tracked_by: null
 conflicts_with: null
 refines: null

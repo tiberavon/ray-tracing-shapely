@@ -74,6 +74,7 @@ def _snapshot_path(prism):
 # 1. Primary constructor
 # =============================================================================
 
+@pytest.mark.validation
 def test_primary_constructor():
     p = _primary()
     assert p.n_prism == N_PRISM
@@ -112,6 +113,23 @@ def test_primary_constructor():
 # 2. from_apex_angle
 # =============================================================================
 
+def test_the_two_constructors_keep_what_they_are_given():
+    p = RefractometerPrism.from_apex_angle(Scene(), face_angle_deg=25.0, n_prism=N_PRISM, measuring_surface_length=M_LEN)
+    assert (p.face_angle, p.system_type) == (25.0, "angular") and p.base_length < p.measuring_surface_length
+    assert p.meas2edge_angle == pytest.approx(65.0, abs=1e-9)
+    assert p.get_measuring_surface_endpoints() == p.get_edge_endpoints(2)
+    with pytest.raises(ValueError, match="target_measuring_surface_length must be > 0"):
+        p.morphing_scale(target_measuring_surface_length=0.0)
+    twice = p.morphing_scale(target_measuring_surface_length=2 * p.measuring_surface_length, inplace=False)
+    assert twice.measuring_surface_length == pytest.approx(2 * p.measuring_surface_length, rel=1e-12)
+    g = RefractometerPrism.from_geometric_constraints(Scene(), n_prism=N_PRISM, n_sample_range=N_RANGE,
+                                                      source_distance=30.0, sensor_length=20.0, path_length=50.0)
+    assert g.system_type == "geometric" and (g.source_distance, g.sensor_length, g.path_length) == (30.0, 20.0, 50.0)
+    assert g.measuring_surface_length > 0 and math.isfinite(g.sensor_position_for(N_MID))
+    assert isinstance(g.validate_geometry(), list)
+
+
+@pytest.mark.validation
 def test_from_apex_angle():
     face = round(FACE_ANGLE * 2) / 2   # nearest 0.5 deg -> 25.0
     p = RefractometerPrism.from_apex_angle(
@@ -137,6 +155,7 @@ def test_from_apex_angle_degenerate_raises():
 # 3. from_geometric_constraints
 # =============================================================================
 
+@pytest.mark.validation
 def test_from_geometric_constraints():
     p = RefractometerPrism.from_geometric_constraints(
         Scene(), n_prism=N_PRISM, n_sample_range=N_RANGE,
@@ -157,6 +176,7 @@ def test_from_geometric_constraints():
 # 4. from_critical_ray_path (must be unchanged by this work)
 # =============================================================================
 
+@pytest.mark.validation
 def test_from_critical_ray_path():
     p = _crp()
     assert p.n_target == N_MID
@@ -176,6 +196,7 @@ def test_from_critical_ray_path():
 # 5. Position and rotation
 # =============================================================================
 
+@pytest.mark.validation
 def test_position_and_rotation():
     p = _primary(position=(100.0, 50.0), rotation=90.0)
     (x1, y1), (x2, y2) = p.get_measuring_surface_endpoints()
@@ -213,6 +234,7 @@ def test_error_handling():
 # 7. morphing_meas2edge_angle
 # =============================================================================
 
+@pytest.mark.validation
 def test_morph_angle_not_inplace():
     orig = _crp()
     face0, B0, path0 = orig.face_angle, orig.base_length, _snapshot_path(orig)
@@ -246,6 +268,7 @@ def test_morph_angle_inplace_matches_copy():
     assert p.base_length == pytest.approx(copy_B, abs=1e-12)
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("rotation", [0.0, 37.0, 200.0])
 @pytest.mark.parametrize("angle,expected_B", [
     (70.0, 47.7485), (65.028, 42.594), (60.0, 36.9384),
@@ -306,6 +329,7 @@ def test_morph_angle_keyword_only():
 # 8. morphing_scale
 # =============================================================================
 
+@pytest.mark.validation
 @pytest.mark.parametrize("rotation", [0.0, 37.0])
 def test_scale_half(rotation):
     p = _crp(position=(5.0, 9.0), rotation=rotation)
@@ -325,12 +349,14 @@ def test_scale_half(rotation):
     assert p._position == pytest.approx(c0, abs=1e-9)
 
 
+@pytest.mark.validation
 def test_scale_double():
     p = _crp().morphing_scale(scale=200)
     assert p.measuring_surface_length == pytest.approx(132.3752, abs=1e-3)
     assert p.base_length == pytest.approx(85.188, abs=1e-3)
 
 
+@pytest.mark.validation
 def test_scale_to_target_length():
     p = _crp()
     factor = 30.0 / p.measuring_surface_length
@@ -386,6 +412,7 @@ def test_scale_errors(kwargs):
     assert _snapshot_path(p) == path0
 
 
+@pytest.mark.validation
 def test_scale_then_morph_angle_compose():
     p = _crp(rotation=37.0)
     p.morphing_scale(scale=50).morphing_meas2edge_angle(70.0)

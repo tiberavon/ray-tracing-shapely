@@ -103,6 +103,20 @@ def test_c_k3d_03_an_oval_patch_contains_its_curve_and_sends_its_rays_through_it
     assert np.abs(S - patch.paths).max() < 1e-12
 
 
+def test_c_k3d_03_a_design_s_faces_fold_on_the_axis_and_what_cannot_be_built_is_refused(designs):
+    design = designs["edge"]
+    assert design.path_errors() < 1e-12
+    for face in ("top", "bottom"):
+        assert design.surface(face, (3, 12)) is not None
+        steps = design.steps(face, (3, 12))
+        assert steps[0, 0] == 0.0 and steps[0, 2] < 1e-9                     # the axis: a fold, no step
+    with pytest.raises(Kohler3DError):
+        design_sms_kohler_3d(*design.base, *FRONTS, N, "corner")
+    with pytest.raises(Kohler3DError):
+        design_sms_kohler_3d(*design.base, FRONTS[1], FRONTS[0], FRONTS[2], FRONTS[3], N)
+
+
+@pytest.mark.validation
 def test_c_k3d_03_both_constructions_build_faces_with_a_step_at_each_edge(designs):
     for method, design in designs.items():
         assert design.path_errors() < 1e-12

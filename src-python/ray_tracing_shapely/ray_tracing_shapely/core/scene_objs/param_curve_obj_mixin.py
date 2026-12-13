@@ -606,8 +606,9 @@ class ParamCurveObjMixin:
             p2 = geometry.point(p2_dict['x'], p2_dict['y'])
 
             # Check for ray intersection with this segment
-            ray_p1 = geometry.point(ray['p1']['x'], ray['p1']['y'])
-            ray_p2 = geometry.point(ray['p2']['x'], ray['p2']['y'])
+            # the simulator's rays: attributes p1, p2, each a dict (as LineObjMixin reads them)
+            ray_p1 = geometry.point(ray.p1['x'], ray.p1['y'])
+            ray_p2 = geometry.point(ray.p2['x'], ray.p2['y'])
 
             rp_temp = geometry.lines_intersection(
                 geometry.line(ray_p1, ray_p2),
@@ -615,7 +616,7 @@ class ParamCurveObjMixin:
             )
 
             if (geometry.intersection_is_on_segment(rp_temp, geometry.line(p1, p2)) and
-                geometry.intersection_is_on_ray(rp_temp, ray) and
+                geometry.intersection_is_on_ray(rp_temp, geometry.line(ray_p1, ray_p2)) and
                 geometry.distance_squared(ray_p1, rp_temp) > 1e-10):
 
                 # Linear interpolation to find exact t value within the segment

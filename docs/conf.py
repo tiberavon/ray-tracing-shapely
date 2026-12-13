@@ -157,7 +157,7 @@ author = "Michele Benedetto"
 copyright = "2026, Tiberavon Ltd"
 
 extensions = [
-    "myst_parser",
+    "myst_nb",          # MyST markdown (it includes myst_parser) and notebooks
     "sphinx_design",
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
@@ -167,7 +167,12 @@ extensions = [
 
 myst_enable_extensions = ["colon_fence", "deflist", "tasklist"]
 myst_heading_anchors = 3
-source_suffix = {".md": "markdown", ".rst": "restructuredtext"}
+source_suffix = {".md": "myst-nb", ".ipynb": "myst-nb", ".rst": "restructuredtext"}
+
+# A notebook is shown with the outputs it was stored with, never executed by the build: the
+# validation section's notebooks carry the outputs of the release's validation run, the run that
+# passed (dev_doc's docs_validation tool installs them).
+nb_execution_mode = "off"
 exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "**/README.md"]
 
 # Docstrings use single backticks for code, markdown-style. In reStructuredText

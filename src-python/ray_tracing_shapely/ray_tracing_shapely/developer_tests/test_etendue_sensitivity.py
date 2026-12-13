@@ -49,6 +49,7 @@ def _moved(seg, motion, t, centre):
     return tuple(motion.at(p, centre, t) for p in seg)
 
 
+@pytest.mark.validation
 def test_the_proposals_example_loses_at_second_order():
     s = etendue_sensitivity(SOURCE, APERTURE, Motion("source", translate=(1.0, 0.0)))
     assert s.dU == 0.0 and s.order == 2
@@ -112,6 +113,7 @@ def _tilted_share(theta_deg, fill_deg, phi_deg, n=2000):
     return abs(det.power) / n
 
 
+@pytest.mark.validation
 def test_matched_to_its_acceptance_a_cpc_loses_linearly_with_margin_it_does_not():
     """C-FIELD-06's margin: zero margin, first-order loss; a margin, none for a small tilt."""
     th = 20.0

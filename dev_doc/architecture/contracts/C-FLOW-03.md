@@ -2,7 +2,7 @@
 id: C-FLOW-03
 title: A sweep runs each configuration not yet stored as a flow of chunk jobs on any executor, after an estimate it stops at unless told to go; each chunk has a hard limit, so a silent one fails its run and the rest are stored; a configuration is a JSON dict identified by its hash; a sweep resumes from its store and recovers runs its waiting process never stored
 parties:
-  provides: flows (flows.sweep: SweepSpec, SweepStore, run_sweep, recover_sweep, SweepConfigFlow, config_id, chunk_limit_s; flows.sweep_tools)
+  provides: 'flows (flows.sweep: SweepSpec, SweepStore, run_sweep, recover_sweep, SweepConfigFlow, config_id, chunk_limit_s; flows.sweep_tools)'
   relies:   a far-field sweep (C-BRIDGE-23's RevolvedSweepSpec); a notebook or an agent reading the store
 binds: flows (flows/sweep.py)
 port: null

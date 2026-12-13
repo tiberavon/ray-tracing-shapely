@@ -54,6 +54,7 @@ def field(lens):
     return SMSField(lens, (E1, E2), 1.5)
 
 
+@pytest.mark.validation
 def test_the_field_from_the_edge_rays_is_the_measured_one(lens, field):
     s = Scene()
     s.ray_density = 6.0

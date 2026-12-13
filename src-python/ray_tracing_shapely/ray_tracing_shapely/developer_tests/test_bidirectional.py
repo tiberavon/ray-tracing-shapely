@@ -102,6 +102,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import sys
 import math
 from pathlib import Path
@@ -234,6 +235,7 @@ def test_backward_source_emits_from_detector():
         assert delta <= half + 1e-9, f"ray outside cone: delta={math.degrees(delta):.2f}deg"
 
 
+@pytest.mark.validation
 def test_backward_central_direction_reverses_forward():
     """The backward cone centre points back toward the source (+y here)."""
     sim, det, result = _run_bidirectional()
@@ -373,6 +375,7 @@ def _refract_child(lineage, seg):
     return None
 
 
+@pytest.mark.validation
 def test_reversed_snell_inverts_index_ratio():
     """A ray hitting a surface from *inside* the glass refracts with the inverse
     index ratio -- geometry-derived incident_type, so refract() needs no change."""
@@ -396,6 +399,7 @@ def test_reversed_snell_inverts_index_ratio():
     assert abs(_angle_from_vertical(child) - theta1) < 0.1
 
 
+@pytest.mark.validation
 def test_two_surface_retrace_is_antiparallel():
     """Reversing a transmitted ray and re-firing retraces the path: the ray that
     emerges is antiparallel to the original incidence (reciprocity)."""

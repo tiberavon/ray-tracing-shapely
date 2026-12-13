@@ -3,7 +3,7 @@ id: C-FLOW-04
 title: An executor runs only the jobs that fit where it runs and holds the rest queued; a job that stops advancing fails before its hard limit, every job's budget is its own; a sweep stores each configuration as it ends, keeps each finished chunk, stops when nothing advances, and a rerun sends only what is missing; every executor says whether its jobs outlive the session that starts them
 parties:
   provides: flows (executors, budgets, sweep, recover_all, runs.list_runs, agentic.flow_recover); the bridge's chunk job (sweep_jobs.revolved_chunk_job, RevolvedSweepSpec)
-  relies:   whoever runs long work: a notebook, an agent through the flow tools, a sweep
+  relies:   'whoever runs long work: a notebook, an agent through the flow tools, a sweep'
 binds: flows (flows/executors.py, flows/sweep.py, flows/budgets.py)
 port: null
 viewpoint: behavioural

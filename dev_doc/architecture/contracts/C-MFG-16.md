@@ -3,7 +3,7 @@ id: C-MFG-16
 title: Every design-for-moulding rule names its source, threshold and mark; a rule whose measure is missing is reported as not checked; the clear aperture is traced
 parties:
   provides: manufacturability (rules.RULES, rules.dfm_check, rules.measure, report.manufacturability_report, analysis.clear_aperture)
-  relies:   every reader of a report: designer, moulder, agent
+  relies:   'every reader of a report: designer, moulder, agent'
 binds: manufacturability (rules.py, report.py, analysis/clear_aperture.py)
 port: null
 viewpoint: behavioural

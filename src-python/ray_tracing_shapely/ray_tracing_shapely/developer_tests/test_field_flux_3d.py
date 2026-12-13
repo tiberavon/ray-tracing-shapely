@@ -38,6 +38,7 @@ def _surface(source, tri, n=1.0, m=40):
     return float(np.einsum("i,i,j,ijk,k->", w, u, w, J, np.cross(b - a, c - b)))
 
 
+@pytest.mark.validation
 def test_the_contour_is_the_surface_integral():
     for n in (1.0, 1.5):
         want = _surface(SOURCE, CELL, n)
@@ -60,6 +61,7 @@ def test_two_polygons_exchange_the_same_etendue():
     assert math.isclose(back, f3.flux_through_polygon(SOURCE, cell), rel_tol=1e-10)
 
 
+@pytest.mark.validation
 def test_a_long_cell_tends_to_the_strings():
     u_2d = 2.0 * (math.sqrt(1.0 + 1.0) - 1.0)                              # two facing strips 1 wide, 1 apart
     got = []

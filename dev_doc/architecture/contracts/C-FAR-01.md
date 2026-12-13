@@ -2,7 +2,7 @@
 id: C-FAR-01
 title: A far-field tally holds watts in fixed (theta, phi) bins of the forward hemisphere and merges by addition; light at 90 deg or more is booked as lost, never binned; intensity is read over exact solid angles and reported as mW/cm² on a 1 m sphere, with the beam's widths, efficiency, uniformity and flags from its phi-averaged cut
 parties:
-  provides: analysis_run_registry (analysis.far_field: FarFieldTally, beam_metrics, chunk_noise, rms_against, mw_cm2_at_1m)
+  provides: 'analysis_run_registry (analysis.far_field: FarFieldTally, beam_metrics, chunk_noise, rms_against, mw_cm2_at_1m)'
   relies:   a sweep's merge of its chunks (C-FLOW-03, C-BRIDGE-23); a luminaire's notebook reading its beam (the 37_ notebooks)
 binds: analysis_run_registry (analysis/far_field.py)
 port: null

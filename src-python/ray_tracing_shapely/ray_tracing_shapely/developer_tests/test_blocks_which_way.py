@@ -73,6 +73,7 @@ def test_what_is_passed_through_is_named_and_a_detector_crossed_is_not():
     assert read["ways"][0]["share"] == pytest.approx(0.5)
 
 
+@pytest.mark.validation
 def test_without_a_detector_all_the_light_is_told_to_where_it_ends():
     read = _ways(_traced(("Beam", BEAM), ("Glass", SLAB), ("Blocker", {"p1": [8, -5], "p2": [8, 5], "name": "wall"})))
     by = {w["way"]: w["share"] for w in read["ways"]}

@@ -68,6 +68,7 @@ def share(s, tilt_deg, n=600):
                      of_w=rays.power_w, rays=rays.n_rays).fraction
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("cells", [1, 4])
 def test_traced_in_2d_it_is_ideal(cells):
     s = SteppedFlowLine(Scene(), 1.0, 20.0, cells=cells)

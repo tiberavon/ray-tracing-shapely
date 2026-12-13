@@ -52,6 +52,7 @@ def _scene(d):
     return s
 
 
+@pytest.mark.validation
 def test_the_analytic_flux_is_zero_centred_and_odd_and_linear_off_centre():
     assert abs(axis_flux(_strip(0.0), AXIS, 0.05, 3.0)) < 1e-12
     slopes = []
@@ -97,6 +98,7 @@ def _lens_scene(decenter):
     return s
 
 
+@pytest.mark.validation
 def test_through_a_decentred_lens_the_measured_flux_is_zero_centred_and_odd():
     """C-FIELD-07 with a lens (the proposal's check 4): the strip E1E2 centred on the axis, the RR lens
     attached at decenter 0 and +-0.05; the axis below the lens, from y = -1.95 to just under it."""

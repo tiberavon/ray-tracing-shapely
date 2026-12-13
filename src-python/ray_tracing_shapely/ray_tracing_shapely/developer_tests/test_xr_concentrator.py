@@ -60,6 +60,7 @@ def _xr(**kw):
     return XRConcentrator(Scene(), R1, R2, theta_deg=2.0, p0=P0, n0=N0, n=1.5, **kw)
 
 
+@pytest.mark.validation
 def test_the_seed_and_path_length_are_the_books():
     xr = _xr()
     assert math.dist(xr.C, (0.0, 10.57)) < 1e-2
@@ -94,6 +95,7 @@ def test_the_dielectric_holds_the_receiver_under_a_straight_top():
     assert all(spline._edge_mechanisms[k].value == "refract" for k in ("R1", "R2", "TOP"))
 
 
+@pytest.mark.validation
 def test_the_lens_is_cut_where_it_turns_back_toward_the_axis():
     """Revolved, a surface must be single-valued in r: R is cut where its distance from the axis
     peaks, its tangent vertical there, the three pieces one spline over narrower domains."""

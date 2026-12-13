@@ -31,6 +31,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import functools
 import json
 import sys
 import tempfile
@@ -89,11 +90,18 @@ def _build_and_run_dtirc_bidirectional(n_prism, ray_density=8):
     return scene, sim, result
 
 
+
+@functools.lru_cache(maxsize=None)
+def _shared_dtirc(n_prism):
+    """One bidirectional run per index for the tests that only read it (not the persist test,
+    which re-runs the simulator on its scene)."""
+    return _build_and_run_dtirc_bidirectional(n_prism=n_prism)
+
 def test_edge_index_present_on_graph_nodes():
     """The bidirectional.py fix: nodes on a named surface carry a real
     edge_index, not just connection edges (test_combined_graph_is_attributed
     already covers connection edges; this covers nodes)."""
-    scene, sim, result = _build_and_run_dtirc_bidirectional(n_prism=1.5)
+    scene, sim, result = _shared_dtirc(1.5)
     assert result.combined is not None, "expected a combined graph"
 
     dtirc_nodes_with_edge_index = [
@@ -115,7 +123,7 @@ def test_path_signature_and_spectrum():
     from ray_tracing_shapely.analysis.bidirectional import extract_ranked_paths
     from ray_tracing_shapely.analysis.signature_analysis import path_signature, signature_spectrum
 
-    scene, sim, result = _build_and_run_dtirc_bidirectional(n_prism=1.5)
+    scene, sim, result = _shared_dtirc(1.5)
     paths = extract_ranked_paths(result.combined, top_n=50)
     assert paths, "expected at least one source->detector path"
 
@@ -144,7 +152,7 @@ def test_path_surfaces_hop_pairing():
     from ray_tracing_shapely.analysis.bidirectional import extract_ranked_paths
     from ray_tracing_shapely.analysis.signature_analysis import path_surfaces
 
-    scene, sim, result = _build_and_run_dtirc_bidirectional(n_prism=1.5)
+    scene, sim, result = _shared_dtirc(1.5)
     paths = extract_ranked_paths(result.combined, top_n=500)
     candidate = next(
         (p for p in paths if p['forward_len'] >= 2 and p['backward_len'] >= 3),
@@ -197,7 +205,7 @@ def test_audit_paths_flags_max_hops_and_edges():
     neither constraint."""
     from ray_tracing_shapely.analysis.signature_analysis import audit_paths
 
-    scene, sim, result = _build_and_run_dtirc_bidirectional(n_prism=1.5)
+    scene, sim, result = _shared_dtirc(1.5)
 
     # No constraints -- nothing flagged, but totals still populated.
     report_none = audit_paths(result, top_n=50)
@@ -239,7 +247,7 @@ def test_path_physical_summary_reciprocity():
     from ray_tracing_shapely.analysis.bidirectional import extract_ranked_paths
     from ray_tracing_shapely.analysis.signature_analysis import path_physical_summary
 
-    scene, sim, result = _build_and_run_dtirc_bidirectional(n_prism=1.5)
+    scene, sim, result = _shared_dtirc(1.5)
     paths = extract_ranked_paths(result.combined, top_n=10)
     assert paths, "expected at least one source->detector path"
 
@@ -278,8 +286,8 @@ def test_diff_signature_spectra():
         signature_spectrum_to_records, signature_spectrum_from_records,
     )
 
-    _, _, result_a = _build_and_run_dtirc_bidirectional(n_prism=1.5)
-    _, _, result_b = _build_and_run_dtirc_bidirectional(n_prism=1.8)
+    _, _, result_a = _shared_dtirc(1.5)
+    _, _, result_b = _shared_dtirc(1.8)
 
     spec_a = signature_spectrum(result_a, top_n=50)
     spec_b = signature_spectrum(result_b, top_n=50)

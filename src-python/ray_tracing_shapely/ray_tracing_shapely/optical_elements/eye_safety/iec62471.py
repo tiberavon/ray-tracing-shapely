@@ -732,7 +732,7 @@ def classify_measurement(
 #: to the function that computes that hazard's limit. Closes a gap: this
 #: mapping existed only as
 #: something read from the guide's prose and typed directly into
-#: `notebooks/_gen_eye_safety_iec62471_broadband_example_nb.py`'s
+#: `notebooks/18_detector_physics_and_eye_safety/_gen_18_eye_safety_iec62471_broadband_nb.py`'s
 #: `mpe_actinic_uv`/`mpe_blue_light`/`mpe_retinal_thermal` calls -- never
 #: written down anywhere a test could check it. `(k)` is deliberately
 #: omitted: `mpe_retinal_thermal_ira`'s own docstring explains why that

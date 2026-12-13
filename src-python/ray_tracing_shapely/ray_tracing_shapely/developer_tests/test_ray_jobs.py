@@ -60,6 +60,7 @@ def _inputs(tmp_path, k0, k1, exp=4):
             "min_brightness_exp": exp}
 
 
+@pytest.mark.validation
 def test_chunks_are_reproducible_and_add_up(tmp_path):
     whole = simulate_rays_2d_job(_inputs(tmp_path, 0, 21), CTX)
     assert simulate_rays_2d_job(_inputs(tmp_path, 0, 21), CTX)["hist"] == whole["hist"]

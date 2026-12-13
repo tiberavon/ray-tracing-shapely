@@ -80,6 +80,7 @@ def test_every_overlay_is_an_argument_and_well_formed(recipe):
             assert all(len(p) == 2 and all(math.isfinite(v) for v in p) for p in pts)
 
 
+@pytest.mark.validation
 def test_the_rr_lens_etendue_draws_the_hyperbolas_its_seeds_lie_on():
     lens = _built("RRLens", e1=[1.0, 2.0], e2=[3.0, 2.0], r1=[1.5, -2.0], r2=[2.5, -2.0])   # off x = 0
     o = lens.parameter_overlays()["etendue"]

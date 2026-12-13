@@ -89,6 +89,7 @@ def baked_bundles():
     return eb.edge_bundles(baked(), SPECS)
 
 
+@pytest.mark.validation
 def test_rays_through_designed_points_have_the_designs_s(bundles):
     for b in bundles.bundles:
         exact = [r for r in b.counted if r.knot and r.exit_knot]
@@ -111,6 +112,7 @@ def test_the_two_bundles_are_mirror_images(bundles):
     assert a["counted"] == b["counted"]
 
 
+@pytest.mark.validation
 def test_the_fan_through_the_corner_has_the_designs_s_and_misses_the_target(bundles):
     b = bundles.bundle("E1->R2")
     corner = [r for r in b.counted if math.dist(r.exit, LENS.seed_X) < 1e-6]
@@ -157,6 +159,25 @@ def _check_first_order(base_set, handle, delta, bound):
     assert largest > 0.0
     assert 3.8 < residuals[1] / residuals[0] < 4.2                 # second order
     assert residuals[0] / largest < bound * fo.drag_ratio(scene, handle, delta)
+
+
+def test_map_a_under_a_rigid_move_is_zero_when_still_and_linear_in_the_motion(baked_bundles):
+    from ray_tracing_shapely.analysis.first_order import RigidField
+    scene = baked()
+    still = eb.predict_rigid(scene, baked_bundles, "lens")
+    assert still and all(v == 0.0 for per in still.values() for v in per.values())
+    first = baked_bundles.bundles[0]
+    assert baked_bundles.bundle(first.bundle_id) is first
+    with pytest.raises(KeyError, match="no bundle 'nope'"):
+        baked_bundles.bundle("nope")
+    one = eb.predict_rigid(scene, baked_bundles, "lens", (0.0, 1.0), 0.5, (0.0, 0.0), t=1e-3)
+    two = eb.predict_rigid(scene, baked_bundles, "lens", (0.0, 1.0), 0.5, (0.0, 0.0), t=2e-3)
+    assert any(v != 0.0 for per in one.values() for v in per.values())
+    for k, per in one.items():
+        assert {s: 2.0 * v for s, v in per.items()} == pytest.approx(two[k], rel=1e-12, abs=1e-18)
+    field = RigidField(scene, "lens", (0.1, -0.2), 90.0, (1.0, 1.0))
+    assert field.displacement((1.0, 1.0)) == (0.1, -0.2)                  # the centre only translates
+    assert field.displacement((2.0, 1.0)) == pytest.approx((0.1, -0.2 + math.pi / 2), abs=1e-15)
 
 
 @pytest.mark.parametrize("edge,index,kind,delta,bound", [
@@ -213,6 +234,7 @@ def test_refusals_say_why():
 RIGID_BOUND = 5e-3
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("translate, turn_deg, center, step", [
     ((1.0, 0.0), 0.0, None, 1e-4),            # a decenter
     ((0.0, 1.0), 0.0, None, 1e-4),            # a focus shift

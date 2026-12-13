@@ -57,6 +57,7 @@ Or with pytest:
 ===============================================================================
 """
 
+import pytest
 import sys
 import math
 from pathlib import Path
@@ -135,6 +136,7 @@ def test_clip_alpha_bad_bounds_raises():
     _assert_raises(ValueError, clip_alpha, 0.01, 0.1, 0.05)
 
 
+@pytest.mark.validation
 def test_alpha_from_axes_iec62471_worked_example():
     """IEC 62471 Sec. 4.2.2's own worked example: a 20 mm x 3 mm tube at
     200 mm gives alpha = 0.058 rad."""
@@ -164,6 +166,7 @@ def test_alpha_from_axes_clamps_each_axis_before_averaging():
 # Exposure-duration time regimes
 # ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_alpha_eff_iec62471_at_boundaries():
     assert math.isclose(alpha_eff_iec62471(0.1), ALPHA_MIN_IEC62471_RAD)
     assert math.isclose(alpha_eff_iec62471(0.25), ALPHA_MIN_IEC62471_RAD)
@@ -256,6 +259,7 @@ def test_limiting_aperture_iec60825_1_retinal_band():
     assert math.isclose(limiting_aperture_diameter_iec60825_1(632.8, 10.0, 'skin'), 0.0035)
 
 
+@pytest.mark.validation
 def test_limiting_aperture_iec60825_1_ir_band_duration_dependence():
     assert math.isclose(limiting_aperture_diameter_iec60825_1(2000.0, 0.1), 0.001)
     assert math.isclose(limiting_aperture_diameter_iec60825_1(2000.0, 20.0), 0.0035)
@@ -478,6 +482,7 @@ def test_c4_below_700nm_is_one():
     assert math.isclose(c4_iec60825_1(699.999), 1.0)
 
 
+@pytest.mark.validation
 def test_c4_continuous_at_1050nm_boundary():
     # C4 -> 5 as lambda -> 1050 nm from below (Sec. 3.12.3: "a factor of 5
     # higher" at 1050 nm), then held at exactly 5 above.
@@ -495,6 +500,7 @@ def test_c7_below_1150nm_is_one():
     assert math.isclose(c7_iec60825_1(1000.0), 1.0)
 
 
+@pytest.mark.validation
 def test_c7_continuous_at_1200nm_boundary():
     assert math.isclose(c7_iec60825_1(1199.999), 8.0, rel_tol=1e-2)
     assert math.isclose(c7_iec60825_1(1200.0), 8.0)
@@ -556,6 +562,7 @@ def test_mpe_retinal_thermal_long_duration_units_are_irradiance():
     assert math.isclose(r.value, 18.0 * 10.0 ** -0.25, rel_tol=1e-9)
 
 
+@pytest.mark.validation
 def test_mpe_retinal_thermal_at_alpha_max_matches_henderson_380():
     """Henderson's own worked number [KD5: the book is the oracle]:
     'for alpha=100 mrad, the minimum MPE value equals 66.6x18x100^-1/4
@@ -598,6 +605,7 @@ def test_mpe_retinal_photochemical_long_duration_is_irradiance():
     assert math.isclose(r.value, 1.0)
 
 
+@pytest.mark.validation
 def test_mpe_retinal_photochemical_continuous_at_100s_boundary():
     below = iec60825_1.mpe_retinal_photochemical(450.0, 99.999)
     above = iec60825_1.mpe_retinal_photochemical(450.0, 100.001)
@@ -631,6 +639,7 @@ def test_mpe_cornea_uv_180_to_302_5_is_flat_30():
         assert math.isclose(r.value, 30.0)
 
 
+@pytest.mark.validation
 def test_mpe_cornea_uv_308nm_matches_henderson_worked_example():
     """Henderson's own KrF/XeCl worked example [Chaves Ch. 3:854-860]:
     at 308 nm, T1 = 25 us, a 20 ns pulse (< T1) uses the thermal limit of
@@ -643,6 +652,7 @@ def test_mpe_cornea_uv_308nm_matches_henderson_worked_example():
     assert math.isclose(photochemical.value, 398.0, rel_tol=0.01)
 
 
+@pytest.mark.validation
 def test_mpe_cornea_uv_355nm_matches_henderson_worked_example():
     """Same worked example, continued at 355 nm: the thermal limit for a
     20 ns pulse is the SAME 67 J/m^2 as at 308 nm -- direct textual proof
@@ -666,6 +676,7 @@ def test_mpe_cornea_uv_315_400_no_wavelength_dependence_below_10s():
     assert math.isclose(r1.value, r2.value)
 
 
+@pytest.mark.validation
 def test_mpe_cornea_uv_302_5_to_315_crossover_continuity():
     """T1 evaluated at exactly 315 nm should equal exactly 10 s -- the
     handoff point into the 315-400 nm band's own 10 s bracket boundary."""
@@ -696,11 +707,13 @@ def test_mpe_skin_thermal_long_duration_is_constant_irradiance():
     assert math.isclose(r.value, 2000.0)
 
 
+@pytest.mark.validation
 def test_mpe_skin_thermal_wavelength_dependence_matches_c4():
     r_ir = iec60825_1.mpe_skin_thermal(1050.0, 1000.0)
     assert math.isclose(r_ir.value, 2000.0 * 5.0, rel_tol=1e-3)  # C4(1050)~5
 
 
+@pytest.mark.validation
 def test_mpe_skin_thermal_continuous_across_10s_boundary():
     """The standard's own two brackets meet only approximately at 10 s
     (11000*10^0.25/10 = 1956 W/m^2 vs. the flat 2000 W/m^2 bracket) -- a
@@ -798,12 +811,14 @@ def test_ael_skin_far_ir_not_implemented():
 # AEL and classification -- Henderson & Schulmeister Sec. 4.8 regression
 # ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_ael_class_1_small_source_visible_matches_henderson_04mw():
     r = iec60825_1.ael_class_1(632.8, 100.0)
     assert r.unit == "W"
     assert math.isclose(r.value, 0.4e-3, rel_tol=0.03)
 
 
+@pytest.mark.validation
 def test_ael_class_1_photochemical_governs_in_blue_matches_henderson_004mw():
     """Henderson Sec. 3.12.7's own cross-check: for the wavelength range
     400-450 nm and t>=100s, the photochemical limit is 1 W/m^2, i.e.
@@ -823,6 +838,7 @@ def test_ael_class_1_thermal_governs_above_500nm():
     assert "retinal_thermal" in r.notes
 
 
+@pytest.mark.validation
 def test_ael_class_1_unaffected_outside_photochemical_wavelength_domain():
     """The two Sec. 4.8 case studies (632.8 nm, 670 nm) must be completely
     unaffected by adding the photochemical comparison."""
@@ -838,6 +854,7 @@ def test_ael_class_1_unaffected_at_short_duration_within_photochemical_wavelengt
     assert "governing hazard" not in r_short.notes
 
 
+@pytest.mark.validation
 def test_ael_class_2_small_source_visible_matches_henderson_1mw():
     r = iec60825_1.ael_class_2(632.8)
     assert math.isclose(r.value, 1.0e-3, rel_tol=0.03)
@@ -847,6 +864,7 @@ def test_ael_class_2_out_of_visible_range_raises():
     _assert_raises(ValueError, iec60825_1.ael_class_2, 900.0)
 
 
+@pytest.mark.validation
 def test_ael_class_3r_visible_matches_henderson_5mw():
     r = iec60825_1.ael_class_3r(632.8, 100.0)
     assert math.isclose(r.value, 5.0e-3, rel_tol=0.03)
@@ -919,6 +937,7 @@ def test_b_blue_light_peak_at_435_440nm():
     assert hazard_functions.B_blue_light(440.0) == 1.0
 
 
+@pytest.mark.validation
 def test_b_blue_light_continuous_at_500nm_and_600nm():
     """The 500-600 nm closed-form tail must meet the tabulated value at
     500 nm and the flat 600-700 nm value at 600 nm exactly (both boundary
@@ -959,6 +978,7 @@ def test_r_retinal_thermal_flat_500_to_700nm():
     assert hazard_functions.R_retinal_thermal(700.0) == 1.0
 
 
+@pytest.mark.validation
 def test_r_retinal_thermal_continuous_at_1050_1150_1200nm():
     assert math.isclose(hazard_functions.R_retinal_thermal(1050.0), 0.2, rel_tol=2e-2)
     assert hazard_functions.R_retinal_thermal(1050.0 + 1e-6) == 0.2
@@ -1022,6 +1042,7 @@ def test_iec62471_mpe_retinal_thermal_long_duration():
     assert math.isclose(r.value, 2.8e7 / 100.0, rel_tol=1e-9)  # alpha clamped to 100 mrad
 
 
+@pytest.mark.validation
 def test_iec62471_mpe_retinal_thermal_continuous_at_10s_boundary():
     just_above = eye_safety.iec62471.mpe_retinal_thermal(10.0 + 1e-9, 0.05)
     just_below = eye_safety.iec62471.mpe_retinal_thermal(10.0 - 1e-9, 0.05)
@@ -1080,6 +1101,7 @@ def test_retinal_thermal_classification_limit_exempt_equals_rg1():
         assert math.isclose(fn("Exempt", alpha), fn("RG1", alpha), rel_tol=1e-9)
 
 
+@pytest.mark.validation
 def test_retinal_thermal_classification_limits_match_table_6_1():
     """IEC 62471 Table 6.1: Exempt = RG1 = 28000/alpha_rad, RG2 =
     71000/alpha_rad, all W/(m^2*sr). Checked at alpha=0.1 rad (100 mrad),
@@ -1249,6 +1271,7 @@ def test_classify_measurement_iec62471_deliberately_hazardous_case_is_rg3():
 # Deterministic input-framing primitives
 # ---------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_angle_from_size_distance_matches_small_angle_approximation():
     """IEC 62471 Sec. 4.2.2's own worked example (also exercised by
     test_alpha_from_axes_iec62471_worked_example above via inline division):
@@ -1272,9 +1295,10 @@ def test_angle_from_size_distance_bad_distance_raises():
     _assert_raises(ValueError, angle_from_size_distance, 1.0, -1.0)
 
 
+@pytest.mark.validation
 def test_radiance_from_irradiance_reproduces_worked_example_d1_21():
     """The exact E->L conversion done by hand in
-    notebooks/_gen_eye_safety_iec62471_broadband_example_nb.py for D.1.21
+    notebooks/18_detector_physics_and_eye_safety/_gen_18_eye_safety_iec62471_broadband_nb.py for D.1.21
     (l_b = 3e-3 / omega_sr), now a named, tested function instead of ad hoc
     notebook arithmetic. The guide itself rounds these to "55" and "255"
     mW/(m^2 sr) -- exact division gives 54.5/254.5, matching the notebook's
@@ -1529,3 +1553,26 @@ def _run_all() -> int:
 
 if __name__ == "__main__":
     sys.exit(1 if _run_all() else 0)
+
+
+def test_the_band_edges_hold_their_values_exactly():
+    """The functional half of the band-edge tests: the values held flat past each edge, and the exact
+    angle; the worked examples' figures, to their rounding, are the validation tests'."""
+    for lam, r in ((1050.0 + 1e-6, 0.2), (1150.0, 0.2), (1200.0 + 1e-6, 0.02), (1400.0, 0.02)):
+        assert hazard_functions.R_retinal_thermal(lam) == r
+    assert math.isclose(limiting_aperture_diameter_iec60825_1(2000.0, 0.1), 0.001)
+    assert math.isclose(limiting_aperture_diameter_iec60825_1(2000.0, 20.0), 0.0035)
+    assert math.isclose(limiting_aperture_diameter_iec60825_1(2000.0, 1.0), 1.5e-3)          # 1.5 t^(3/8) mm
+    assert math.isclose(c7_iec60825_1(1200.0), 8.0) and math.isclose(c7_iec60825_1(1399.999), 8.0)
+    assert math.isclose(c4_iec60825_1(1050.0), 5.0) and math.isclose(c4_iec60825_1(1399.999), 5.0)
+    assert angle_from_size_distance(20.0e-3, 200.0e-3) == 2.0 * math.atan(20.0e-3 / (2.0 * 200.0e-3))
+    assert hazard_functions.R_retinal_thermal(900.0) == 10.0 ** (-0.002 * 200.0)
+    assert hazard_functions.R_retinal_thermal(1175.0) == 0.2 * 10.0 ** (-0.02 * 25.0)
+    assert c7_iec60825_1(1175.0) == 10.0 ** (0.018 * 25.0)
+    assert (iec60825_1.mpe_cornea_uv(350.0, 100.0).value, iec60825_1.mpe_cornea_uv(350.0, 2000.0).value) == \
+        (10000.0, 10.0)
+    skin = iec60825_1.mpe_skin_thermal(1100.0, 1.0)
+    assert skin.value == 11000.0 * skin.factors["C4"] and skin.time_regime == "100 ns < t <= 10 s"
+    for lam, t in ((308.0, 20e-9), (308.0, 100.0), (314.999, 5.0)):
+        mpe = iec60825_1.mpe_cornea_uv(lam, t)
+        assert mpe.value > 0.0 and mpe.factors["T1_s"] > 0.0

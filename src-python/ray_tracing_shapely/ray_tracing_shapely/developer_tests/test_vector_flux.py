@@ -125,6 +125,7 @@ def drift(start, step):
     return line, worst
 
 
+@pytest.mark.validation
 def test_a_flow_line_stays_on_its_hyperbola():
     for start in ((0.3, 0.4), (-0.6, 0.2), (1.5, 1.0)):
         line, worst = drift(start, 0.01)
@@ -164,6 +165,7 @@ def test_flow_lines_at_equal_etendue():
     json.dumps(cut.lines[0].as_dict())
 
 
+@pytest.mark.validation
 def test_zones_and_the_crossing_of_a_boundary():
     # A second facet, rising from F2: points to the right of its line do not see it. Seen from a
     # point that sees both, the facets meet at F2, so the light's edges are F1 and the wall's top.

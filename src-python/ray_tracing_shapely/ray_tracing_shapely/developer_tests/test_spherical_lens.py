@@ -90,6 +90,7 @@ def test_positive_radii_make_a_biconvex_lens_from_both_sides():
     assert arcs["-x"].center[0] > arcs["-x"].midpoint[0]
 
 
+@pytest.mark.validation
 def test_paraxial_focus_matches_the_thick_lens_formula():
     # Light along +x meets the -x face first: radius 60 with its centre on +x (R1 = +60),
     # then the +x face, radius 20 with its centre on -x (R2 = -20).
@@ -98,6 +99,7 @@ def test_paraxial_focus_matches_the_thick_lens_formula():
     assert crossing == pytest.approx(expected, abs=0.01)
 
 
+@pytest.mark.validation
 def test_spherical_aberration_grows_as_height_squared():
     heights = [0.5, 1.0, 2.0]
     paraxial = D / 2 + _thick_lens_back_focus(60.0, -20.0)

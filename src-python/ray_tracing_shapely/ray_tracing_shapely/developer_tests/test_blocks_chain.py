@@ -122,6 +122,7 @@ def _magnitude(text):
     return float(number)
 
 
+@pytest.mark.validation
 def test_the_chain_as_blocks_equals_the_chain_by_hand(chains):
     blocks, hand = chains
     assert blocks["reading"] == json.loads(json.dumps(hand["reading"]))
@@ -320,6 +321,7 @@ def _beams(lit, detector=None, density=20):
     return call_block("trace", {"scene": scene})["trace"]
 
 
+@pytest.mark.validation
 def test_evenness_compares_the_parts_of_a_detector():
     even = call_block("evenness", {"trace": _beams([(-5, 5, 1.0)]), "detector": "d", "parts": 2})
     assert even["evenness"] == pytest.approx(1.0, abs=0.02) and even["variation"] == pytest.approx(0.0, abs=0.01)
@@ -367,12 +369,14 @@ def _two(opening, screen, kind="Photodetector", **read):
     return call_block("detector_reading", {"trace": trace, "detector": "d", "entrance": "in", **read})["reading"]
 
 
+@pytest.mark.validation
 def test_a_reading_tells_what_arrives_of_what_comes_in():
     read = _two((-4, 4), (-2, 2))
     assert read["came_in"] == pytest.approx(0.8, abs=0.01) and read["share"] == pytest.approx(0.4, abs=0.01)
     assert read["arrives"] == pytest.approx(0.5, abs=0.01)
 
 
+@pytest.mark.validation
 def test_a_reading_s_entrance_the_other_way_round_is_the_same():
     from ray_tracing_shapely.blocks.types import DETECTOR_READING
     with pytest.warns(BlockWarning, match="'in' reads negative"):
@@ -384,6 +388,7 @@ def test_a_reading_s_entrance_the_other_way_round_is_the_same():
     assert DETECTOR_READING.parse(json.loads(json.dumps(DETECTOR_READING.format(read)))) == read
 
 
+@pytest.mark.validation
 def test_a_reading_s_entrance_is_checked():
     with pytest.warns(BlockWarning, match="more light met 'd'"):
         assert _two((-2, 2), (-4, 4))["arrives"] == pytest.approx(2.0, abs=0.02)
@@ -411,6 +416,7 @@ def _of(found, key):
     return [p[key] for p in found["probes"]]
 
 
+@pytest.mark.validation
 def test_probes_show_where_light_is_lost():
     found = _along(("Blocker", {"p1": [1, 4.5], "p2": [9, 4.5], "name": "stop"}))        # 4 of the beam's 10, at 5.5 along
     assert _of(found, "along") == pytest.approx(list(range(1, 10)))
@@ -423,6 +429,7 @@ def test_probes_show_where_light_is_lost():
     assert "<svg" in found["picture"].svg
 
 
+@pytest.mark.validation
 def test_probes_count_light_that_turns_back():
     found = _along(("Mirror", {"p1": [0, 4.5], "p2": [9, 4.5], "name": "mirror"}))       # half the beam, at 5.5 along
     assert _of(found, "forward") == pytest.approx([1.0] * 5 + [0.5] * 4, abs=0.01)
@@ -430,6 +437,7 @@ def test_probes_count_light_that_turns_back():
     assert _of(found, "net") == pytest.approx([0.5] * 9, abs=0.01)
 
 
+@pytest.mark.validation
 def test_probes_let_in_once_what_comes_back_to_the_first_again():
     found = _along(("Mirror", {"p1": [-9, 4.5], "p2": [9, 4.5], "name": "low"}),
                    ("Mirror", {"p1": [-9, 9.5], "p2": [-0.0, 9.5], "name": "high"}), end=5.0)
@@ -438,6 +446,7 @@ def test_probes_let_in_once_what_comes_back_to_the_first_again():
     assert _of(found, "forward") == pytest.approx([1.0] * 9, abs=0.01) and found["arrives"] == pytest.approx(0.0, abs=0.01)
 
 
+@pytest.mark.validation
 def test_probes_follow_only_the_light_let_in_at_the_first():
     found = _along(width=4.0)
     assert found["came_in"] == pytest.approx(0.4, abs=0.01) and _of(found, "net") == pytest.approx([1.0] * 9)
@@ -465,6 +474,22 @@ def test_probes_warn_and_refuse():
 
 # --- the etendue along an axis ---------------------------------------------------
 
+def test_covered_is_a_grid_s_rectangle_in_its_pieces_and_nothing_for_a_line():
+    import numpy as np
+    from ray_tracing_shapely.analysis.phase_space import covered
+    x, p = (v.ravel() for v in np.meshgrid(np.linspace(0, 4, 30), np.linspace(-0.5, 0.5, 30)))
+    grid = np.column_stack([x, p])
+    assert covered(grid).area == pytest.approx(4.0, rel=1e-12)
+    apart = covered(grid[(x < 1) | (x > 3)])
+    assert len(apart.geoms) == 2 and apart.area == pytest.approx(2 * 7 * 4 / 29, rel=1e-6)   # 7 steps each; points rounded to 1e-7
+    many = np.random.default_rng(1).random((3100, 2))                  # thinned to MOST_POINTS: inside the square
+    assert 0.0 < covered(many).area <= 1.0
+    line = np.linspace(0, 1, 40)
+    for flat in (np.column_stack([line, 0.3 * line]), np.column_stack([line, 0 * line]), grid[:2]):
+        assert covered(flat).area == 0.0
+
+
+@pytest.mark.validation
 def test_covered_is_the_area_the_points_fill_without_the_bays_and_the_gaps():
     import numpy as np
     from ray_tracing_shapely.analysis.phase_space import covered
@@ -490,11 +515,13 @@ def _spread(*optics, **inputs):
     return call_block("probes", {"trace": traced, "axis": down, "start": "0.1 mm", "end": "9 mm", "count": 5, **inputs})
 
 
+@pytest.mark.validation
 def test_probes_tell_the_etendue_and_it_stays():
     theirs = 2 * 10 * np.sin(np.radians(20))
     assert _of(_spread(), "etendue") == pytest.approx([theirs] * 5, rel=0.08)
 
 
+@pytest.mark.validation
 def test_probes_etendue_counts_the_index_inside_glass():
     block = [[-30, 8], [30, 8], [30, 4], [-30, 4]]
     glass = ("Glass", {"path": [{"x": x, "y": y} for x, y in block], "refIndex": 1.6, "partialReflect": False, "name": "glass"})
@@ -502,6 +529,7 @@ def test_probes_etendue_counts_the_index_inside_glass():
     assert _of(found, "etendue") == pytest.approx([_of(found, "etendue")[0]] * 5, rel=0.08)
 
 
+@pytest.mark.validation
 def test_probes_etendue_falls_where_light_is_stopped():
     found = _spread(("Blocker", {"p1": [0, 9], "p2": [30, 9], "name": "stop"}))
     assert _of(found, "etendue")[1] == pytest.approx(0.5 * _of(found, "etendue")[0], rel=0.08)
@@ -513,6 +541,7 @@ def test_probes_a_beam_that_does_not_spread_has_no_etendue():
     assert _of(found, "etendue") == [0.0] * 9 and "étendue" not in found["picture"].svg
 
 
+@pytest.mark.validation
 def test_a_round_detector_s_block_stands_on_an_axis_and_is_read():
     from ray_tracing_shapely.blocks import call_block
     axis = call_block("axis", {"point": [0, 10], "direction": [0, -1]})["axis"]
@@ -527,6 +556,7 @@ def test_a_round_detector_s_block_stands_on_an_axis_and_is_read():
     assert "<circle" in call_block("scene_view", {}, {"scene": scene, "trace": trace})["picture"].svg
 
 
+@pytest.mark.validation
 def test_assemble_is_told_how_many_rays_and_finds_the_density():
     from ray_tracing_shapely.blocks.chain import launched
     beam = call_block("Beam", {"p1": [-6, 3], "p2": [6, 3], "emisAngle": "3.8 deg", "name": "beam"})["entry"]

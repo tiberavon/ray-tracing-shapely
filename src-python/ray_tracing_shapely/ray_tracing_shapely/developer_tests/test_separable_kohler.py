@@ -62,6 +62,7 @@ def test_c_k3d_01_a_separable_surface_is_the_sum_of_its_sections_exactly(array):
     assert np.abs(s.sag(x, y, 1, 1)).max() < 1e-9                  # no cross term
 
 
+@pytest.mark.validation
 def test_c_k3d_01_a_fitted_section_is_the_2d_curve_to_its_residual():
     top = _faces(_lens())["top"]
     fine, coarse = (fit_section(top["points"], top["tangents"], subdivisions=k) for k in (3, 1))
@@ -84,6 +85,7 @@ def test_c_k3d_01_a_fitted_section_is_the_2d_curve_to_its_residual():
         SeparableKohlerArray(_lens(blend=0.0))
 
 
+@pytest.mark.validation
 def test_c_k3d_01_on_its_centre_planes_the_array_is_the_2d_lens(array):
     lens = array.lens_x
     faces = _faces(lens)

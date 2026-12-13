@@ -52,6 +52,7 @@ def _write(tmp_path, element, surfaces=None, symmetry=None, scale=SCALE):
                               surfaces).write(tmp_path)
 
 
+@pytest.mark.validation
 def test_c_drw_07_a_singlet_read_back_is_the_design_and_traces_as_it(tmp_path):
     from ray_tracing_shapely.analysis.misalignment import pattern_sweep
     from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam

@@ -66,6 +66,7 @@ def test_at_its_points_the_reflection_is_exact_from_either_face():
             assert miss < 1e-12 and back
 
 
+@pytest.mark.validation
 def test_between_its_points_the_error_falls_as_the_cube_of_the_spacing():
     xs = [-1.9 + 0.0371 * k for k in range(100)]
     worst = [max(_miss(*_parabola(h), x0)[0] for x0 in xs) for h in (0.5, 0.25)]

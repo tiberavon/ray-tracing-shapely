@@ -31,6 +31,22 @@ cd src-python/ray_tracing_shapely_optiland && pytest
 cd src-python/optiland_sms && pytest
 ```
 
+**Functional and validation tests.** A plain `pytest` runs the functional tests;
+`pytest -m validation` runs the validation tests, and `pytest -m ""` runs both. A pull
+request into `michele_dev` runs the functional tests; the release pull request into
+`master` runs both. A test's pass criterion decides its kind:
+
+- **Functional:** a refusal with its reason, an exact result, or two routes that must
+  agree number for number (within 1e-4 or less). A book's or a standard's value
+  reproduced exactly on a small case is functional too.
+- **Validation:** a tolerance on a computed quantity: what a design promises,
+  measured on a trace (a share, an étendue, a beam), a trend, or two different
+  methods agreeing within a noise. Mark it `@pytest.mark.validation`.
+
+A functional test that needs a trace uses the smallest trace that still tells the
+two routes apart. `dev_doc/tools/test_classification.py` classes every test by
+these rules, and reports where its class and its marker disagree.
+
 ### Notebook hygiene (run this once per machine)
 
 Saving a notebook writes whichever kernel is locally attached into its metadata
@@ -110,7 +126,8 @@ changed, its current documentation or source is what counts.
     imported, and from where. An optional section's import that needs an
     optional extra stays in that section. *Our own.*
   - The save folder is a subfolder beside the notebook, named after it:
-    `notebooks/_<name>_runs/` (ignored by git through `notebooks/_*_runs/`).
+    `notebooks/<stream folder>/_<name>_runs/` (ignored by git through
+    `notebooks/**/_*_runs/`).
     Everything the notebook writes (scene files, flow runs, transcripts) goes
     under it. The leading underscore keeps it out of a published site and out of
     nbdev's notebook search. *Quarto*: a project renders every `.qmd`, `.ipynb`
@@ -127,7 +144,7 @@ changed, its current documentation or source is what counts.
 ```python
 # cell 0.1: the environment
 import sys
-sys.path.insert(0, '.')  # notebook_env_check.py lives in notebooks/ alongside the notebooks
+sys.path.insert(0, '..')  # notebook_env_check.py lives in notebooks/, one folder up
 
 from notebook_env_check import check_venv
 
@@ -158,6 +175,13 @@ RUNS.mkdir(exist_ok=True)
   its own test, and a cell that raises fails `nbdev_test`, which runs every
   cell and stops at the first exception (`nbdev/test.py`, `run_all(...,
   exc_stop=True)`); `nbconvert --execute` fails the same way.
+- **Running notebooks as checks:** `python -m ray_tracing_shapely.validation.notebooks
+  <notebook or folder>` (the `validation` extra). It applies the rules here as
+  `nbdev_test` does: every cell in order from the notebook's own folder, cells
+  marked `#| eval: false` skipped, a notebook with `skip_exec: true` front matter
+  skipped whole. A failure names the cell by its label and gives the
+  exception's message, so a Checked cell's `assert` should carry the values.
+  *Our own*, on `nbclient`, the Jupyter project's executor.
 - **An optional section is off by default.** It comes last; its cell has a flag
   the reader sets (`START_MCP = False`) and the directive `#| eval: false`, so
   neither `nbdev_test` nor a documentation build runs it. *Our own* (the flag);
@@ -167,18 +191,43 @@ RUNS.mkdir(exist_ok=True)
 - **The last cell names the notebook's kind** for the documentation
   (`-> tag: how-to`). *Our own.*
 
-### A stream's notebooks carry its number
+### Where a notebook goes, and its name
 
-A notebook written for a roadmap stream starts its name with the stream's
-number and an underscore (`33_` for stream 33), then its own name. Its generator is `_gen_<stream>_<name>_nb.py` and its save
-folder `_<stream>_<name>_runs/`. A stream's notebooks then sort together and
-say where they come from. Notebooks from before stream 33 keep their names.
-*Our own.*
+`notebooks/` holds one folder per roadmap stream, named `<stream>_<short title>`
+(`33_manufacturability_and_3d/`), and `general/` for the notebooks that belong
+to no stream. `notebook_env_check.py` stays at `notebooks/`, shared by all.
+`notebooks/README.md` lists the folders.
+
+A notebook's name starts with its stream's number and an underscore, then its
+own name, with no `_example` suffix: `33_split_assembly`. The prefix stays
+inside the folder, so a name is unique in the repository and a name cited in a
+document finds its file. Its generator is `_gen_<stream>_<name>_nb.py` and its
+save folder `_<stream>_<name>_runs/`, both beside it in the stream's folder. A
+notebook in `general/` has no prefix. *Our own.*
+
+**Documentation notebooks** go in the package, `ray_tracing_shapely/validation/notebooks/`
+(they ship with it), with no stream prefix: a user does not know the streams. Each is written by hand for a user (no generator), states its
+references, and ends in a section **Checked** that asserts each claim with its reference and
+tolerance, so running it is a validation test. Its Checked cell writes the claims to
+`<save folder>/checked.json` (claim, passed, value, reference, tolerance), which
+`python -m ray_tracing_shapely.validate` reports. Its cell 0.1 prints the Python it
+runs on: an installed copy has no `notebook_env_check.py`. It prints no path (the
+imports cell gives the package's version only): the docs publish its outputs. Its imports
+cell sets `%matplotlib inline`, so its figures are kept where `MPLBACKEND=Agg` is set (CI). It is committed with its outputs stripped
+(`jupyter nbconvert --to notebook --inplace --ClearOutputPreprocessor.enabled=True
+--ClearMetadataPreprocessor.enabled=True`); the published pages show the outputs of the
+release's validation run. A local run's outputs hold the machine's paths, and the publish gates
+refuse them. *Our own.*
+
+A notebook runs from its own folder, one level below `notebooks/`: a path to the
+repository goes through `Path.cwd().parents[1]` or `../../`, and a file the
+notebook writes goes under its save folder. Artefacts kept in git (a picture or
+a report a document cites) go in the stream folder's `test_artefacts/`.
 
 ### The notebook is the source
 
 The notebook is what is edited and reviewed, as in nbdev. A notebook may be
-*first* written by a generator script beside it, `notebooks/_gen_<name>_nb.py`
+*first* written by a generator script beside it, `_gen_<name>_nb.py` in its stream folder
 (useful when an agent writes it), and executed with
 `python -m jupyter nbconvert --to notebook --execute --inplace <notebook>`. Once
 anyone edits the notebook by hand, the generator stops being run: delete it, or
@@ -261,7 +310,7 @@ sweep.
 - **The notebook runs in its own folder** (`cwd=` the template's folder), so
   section 0's checks pass and relative paths resolve. *papermill*: `cwd` is the
   directory the notebook is executed in; by default it is the driver's.
-- **Each point has its own folder**, `notebooks/_<template>_runs/<sweep>/<point>/`,
+- **Each point has its own folder**, `notebooks/<stream folder>/_<template>_runs/<sweep>/<point>/`,
   passed as `ip_run_dir`; its output notebook is written there. *Our own.*
 - **Every path the driver passes is absolute.** The notebook runs in its own
   folder, not the driver's, so a relative `ip_run_dir` would be read from there
@@ -286,7 +335,7 @@ from pathlib import Path
 import nbformat
 import papermill as pm
 
-TEMPLATE = Path("notebooks/my_example_template_pm").with_suffix(".ipynb").resolve()  # absolute: the run's cwd is its folder
+TEMPLATE = Path("notebooks/33_my_stream/33_my_example_template_pm").with_suffix(".ipynb").resolve()  # absolute: the run's cwd is its folder
 SWEEP = TEMPLATE.parent / "_my_example_template_pm_runs" / "n_sample_sweep"
 points = [{"ip_n_sample": n} for n in (1.33, 1.40, 1.47)]
 

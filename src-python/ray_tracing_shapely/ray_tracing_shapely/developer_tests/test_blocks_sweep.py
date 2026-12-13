@@ -120,6 +120,7 @@ def _results(runs):
     return [r["result"] for r in runs]
 
 
+@pytest.mark.validation
 def test_each_run_is_the_graph_with_the_value_written_in():
     doc = _graph()
     runner = GraphRunner(inline_limit_s=None)

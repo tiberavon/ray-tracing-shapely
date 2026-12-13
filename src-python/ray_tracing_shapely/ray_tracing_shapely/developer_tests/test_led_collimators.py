@@ -76,6 +76,7 @@ def _span(lo, hi, count):
 
 # --- the TIR collimator ------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_tir_collimator_has_the_patents_topology_and_labels():
     c = TIRCollimator(Scene(), position=F)
     labels = [c.get_functional_label(i)[0] for i in range(len(c.path))]
@@ -94,6 +95,7 @@ def test_the_tir_collimator_has_the_patents_topology_and_labels():
     assert abs(rim["x"] - F[0] - 28.3) < 1.0 and abs(-(rim["y"] - F[1]) - 19.5) < 0.2
 
 
+@pytest.mark.validation
 def test_both_channels_collimate_the_light_of_f():
     c = TIRCollimator(Scene(), position=F)
     d = c.design
@@ -117,6 +119,7 @@ def test_light_the_design_does_not_collect_goes_where_the_design_says():
         assert abs(y - 21.8) < 1e-6 and abs(angle) > 60.0, a
 
 
+@pytest.mark.validation
 def test_a_full_ring_collects_all_of_22bs_light():
     c = TIRCollimator(Scene(), position=F, outer_radius=None, exit_tilt_deg=12.0)
     assert c.design["phi_end"] == c.design["phi_corner"]
@@ -126,6 +129,7 @@ def test_a_full_ring_collects_all_of_22bs_light():
         assert abs(angle) < 2e-4, a
 
 
+@pytest.mark.validation
 def test_the_spline_converges_and_a_conic_12a_is_close():
     def worst(**kw):
         d = TIRCollimator(Scene(), position=F, **kw).design
@@ -142,6 +146,7 @@ def test_the_spline_converges_and_a_conic_12a_is_close():
     assert max(abs(_exit(_tir(central="conic"), a)[0]) for a in _span(0.0, 35.0, 9)) < 0.4
 
 
+@pytest.mark.validation
 def test_a_rotated_collimator_collimates_along_its_axis():
     for a in (10.0, 50.0):
         angle, _ = _exit(_tir(rotation=30.0), 30.0 + a)
@@ -217,6 +222,7 @@ def test_a_riser_leans_by_its_draft():
             assert math.degrees(math.atan2(abs(dy), abs(dx))) == pytest.approx(3.0, abs=1e-9)
 
 
+@pytest.mark.validation
 def test_a_conic_exit_cap_and_the_refusals():
     lens = _fresnel(grooves="exit", cap="conic")(Scene())
     assert lens.design["cap_sag_error"] < 1e-3
@@ -249,6 +255,28 @@ def test_conic_facets_are_exact_across_each_facet():
     assert exact >= 6
 
 
+def test_rounded_tips_are_arcs_where_they_fit_and_what_cannot_be_built_is_refused():
+    sharp = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0)(Scene())
+    round_ = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0, tip_radius=0.05)(Scene())
+    labels = [round_.get_functional_label(sp.index)[0] for sp in round_.spans]
+    assert labels.count("T1") == 2 and labels.count("V3") == 2 and "V4" not in labels
+    assert len(round_.spans) == len(sharp.spans) + 2 * (4 + 3)        # four tips, three troughs, both halves
+    assert sum(1 for e in round_.path if e["arc"]) == 14 and round_.design["tip_radius_reduced"] == []
+    tight = _fresnel(grooves="entrance", facets="conic", zones=40, tip_radius=0.05)(Scene())
+    assert tight.design["tip_radius_reduced"]
+    entrance = _fresnel(grooves="entrance")(Scene())
+    told, far = entrance.groove_light(), _fresnel(grooves="exit")(Scene()).groove_light()
+    assert 0.0 < told["wasted"] < 1.0 and far["wasted"] is None and far["spread_deg"] > 0.0
+    assert _fresnel(grooves="entrance", facets="conic")(Scene()).groove_light()["spread_deg"] == 0.0
+    assert entrance.design["cap_K"] == pytest.approx(-1.49 ** 2) and entrance.design["cap_R"] == pytest.approx(0.49 * 20.0)
+    for bad, match in [(dict(zones=1), "zones"), (dict(grooves="both"), "grooves"),
+                       (dict(riser_draft_deg=45.0), "riser_draft_deg"), (dict(tip_radius=-1.0), "tip_radius"),
+                       (dict(grooves="exit", facets="conic"), "conic facets need"), (dict(facets="curved"), "facets")]:
+        with pytest.raises(ValueError, match=match):
+            _fresnel(**bad)(Scene())
+
+
+@pytest.mark.validation
 def test_rounded_tips_and_troughs():
     sharp = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0)(Scene())
     round_ = _fresnel(grooves="entrance", facets="conic", zones=5, riser_draft_deg=2.0, tip_radius=0.05)(Scene())

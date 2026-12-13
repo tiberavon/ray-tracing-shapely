@@ -68,6 +68,7 @@ def test_the_sms_lens_couples_with_no_margin(sms):
     assert r.kind == "couples" and r.margin == 0.0 and r.tolerance == "first order"
 
 
+@pytest.mark.validation
 def test_the_irradiance_lens_shapes_with_a_margin(shaping):
     r = coupling_report((O1, (-O1[0], O1[1])), EMITTER, RECEIVER)
     assert r.U1 == pytest.approx(shaping.etendue, rel=1e-12)
@@ -84,6 +85,26 @@ def test_a_receiver_too_small_cannot_take_the_light_and_bad_input_is_refused():
         coupling_report(((-1.0, 0.0), (1.0, 0.0)), ((0.0, -1.0), (0.0, 1.0)), RECEIVER)
 
 
+def test_a_bare_emitter_s_coarse_trace_is_measured_and_a_second_source_refused():
+    s = Scene()
+    s.ray_density = 0.5
+    _beam(s, EMITTER[1], EMITTER[0])                                     # drawn right to left: it lights up
+    aperture = ((-1.0, 1.0), (1.0, 1.0))
+    r = coupling_report(aperture, EMITTER, RECEIVER, scene=s, seeds=(1, 2))
+    assert r.measured and r.U4 > 0.0 and r.fill == r.U4 / r.U3 and "traced" in r.note
+    (ax, ay), (bx, by) = r.lit
+    assert ay == by == 6.0 and -3.0 <= ax <= bx <= 3.0                   # the lit stretch is on the receiver
+    _beam(s, (2.5, 0.0), (2.0, 0.0), name="other")
+    with pytest.raises(CouplingError, match="emitter alone"):
+        coupling_report(aperture, EMITTER, RECEIVER, scene=s, seeds=(1, 2))
+    dark = Scene()
+    dark.ray_density = 0.5
+    _beam(dark, *EMITTER)                                                # facing away from the receiver
+    with pytest.raises(CouplingError, match="no light"):
+        coupling_report(aperture, EMITTER, RECEIVER, scene=dark, seeds=(1, 2))
+
+
+@pytest.mark.validation
 def test_traced_the_sms_lens_delivers_its_etendue_and_fills_the_bundle(sms):
     s = Scene()
     s.ray_density = 6.0
@@ -97,6 +118,7 @@ def test_traced_the_sms_lens_delivers_its_etendue_and_fills_the_bundle(sms):
     assert r.lit[0][0] == pytest.approx(R[0][0], abs=0.02) and r.lit[1][0] == pytest.approx(R[1][0], abs=0.02)
 
 
+@pytest.mark.validation
 def test_traced_the_irradiance_lens_delivers_u1_over_the_whole_receiver(shaping):
     s = Scene()
     s.ray_density = 6.0

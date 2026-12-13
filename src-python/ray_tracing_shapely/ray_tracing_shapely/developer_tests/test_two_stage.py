@@ -80,6 +80,7 @@ def traced(element, half_angle_deg=None, tilt_deg=None, n=4000):
     return share  # of the power on the whole aperture, the shadow's rays not traced
 
 
+@pytest.mark.validation
 def test_example_6_1_cec_secondary_book_numbers():
     c = CECSecondary(Scene(), width(RIM_61), RIM_61, 1.0)
     assert c.focal_length == pytest.approx(1.0)
@@ -91,6 +92,7 @@ def test_example_6_1_cec_secondary_book_numbers():
     assert c.concentration == pytest.approx(c.aperture_width / c.receiver_size)
 
 
+@pytest.mark.validation
 def test_example_6_2_trumpet_secondary_book_numbers():
     t = TrumpetSecondary(Scene(), width(19.5), 19.5, 1.0, cut_deg=62.0)
     assert t.etendue_lost == pytest.approx(0.00242781, abs=1e-7)
@@ -99,6 +101,7 @@ def test_example_6_2_trumpet_secondary_book_numbers():
     assert t.system_concentration == pytest.approx(43.2348, abs=1e-3)
 
 
+@pytest.mark.validation
 def test_example_6_3_terc_flat_book_numbers():
     r = TERC(Scene(), width(36.6), 36.6, math.degrees(0.01), receiver="flat", truncation_deg=20.0)
     assert r.path_length == pytest.approx(1.30564, abs=1e-5)
@@ -118,6 +121,7 @@ def test_example_6_4_terc_tube_book_numbers():
     assert q.concentration == pytest.approx(q.aperture_width / (2.0 * math.pi * radius))
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("make, half_angle, formula", [
     (lambda: CECSecondary(Scene(), width(RIM_61), RIM_61, 1.0), 1.0, lambda e: 1.0 - e.shading),
     (lambda: TrumpetSecondary(Scene(), width(19.5), 19.5, 1.0), 1.0, lambda e: e.illuminated * e.captured),
@@ -130,6 +134,7 @@ def test_traced_in_2d_each_delivers_its_formula(make, half_angle, formula):
     assert traced(element, half_angle_deg=half_angle) == pytest.approx(formula(element), abs=0.015)
 
 
+@pytest.mark.validation
 def test_the_cec_secondary_cuts_off_at_theta():
     c = CECSecondary(Scene(), width(RIM_61), RIM_61, 1.0)
     assert traced(c, tilt_deg=0.95) == pytest.approx(1.0 - c.shading, abs=0.01)

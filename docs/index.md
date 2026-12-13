@@ -4,7 +4,7 @@ A 2D ray tracer built on Shapely, with the analysis, design and
 verification layers that grew on top of it — and an agentic surface so that
 an AI assistant can work on the same live simulation a person is looking at.
 
-The documentation is in four parts, each answering one kind of question.
+The documentation is in five parts, each answering one kind of question.
 
 ::::{grid} 2
 :gutter: 3
@@ -29,6 +29,13 @@ What is true now: the API, the components, what crosses between them, and
 the promises that can be checked.
 :::
 
+:::{grid-item-card} Validation
+:link: validation/index
+:link-type: doc
+What this release was checked against: the validation report, and the
+documentation notebooks with the outputs of the run that passed.
+:::
+
 :::{grid-item-card} Explanation
 :link: explanation/index
 :link-type: doc
@@ -44,5 +51,6 @@ or two, each cited from the code that realises it.
 tutorials/index
 how-to/index
 reference/index
+validation/index
 explanation/index
 ```

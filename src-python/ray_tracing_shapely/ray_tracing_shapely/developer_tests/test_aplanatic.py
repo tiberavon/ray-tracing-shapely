@@ -57,6 +57,7 @@ def _example(**kw):
     return ap.AplanaticOptic(Scene(), "RX", R0, Q0, P0, 1.0, 6.0, N, name="rx", **kw)
 
 
+@pytest.mark.validation
 def test_example_11_1_f_and_the_books_listing():
     f = ap.magnification(N, 1.0, 6.0)
     assert f == pytest.approx(7.17508, abs=5e-6)
@@ -76,6 +77,7 @@ def test_example_11_1_f_and_the_books_listing():
     assert pr.steps[0].last.n == (0.0, -1.0) and pr.steps[0].first.n == (0.0, 1.0)
 
 
+@pytest.mark.validation
 def test_the_books_step_is_first_order_and_the_corrected_one_second():
     f = ap.magnification(N, 1.0, 6.0)
 
@@ -136,6 +138,7 @@ def _first_crossing(optic, x, theta_deg):
     return None
 
 
+@pytest.mark.validation
 def test_traced_the_rx_focuses_on_r_and_its_acceptance_near_the_receivers_edges():
     """Fig. 11.29: traced in a scene, the light straight down crosses the receiver's level at R; tilted by
     the acceptance's 6 degrees it crosses near R2 = (0.5, 0) (0.486-0.530 from the axis to near the rim)."""
@@ -147,6 +150,7 @@ def test_traced_the_rx_focuses_on_r_and_its_acceptance_near_the_receivers_edges(
         assert all(abs(h - edge) < 0.035 for h in hits), hits
 
 
+@pytest.mark.validation
 def test_the_sms_rx_tends_to_the_aplanat_as_its_receiver_shrinks():
     """Fig. 11.6: an SMS RX (`RXConcentrator`, its top at 2.5 above R, the mirror's seed 7.5 down the
     first ray) with f = n R / (2 sin theta) = 7.17508 held and R halved, from 1 to 0.125. On its own

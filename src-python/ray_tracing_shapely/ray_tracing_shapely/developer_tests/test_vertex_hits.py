@@ -121,6 +121,7 @@ def test_a_polyline_lens_traces_the_rays_aimed_at_its_vertices():
         assert abs(at - 0.5 * (below + above)) < 0.1 * abs(above - below) + 1e-12
 
 
+@pytest.mark.validation
 def test_two_arcs_joined_smoothly_trace_a_ray_through_the_joint():
     """A disc of radius 1 drawn as two arcs joined at (-1, 0) and (1, 0): a ray along the axis meets both
     joints and goes straight through, its normal there continuous."""

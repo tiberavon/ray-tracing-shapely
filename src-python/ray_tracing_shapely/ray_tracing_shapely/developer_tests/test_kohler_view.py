@@ -105,6 +105,7 @@ def test_the_lenses_round_trip_through_a_scene_file():
 
 # --- the report ----------------------------------------------------------------------------------
 
+@pytest.mark.validation
 def test_each_channel_takes_its_etendue_and_keeps_most_of_it():
     s, lens = _scene(density=8.0)
     report = kv.channel_report(lens, kv.channel_passages(s, lens, seed=1))
@@ -123,8 +124,32 @@ def test_each_channel_takes_its_etendue_and_keeps_most_of_it():
     assert kv.channel_report(lens)["traced"] is False
 
 
+def test_the_report_cells_and_patches_of_a_coarse_trace():
+    """The form of each view on a coarse trace (the numbers are the validation tests')."""
+    s, lens = _scene(density=1.0)
+    passages = kv.channel_passages(s, lens, seed=1)
+    report = kv.channel_report(lens, passages)
+    assert report["traced"] is True and json.dumps(report)
+    rows = {r["channel"]: r for r in report["channels"]}
+    assert sorted(rows) == [-6, -5, -4, -3, -2, -1, 1, 2, 3, 4, 5, 6]
+    assert sum(r["etendue_share"] for r in rows.values()) == pytest.approx(1.0, abs=1e-12)
+    assert sum(r["traced_share"] for r in rows.values()) + report["outside_channels_traced_share"] \
+        + report["beyond_channels_traced_share"] == pytest.approx(1.0, abs=1e-12)
+    cells = kv.channel_cells(lens, passages)
+    assert sorted(cells) == sorted(rows)
+    assert set(json.loads(json.dumps(cells[1].as_dict()))) == {"channel", "input", "output"}
+    p = kv.patch_prediction(lens, s, bins=8, seeds=(1, 2))
+    d = json.loads(json.dumps(p.as_dict()))
+    assert len(p.x) == 8 and p.dx == pytest.approx(p.x[1] - p.x[0], abs=1e-12)
+    assert p.predicted_power == pytest.approx(float(np.sum(p.predicted)) * p.dx, rel=1e-12)
+    assert p.traced_power == pytest.approx(float(np.sum(p.traced)) * p.dx, rel=1e-12)
+    assert np.array_equal(p.difference, p.traced - p.predicted)
+    assert {"aberration_share", "noise_share"} <= set(d)
+
+
 # --- the cells: the quarter turn -----------------------------------------------------------------
 
+@pytest.mark.validation
 def test_a_point_source_moved_moves_the_angles_not_the_landing():
     """Across the middle half of the integration area (x = -0.2, 0, 0.2): each inner channel's light
     lands on R1R2 wherever the source is, while the angles it arrives at move with the source.
@@ -156,6 +181,7 @@ def test_a_point_source_moved_moves_the_angles_not_the_landing():
 
 # --- the superposed patches (C-KOH-04) -----------------------------------------------------------
 
+@pytest.mark.validation
 def test_the_patch_prediction_against_the_trace():
     s, lens = _scene()
     p = kv.patch_prediction(lens, s, bins=20, seeds=(1, 2, 3))
@@ -169,6 +195,7 @@ def test_the_patch_prediction_against_the_trace():
     assert p.aberration_share < 0.25 and p.noise_share < p.aberration_share
 
 
+@pytest.mark.validation
 def test_a_source_on_one_side_lights_the_other_side_of_each_exit_lenticulation():
     """The entrance lenticulation images the source onto the exit one inverted: the right half of the
     integration area lights the left half of every exit lenticulation, either side of the axis."""
@@ -234,6 +261,7 @@ def _channelled(scene):
     return KohlerChannelledLens(scene, _rr(Scene()), F1, F2, G1, G2, blend_width=BLEND, name="k")
 
 
+@pytest.mark.validation
 def test_the_pattern_keeps_its_shape_through_the_channels_not_the_bare_lens():
     """A source an eighth of the integration area wide, centred, then moved 0.6 either way: the RR lens
     images it, and its spot crosses the receiver; with Köhler channels the pattern keeps its shape. The

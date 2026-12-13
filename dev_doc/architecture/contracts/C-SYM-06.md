@@ -3,7 +3,7 @@ id: C-SYM-06
 title: Inside an optic with a declared generator, every ray traced in 3D keeps its invariant, p3 or h, to round-off
 parties:
   provides: optiland_scene_bridge (the 3D build of an extruded or revolved profile; invariants.check_invariants)
-  relies:   nonimaging_design (generators: the reduction report's claims and the p3 slices rest on the invariant)
+  relies:   'nonimaging_design (generators: the reduction report''s claims and the p3 slices rest on the invariant)'
 binds: optiland_scene_bridge (invariants.py)
 port: P-PROFILE
 viewpoint: behavioural

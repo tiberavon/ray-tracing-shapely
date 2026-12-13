@@ -46,6 +46,7 @@ def _leaving(x, at):
     return tuple(last.p1["x"] + run * (y - last.p1["y"]) for y in (8.0, 200.0))
 
 
+@pytest.mark.validation
 def test_each_target_point_is_lit_from_a_stretch_of_the_lens_as_wide_in_sines():
     """Its irradiance is the sines' difference between the two source edges' rays to it: the etendue over the target's width."""
     fans = [np.array(sorted((_leaving(edge, at) for at in np.linspace(-6, 6, 13)), key=lambda q: q[1])) for edge in (-1.0, 1.0)]
@@ -55,6 +56,7 @@ def test_each_target_point_is_lit_from_a_stretch_of_the_lens_as_wide_in_sines():
         assert abs(sines[0] - sines[1]) == pytest.approx(want, rel=0.02)
 
 
+@pytest.mark.validation
 def test_it_takes_the_light_its_width_and_height_say():
     lens = SMSIrradianceLens(Scene(), **ARGS)
     assert lens.light_taken == pytest.approx((math.hypot(13.5, 8.0) - math.hypot(11.5, 8.0)) / 2.0)      # Hottel's strings

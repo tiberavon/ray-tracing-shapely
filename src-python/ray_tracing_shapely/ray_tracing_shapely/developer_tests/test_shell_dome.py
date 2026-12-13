@@ -125,6 +125,25 @@ def test_c_koh_08_the_faces_are_the_envelopes_of_all_the_ovals(dome):
         assert np.abs(dome.radius(face, near)[0] - r).max() < 5e-6
 
 
+def test_c_koh_08_rays_from_one_point_appear_at_it_from_every_side():
+    """One ray to each view from (0.3, 0.2), cut anywhere along its line: each view sees that point, and only it;
+    a ray that did not leave (NaN) is not counted."""
+    s, c = math.sin(math.radians(30.0)), math.cos(math.radians(30.0))
+    d = np.array([(0, 0, 1), (s, 0, c), (-s, 0, c), (0, s, c), (0, -s, c), (np.nan, np.nan, np.nan)], float)
+    o = np.array([0.3, 0.2, 0.0])
+    p = o + np.array([2.0, 1.0, 3.0, 1.5, 0.5, 0.0])[:, None] * np.nan_to_num(d)
+    p[-1] = np.nan
+    seen = apparent_origins_3d(p, d, 1.0)
+    assert set(seen) == {"top", "+x", "-x", "+y", "-y"}
+    for v in seen.values():
+        assert v["rays"] == 1 and v["inside"] == 1.0
+        assert v["mean_x"] == pytest.approx(0.3, abs=1e-12) and v["mean_y"] == pytest.approx(0.2, abs=1e-12)
+        assert v["spread_x"] == pytest.approx(0.0, abs=1e-12) and v["spread_y"] == pytest.approx(0.0, abs=1e-12)
+    with pytest.raises(ValueError, match="no ray leaves towards"):
+        apparent_origins_3d(p[:1], d[:1], 1.0)
+
+
+@pytest.mark.validation
 def test_c_koh_08_a_die_off_the_axis_appears_as_the_whole_emitter_from_every_side(dome):
     o, d = _die(0.3, 0.0, 0.02, 20_000)
     t = dome.trace(o, d)
@@ -141,6 +160,7 @@ def test_c_koh_08_a_die_off_the_axis_appears_as_the_whole_emitter_from_every_sid
         apparent_origins_3d([(0.0, 0.0, 1.0)], [(0.0, 0.0, 1.0)], 1.0)
 
 
+@pytest.mark.validation
 def test_c_koh_08_what_misses_is_counted_and_what_cannot_be_is_refused(dome):
     r = dome.trace(*_die(0.0, 0.0, 0.0, 20_000)).report()
     assert r["missed"] == pytest.approx(dome.report()["under_the_foot"], abs=0.01)

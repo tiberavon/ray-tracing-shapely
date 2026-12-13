@@ -135,6 +135,7 @@ def test_impossible_lenses_raise(kw, match):
         _singlet(**kw)
 
 
+@pytest.mark.validation
 @pytest.mark.parametrize("rotation", [0.0, 30.0])
 def test_traced_focus_matches_the_thick_lens_back_focal_length(rotation):
     lens = _singlet(rotation=rotation, position=(1.0, 2.0))
@@ -281,6 +282,7 @@ def test_extrude_round_trip_keeps_the_path_and_labels():
         assert a == pytest.approx(b, abs=1e-9)
 
 
+@pytest.mark.validation
 def test_revolve_round_trip_rebuilds_the_full_section():
     lens = _singlet(r1=40.0, r2=math.inf, rotation=-15.0)
     rebuilt = BasePrism.from_profile(Scene(), _revolve(lens), n=1.5)

@@ -136,6 +136,7 @@ def test_a_round_one_is_measured_round_it_from_its_right():
     assert len(det.bin_data) == math.ceil(det.length) and det.bin_data[7] == pytest.approx(0.7)
 
 
+@pytest.mark.validation
 def test_a_round_one_takes_the_share_of_a_lamp_its_angle_is():
     scene = Scene()
     scene.add_object(PointSource(scene, {"x": 0, "y": 0, "brightness": 1.0}))

@@ -64,6 +64,7 @@ def _scene(density=1.0, shell=False):
 UP = [[-3.0, 4.0], [3.0, 4.0]]
 
 
+@pytest.mark.validation
 def test_c_koh_09_the_dies_maps_add_up_to_the_whole_sources_trace():
     scene = _scene(10.0)
     maps = per_die_maps(scene, UP, bins=8, seeds=(1, 2, 3, 4))
@@ -81,6 +82,20 @@ def test_c_koh_09_the_dies_maps_add_up_to_the_whole_sources_trace():
     assert np.array_equal(back.of("blue").values, maps.of("blue").values) and back.mixing() == maps.mixing()
 
 
+def test_c_koh_09_a_coarse_trace_s_maps_add_and_come_back():
+    scene = _scene(0.5)
+    maps = per_die_maps(scene, UP, bins=4, seeds=(1, 2))
+    assert maps.names == ("red", "blue") and maps.unit == "W per length" and maps.how == "traced"
+    assert len([o for o in scene.objs if isinstance(o, Beam)]) == 2            # the scene untouched
+    total, noise = maps.total()
+    assert total.tolist() == (maps.of("red").values + maps.of("blue").values).tolist()
+    assert noise == pytest.approx(np.hypot(maps.of("red").noise, maps.of("blue").noise), rel=1e-12)
+    back = PerDieMaps.from_dict(json.loads(json.dumps(maps.to_dict())))
+    assert np.array_equal(back.of("blue").values, maps.of("blue").values) and back.mixing() == maps.mixing()
+    assert back.v_edges is None and back.u_edges.tolist() == maps.u_edges.tolist()
+
+
+@pytest.mark.validation
 def test_c_koh_09_imaged_by_a_lens_the_dies_are_apart_and_behind_a_shell_mixer_together():
     """Chaves section 12.5: behind the shell each die appears as the whole emitter, so its image is the emitter's."""
     got = {}
@@ -108,6 +123,7 @@ def test_c_koh_09_what_cannot_be_mapped_is_refused_by_name():
         per_die_maps(Scene(), UP)
 
 
+@pytest.mark.validation
 def test_c_koh_09_the_chunks_of_a_3d_trace_sum_and_give_the_noise():
     w = np.ones((3, 2, 2)) * np.array([1.0, 1.0, 2.0])[:, None, None]
     even = PerDieMaps.from_tallies(1.0, {"a": {"map_chunks_w": w, "map_chunks_rays": [10, 10, 20], "source_w": 9.0}})
@@ -124,11 +140,21 @@ def test_c_koh_09_the_chunks_of_a_3d_trace_sum_and_give_the_noise():
         PerDieMaps.from_tallies(1.0, {"a": {"map_chunks_w": w[:1], "map_chunks_rays": [1], "source_w": 1.0}})
 
 
+def test_c_koh_09_even_chunks_are_their_power_with_no_noise():
+    w = np.ones((3, 2, 2)) * np.array([1.0, 1.0, 2.0])[:, None, None]
+    even = PerDieMaps.from_tallies(1.0, {"a": {"map_chunks_w": w, "map_chunks_rays": [10, 10, 20], "source_w": 9.0}})
+    assert even.of("a").values == pytest.approx(np.full((2, 2), 4.0e5), rel=1e-12)    # 4 W on 1 mm^2
+    assert even.of("a").noise == pytest.approx(np.zeros((2, 2)), abs=1e-9)
+    with pytest.raises(PerDieError, match="two chunks"):
+        PerDieMaps.from_tallies(1.0, {"a": {"map_chunks_w": w[:1], "map_chunks_rays": [1], "source_w": 1.0}})
+
+
 def _die(name="d", at=(0.0, 0.0, 0.0), size=(1.0, 2.0), flux=2.0, **kw):
     return {"name": name, "kind": "patch", "position": list(at), "direction_deg": 90.0, "emission": "lambertian",
             "size": list(size), "flux": flux, **kw}
 
 
+@pytest.mark.validation
 def test_c_field_14_a_bare_die_is_the_rectangles_closed_form_and_holds_its_power():
     h, w, d = 1.5, 1.0, 2.0
     plane = ExitPlane.at((0.0, h), 90.0)
@@ -143,6 +169,7 @@ def test_c_field_14_a_bare_die_is_the_rectangles_closed_form_and_holds_its_power
     assert wide.of("d").noise.max() == 0.0 and wide.unit == "mW/cm^2"
 
 
+@pytest.mark.validation
 def test_c_field_14_a_moved_die_moves_its_map_and_a_turned_one_turns_it():
     plane = ExitPlane.at((0.0, 2.0), 90.0)           # u = -x of the scene, v = c
     kw = dict(half_size_mm=2.0, pixels=41)
@@ -153,6 +180,24 @@ def test_c_field_14_a_moved_die_moves_its_map_and_a_turned_one_turns_it():
     assert a.of("c").values == pytest.approx(a.of("a").values.T, rel=1e-12)
     with pytest.raises(PerDieError, match="'d' is not wholly behind"):
         per_die_maps_analytic([_die(at=(0.0, 3.0))], plane, **kw)
+    with pytest.raises(PerDieError, match="Lambertian patch"):
+        per_die_maps_analytic([{"name": "p", "kind": "point", "position": [0, 0], "direction_deg": 90.0,
+                                "emission": "lambertian"}], plane, **kw)
+
+
+def test_c_field_14_a_turned_die_s_map_is_the_transpose_and_what_cannot_be_mapped_is_refused():
+    plane = ExitPlane.at((0.0, 2.0), 90.0)
+    kw = dict(half_size_mm=2.0, pixels=5)
+    a = per_die_maps_analytic([_die("a"), _die("c", roll_deg=90.0)], plane, **kw)
+    assert a.how == "analytic" and a.of("a").values.shape == (5, 5) and a.of("a").values.min() > 0.0
+    assert a.of("c").values == pytest.approx(a.of("a").values.T, rel=1e-12)
+    assert a.of("a").values == pytest.approx(a.of("a").values[::-1, ::-1], rel=1e-12)    # symmetric about the axis
+    with pytest.raises(PerDieError, match="'d' is not wholly behind"):
+        per_die_maps_analytic([_die(at=(0.0, 3.0))], plane, **kw)
+    with pytest.raises(PerDieError, match="half_size_mm"):
+        per_die_maps_analytic([_die()], plane, half_size_mm=0.0)
+    with pytest.raises(PerDieError, match="a name of its own"):
+        per_die_maps_analytic([_die(), _die()], plane, **kw)
     with pytest.raises(PerDieError, match="Lambertian patch"):
         per_die_maps_analytic([{"name": "p", "kind": "point", "position": [0, 0], "direction_deg": 90.0,
                                 "emission": "lambertian"}], plane, **kw)
