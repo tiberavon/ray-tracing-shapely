@@ -294,6 +294,11 @@ def test_over_budget_is_flagged_and_the_run_goes_on(tmp_path):
     deadline = time.time() + 30.0
     while time.time() < deadline and flow.poll() == "tracing" and flow.job["state"] != "running":   # the worker starts
         time.sleep(0.02)
+    # Behind needs the job's first progress report, which a loaded runner can delay past a fixed
+    # pause (Guards, two pytest workers on two vCPUs): poll until the flow has seen one.
+    deadline = time.time() + 10.0
+    while time.time() < deadline and flow.poll() == "tracing" and not (flow.job.get("progress") or {}).get("at"):
+        time.sleep(0.02)
     time.sleep(0.05)
     flow.poll()
     assert flow.job["over_budget"] and flow.state == "tracing" and flow.job["state"] == "running"

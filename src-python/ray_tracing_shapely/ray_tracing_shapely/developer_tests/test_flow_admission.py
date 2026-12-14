@@ -124,7 +124,9 @@ class Queued(SweepSpec):
     name = "queued"
 
     def jobs(self, config, folder, executor_kind):
-        return [Job(f"{JOBS}:count", {"n": 4, "step_s": 0.15}, budget_s=1.0, start_limit_s=1.0, label="short")]
+        # The limit covers a worker's start from its admission; 3 s, since a loaded CI runner
+        # (four pytest workers on four vCPUs) took over 1 s. The queue stays twice as long.
+        return [Job(f"{JOBS}:count", {"n": 8, "step_s": 0.15}, budget_s=5.0, start_limit_s=3.0, label="short")]
 
     def merge(self, config, results):
         return {"metrics": {"counted": results[0]["counted"]}}
@@ -132,7 +134,7 @@ class Queued(SweepSpec):
 
 def test_c_flow_04_waiting_for_a_slot_is_not_failing_to_start(tmp_path):
     ex = LocalProcessExecutor(tmp_path / "jobs", max_workers=1)
-    configs = [{"k": k} for k in range(6)]                              # the last waits about 3 s for its slot
+    configs = [{"k": k} for k in range(6)]                              # the last waits over 6 s for its slot
     with SweepStore(tmp_path / "s.sqlite") as store:
         out = run_sweep(Queued(), configs, ex, store, tmp_path / "runs", go=True, timeout_s=120.0, poll_s=0.2)
         assert out["failed"] == [] and len(out["stored"]) == 6
