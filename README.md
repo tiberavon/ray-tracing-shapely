@@ -25,6 +25,11 @@ can be queried, stored and compared with other runs.
     steered by a shift, a solar Köhler concentrator; per-channel share, crosstalk, and one irradiance map per die
     of a multi-die source (`analysis.per_die`);
   - zoom reflectors with nested sliding sections, and walls computed from the beam's edge rays.
+  - light pipes (`optical_elements.light_pipe`): round rods that guide light by total internal reflection,
+    built from a centre line of straight runs and bends, a diameter and an optional flare, with a shaped
+    tip and entry (flat, dimple, dome, V-notch, cone); each face labelled, so a finish can frost one part.
+    Traced in 3D through the Optiland bridge, revolved when straight and swept along the centre line
+    when bent.
 - **Manufacturability**, following Schaub et al., *Molded Optics*, and Mäkinen's cost model in the *Handbook of
   Plastic Optics*. Each number carries its source.
   - materials and tolerances as tables; the physical scale of a design;
@@ -150,7 +155,10 @@ the trace a reading.
 - The palette groups the blocks: axes, placing, what an element works out, scene and trace, readings, views, safety
   and cost, then designed elements and primitives.
 - Templates start a graph with its blocks in place. The 2D layout keeps each kind of block in its own column.
-- A live preview under the canvas draws the optics as blocks are added and traces them once there is a light.
+- A scene view under the canvas draws the graph's scene as the scene builder draws it, and traces it once there
+  is a light. An element is edited in either place: a click on it in the scene selects its block, and a drag
+  becomes its block's inputs (along and off the axis for an element placed on one, else its points), one undo
+  for each drag. A drag the inputs cannot express is refused, with the reason. The view zooms, pans and fits.
 - `axis_crossing` gives where an axis crosses a chosen surface (a lens's front or back face, a mirror, a detector);
   the surfaces offered are recomputed on each change.
 - A graph wider than 7 columns is drawn on pages. A wire between pages is shown as a flag at each end, which opens
@@ -257,8 +265,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 547 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **507
+Of this distribution's 549 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **509
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

@@ -90,6 +90,9 @@ def test_a_flare_widens_the_last_run_and_labels_a_notchs_rim():
     ({"centre_line": [("line", 9)], "tip": "dome"}, "not one of"),
     ({"centre_line": [("line", 9)], "tip": "cone", "tip_params": {"sag": 2}}, "takes"),
     ({"centre_line": [("line", 9)], "tip": "notch", "tip_params": {"w": 7}}, "notch"),
+    ({"centre_line": [("line", 9)], "entry": "dome"}, "entry 'dome' is not one of"),
+    ({"centre_line": [("line", 9)], "entry": "flat", "entry_params": {"sag": 2}}, "flat entry takes"),
+    ({"centre_line": [("line", 9)], "entry": "convex", "entry_params": {"sag": 6}}, "sag"),
 ])
 def test_refusals(kw, match):
     with pytest.raises(ValueError, match=match):
@@ -114,15 +117,68 @@ def test_a_bent_pipe_exports_as_a_sweep():
             export_profile(pipe, symmetry={**sym, **bad}, physical_params={}, numerical_params={})
 
 
+@pytest.mark.parametrize("kind, params", [("convex", {"sag": 1.3}), ("concave", {"sag": 1.3}),
+                                          ("notch", {"w": 1.0, "h": 1.5}), ("cone", {"h": 3.0})])
+def test_an_entry_is_the_tip_mirrored(kind, params):
+    # A straight pipe with a shaped entry and a flat tip is, point for point, the pipe built from its other end
+    # with that shape as its tip; its labels swap IN and TIP.
+    pipe = LightPipe(Scene(), centre_line=[("line", 12)], diameter=4, entry=kind, entry_params=params)
+    back = LightPipe(Scene(), centre_line=[("line", 12)], diameter=4, tip=kind, tip_params=params,
+                     position=(12, 0), rotation=180)
+    pts = lambda p: sorted((round(q["x"], 9) + 0.0, round(q["y"], 9) + 0.0, q["arc"]) for q in p.path)  # noqa: E731
+    assert pts(pipe) == pts(back)
+    swap = {"IN": "TIP", "IN_RIM": "TIP_RIM", "TIP": "IN", "TIP_RIM": "IN_RIM", "W1": "W1"}
+    assert sorted(pipe.get_functional_label(s.index)[0] for s in pipe.spans) == sorted(
+        swap[back.get_functional_label(s.index)[0]] for s in back.spans)
+    roles = {pipe.get_functional_label(s.index)[0]: pipe.get_edge_role(s.path_indices[0]) for s in pipe.spans}
+    assert roles["IN"] == Role.ENTRANCE and roles.get("IN_RIM", Role.ENTRANCE) == Role.ENTRANCE
+    depth = params["sag"] if "sag" in params else params["h"]      # out of the pipe (dome, cone) or into it
+    on_axis = [q["x"] for q in pipe.path if abs(q["y"]) < 1e-12]
+    assert on_axis == [pytest.approx(-depth if kind in ("convex", "cone") else depth, abs=1e-12)]
+    assert isinstance(pipe.generator, Revolve)
+
+
+def test_a_bent_pipe_with_a_shaped_entry_is_not_swept():
+    pipe = LightPipe(Scene(), centre_line=[("line", 30), ("arc", 20, 45)], diameter=4, entry="convex",
+                     entry_params={"sag": 1.0})
+    with pytest.raises(ValueError, match="flat input face"):
+        pipe.sweep_symmetry()
+
+
 def test_the_block_offers_the_tips_and_a_scene_file_keeps_the_pipe():
     from ray_tracing_shapely.analysis.scene_file import scene_from_dict, scene_to_dict
     from ray_tracing_shapely.blocks import get_block
     from ray_tracing_shapely.optical_elements.light_pipe import TIPS
 
-    assert list(get_block("LightPipe").inputs[2].type.options) == list(TIPS)
+    inputs = {p.name: p for p in get_block("LightPipe").inputs}
+    assert list(inputs["tip"].type.options) == list(TIPS) and list(inputs["entry"].type.options) == list(TIPS)
     scene = Scene()
     pipe = LightPipe(scene, centre_line=[("line", 60), ("arc", 30, 45), ("line", 10)], diameter=10, tip="cone",
                      tip_params={"h": 8}, n=1.5, position=(2, 1), rotation=10)
+    straight = LightPipe(scene, centre_line=[("line", 12)], diameter=4, entry="concave", entry_params={"sag": 1.3},
+                         position=(0, 30))
     scene.add_object(pipe)
-    again = next(o for o in scene_from_dict(scene_to_dict(scene)).objs if isinstance(o, LightPipe))
-    assert again.path == pipe.path and again.tip == "cone" and again.refIndex == 1.5
+    scene.add_object(straight)
+    again = [o for o in scene_from_dict(scene_to_dict(scene)).objs if isinstance(o, LightPipe)]
+    assert again[0].path == pipe.path and again[0].tip == "cone" and again[0].refIndex == 1.5
+    assert again[1].path == straight.path and again[1].entry == "concave" and again[1].entry_params == {"sag": 1.3}
+
+
+def test_a_pipe_s_places_are_its_input_and_its_tip_and_on_axis_sets_it_down():
+    from ray_tracing_shapely.blocks import call_block
+
+    bent = LightPipe(Scene(), centre_line=[("line", 60), ("arc", 30, 90), ("line", 10)], diameter=10,
+                     end_diameter=6, position=(2, 1))
+    got = {k: v.as_dict() for k, v in bent.places().items()}
+    assert got["input"] == {"point": [2.0, 1.0], "direction": [1.0, 0.0], "width": 10.0}
+    assert got["tip"]["point"] == pytest.approx([92.0, 41.0]) and got["tip"]["direction"] == pytest.approx([0, 1])
+    assert got["tip"]["width"] == 6.0
+    # A dome entry's place is its rim's plane, not the dome's apex: a source 1.5 mm from the rim is 0.2 mm
+    # from a 1.3 mm dome.
+    made = call_block("LightPipe", {"centre_line": [["line", 12.0]], "diameter": "4 mm", "entry": "convex",
+                                    "entry_params": {"sag": 1.3}, "name": "pipe"}, {})["entry"]
+    axis = call_block("axis", {"point": [98.5, 0.0], "direction": [0.0, 1.0]}, {})["axis"]
+    placed = call_block("on_axis", {"along": "1.5 mm"}, {"entry": made, "axis": axis})["entry"]
+    places = call_block("places_of", {}, {"entry": placed})["places"]
+    assert places["input"]["point"] == pytest.approx([98.5, 1.5]) and places["input"]["direction"] == pytest.approx([0, 1])
+    assert places["tip"]["point"] == pytest.approx([98.5, 13.5])

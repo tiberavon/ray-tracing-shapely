@@ -194,6 +194,7 @@ UNTYPED = {
     ("SculptedGlass", "edits"): "a list of edits, as data",
     ("LightPipe", "centre_line"): "segments [\"line\", length] or [\"arc\", radius, angle]",
     ("LightPipe", "tip_params"): "the tip's sizes, by name",
+    ("LightPipe", "entry_params"): "the entry's sizes, by name",
 }
 
 #: The arguments that are lengths. A float with any other name is refused here until it is looked at:

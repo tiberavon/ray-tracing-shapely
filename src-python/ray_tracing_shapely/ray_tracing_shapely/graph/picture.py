@@ -21,7 +21,9 @@ The canvas (`graph_editor`) is live: a saved notebook read without a kernel
 does not show it. `draw_block_graph` draws the same thing once, as an SVG
 picture that stays in the notebook: each node a box, its outputs on the right,
 then its inputs on the left, the wires between them. A wire has its number at
-both ends, and each end names what is at the other.
+both ends, and each end names what is at the other. A layout's table cut into
+pages (`layout`) is drawn a page below another, each with its title and its
+columns; a wire between two pages runs from one to the other.
 ===============================================================================
 """
 
@@ -34,10 +36,12 @@ from typing import Any, Dict, List, Union
 
 from ..blocks.types import Picture
 from .editor import NODE_HEAD, NODE_WIDTH, PORT_ROW, SLOT_HEIGHT, GraphEditor, node_height, port_rows
-from .layout import arrange, layout_of, route
+from .layout import PAGE_TITLES, arrange, layout_of, route
 
 _FILL = {"function": "#eef5ff", "recipe": "#f3fbef", "primitive": "#fff8ec"}
 _GAP = 24.0
+#: The space between two pages drawn one below the other.
+_PAGE_GAP = 96.0
 #: A wire's colour, by its number. Its number tells it apart, where two share a colour. `widget` has the same.
 WIRE_COLOURS = ("#2b6cb0", "#c05621", "#2f855a", "#6b46c1", "#b83280", "#8a6d1b", "#0f766e", "#9b2c2c")
 
@@ -117,8 +121,22 @@ def draw_block_graph(graph: Union[Dict[str, Any], GraphEditor]) -> Picture:
     table = None
     if layout_of(editor.doc) is not None:            # in its layout's table, its rows as tall as these nodes
         table = arrange(editor.doc, lambda node: tall(node["id"]))
-        at = table.at
+        at = {k: list(v) for k, v in table.at.items()}
     via = [None] * len(state["wires"]) if table is None else route(table, state["wires"])
+    down: Dict[int, float] = {1: 0.0}                # each page's drop: the pages one below another
+    ends_at: Dict[int, float] = {}                   # each page's bottom, before its drop: its lowest row's
+    if table is not None:
+        first = table.rows[min(1, len(table.rows) - 1)]["y"]
+        for p in range(1, len(table.pages) + 1):
+            last = max((r for n, (r, _) in table.cell.items() if table.page.get(n, 1) == p), default=1)
+            row = table.rows[max(min(last, len(table.rows) - 1), min(1, len(table.rows) - 1))]
+            ends_at[p] = row["y"] + row["height"] + 12
+            if p > 1:
+                down[p] = down[p - 1] + ends_at[p - 1] - first + _PAGE_GAP
+        for k in at:
+            at[k][1] += down[table.page.get(k, 1)]
+        via = [None if v is None else [v[0], v[1] + down[table.page.get(w["from"].split(".", 1)[0], 1)], v[2]]
+               for w, v in zip(state["wires"], via)]
 
     def port(end: str, side: str, wire: int = 0) -> tuple:
         nid, name = end.split(".", 1)
@@ -197,19 +215,28 @@ def draw_block_graph(graph: Union[Dict[str, Any], GraphEditor]) -> Picture:
     ends = [p[1] + tall(k) for k, p in at.items()]
     ground = ""
     if table is not None:
-        axes, bottom = table.rows[0], table.rows[-1]["y"] + table.rows[-1]["height"] + 12
+        axes = table.rows[0]
         top = axes["y"] + axes["height"] + 8
-        xs += [c["x"] - 10 for c in table.columns] + [table.columns[-1]["x"]]
-        ys, ends = ys + [axes["y"] - 24], ends + [bottom]
-        for c in table.columns:
-            x, width = c["x"] - 10, c["width"] + 20
-            ground += (f'<rect class="column" x="{x:g}" y="{top:g}" width="{width:g}" height="{bottom - top:g}" '
-                       f'rx="6" fill="#f1f4f8"/><text x="{c["x"]:g}" y="{top + 17:g}" font-size="12" fill="#8a94a3">'
-                       f'{escape(c["title"])}</text>')
-        ground += (f'<rect class="axes" x="{table.columns[0]["x"] - 10:g}" y="{axes["y"] - 24:g}" '
-                   f'width="{table.columns[-1]["x"] + NODE_WIDTH + 20 - table.columns[0]["x"]:g}" '
+        titles = list(editor.doc.get("pages") or PAGE_TITLES)
+        ys = ys + [axes["y"] - 24]
+        for p, columns in enumerate(table.pages, start=1):
+            dy, bottom = down[p], ends_at[p]
+            xs += [c["x"] - 10 for c in columns] + [columns[-1]["x"]]
+            ends.append(bottom + dy)
+            if p > 1:                            # each further page's title, above its columns
+                title = titles[p - 1] if p - 1 < len(titles) else f"page {p}"
+                ground += (f'<text class="page" x="{columns[0]["x"] - 10:g}" y="{top + dy - 14:g}" font-size="13" '
+                           f'font-weight="600" fill="#4a5568">{escape(f"page {p}: {title}")}</text>')
+            for c in columns:
+                x, width = c["x"] - 10, c["width"] + 20
+                ground += (f'<rect class="column" x="{x:g}" y="{top + dy:g}" width="{width:g}" height="{bottom - top:g}" '
+                           f'rx="6" fill="#f1f4f8"/><text x="{c["x"]:g}" y="{top + dy + 17:g}" font-size="12" '
+                           f'fill="#8a94a3">{escape(c["title"])}</text>')
+        first = table.pages[0]
+        ground += (f'<rect class="axes" x="{first[0]["x"] - 10:g}" y="{axes["y"] - 24:g}" '
+                   f'width="{first[-1]["x"] + NODE_WIDTH + 20 - first[0]["x"]:g}" '
                    f'height="{axes["height"] + 28:g}" rx="6" fill="#e4eaf2"/>'
-                   f'<text x="{table.columns[0]["x"]:g}" y="{axes["y"] - 8:g}" font-size="12" fill="#8a94a3">axes</text>')
+                   f'<text x="{first[0]["x"]:g}" y="{axes["y"] - 8:g}" font-size="12" fill="#8a94a3">axes</text>')
     x0, y0 = min([*xs, *(v[2] for v in via if v)], default=0.0) - 12, min(ys, default=0.0) - 12
     w = max((x + NODE_WIDTH for x in xs), default=100.0) + 22 - x0
     h = max(ends, default=50.0) + 12 - y0

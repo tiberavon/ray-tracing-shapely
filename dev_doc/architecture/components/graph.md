@@ -136,8 +136,21 @@ preview draws every element, light and detector the graph makes, wired into an
 from a few hundred of its rays evenly chosen. A node with an input still to be given
 waits, and one refused says why. Its nodes run in a runner of the preview's own, so
 only what changed is worked out again and **Run**'s results are untouched. On in the
-notebook widget and in VS Code (the **Preview** button), off for a `GraphEditor`
+notebook widget and in VS Code (the **Scene** button), off for a `GraphEditor`
 made in code.
+
+**The scene is edited where it is drawn** (`graph/scene_canvas.py`): the preview's
+scene is drawn as the scene builder draws it (`SceneEditor`'s drawing and hit test),
+panned and zoomed, the view kept across edits. It is the graph's scene, never a copy:
+a click selects the node that made an object, whose form is where its numbers are
+changed; a drag (`scene_drag`) becomes that node's own inputs, as one change and one
+undo. An element on an axis is moved by its `along` and `off_axis`; one placed by its
+points (`p1`, `p2`, `position`, a lens's design points) by them, and an end of it by
+that end; an axis by its `point`; an element another remakes (a `SculptedGlass`'s
+base) through what it is made from. What the inputs cannot say is refused with the
+inputs to change (a detector on an axis has its ends from its `width`). A move is
+rounded to the view's pixel. Each entry without a name is named after its node, so
+every object leads back to one.
 
 **A template feeds another.** Added to a graph that has blocks (`add_template`), a
 template's nodes join it, renamed where a name is taken, and what it takes is wired
@@ -148,7 +161,9 @@ scene, makes it solid and traces it in 3D.
 **The graph as a picture.** The canvas needs a running kernel.
 `draw_block_graph(graph)` draws a document, finished or not, once, as a picture
 that stays in a saved notebook. It is a function and not a block, which would
-have to be in the graph it draws.
+have to be in the graph it draws. A layout's table cut into pages is drawn a
+page below another, each past the first under its title, as the canvas shows
+one page at a time.
 
 **The agent's graph.** An agent builds by `block_run`, wiring outputs by
 handle (`blocks`); the blocks' store records each call, so `block_graph`
@@ -198,12 +213,13 @@ open; the compiled notebook is how they reach a notebook.
 | `graph/document.py` | `check_graph` (the checks; the run order), `load_graph`, `save_graph`, `new_graph`, `GraphError`, the wire helpers, `free_id` (a node id from a name), `GRAPH_VERSION` and `SUPPORTED_VERSIONS`. |
 | `graph/compile.py` | `compile_graph` (a document to nbformat 4 JSON), `compile_script` (the same as a script), `node_source`, `write_notebook`. |
 | `graph/preview.py` | `Preview`: the optics a graph makes, drawn and quickly traced as it is edited; `wired_into`, the live values wired into a node (which `Block.choices` are worked out from). |
+| `graph/scene_canvas.py` | `SceneCanvas`: the preview's scene drawn as the scene builder draws it (`show`, `state`, `view`), and a drag on it carried into the node's inputs (`drag`); `CanvasError`. |
 | `graph/runner.py` | `GraphRunner` (start, advance, run; stale, estimate_s; outputs, values), `RunReport`, `NodeRun`, `RunnerError`, `ESTIMATES`, `MEASURED` (a trace's pilot), `run_node_job` (the executor's procedure). |
 | `graph/editor.py` | `GraphEditor` (the canvas's model: messages, undo, open, save, compile; the state the view draws), `EditorError`; `PALETTE_GROUPS`, the palette's groups of functions in order: axes, placing elements, what an element works out, scene and trace, readings, views, safety, tolerances and cost; then recipes and primitives. |
 | `graph/widget.py` | `graph_editor`: the `anywidget` view (the `widgets` extra), its page module and style. |
 | `graph/layout.py` | `LAYOUTS`, `arrange` (a document's nodes in its layout's table), `route` (the wires between the rows and columns), `column_of` (a block's column). |
 | `graph/templates.py` | `TEMPLATES`, `template` (a new document begun from one), `add_template` (one put into a graph, which feeds it), `blocks_for` (the blocks a blank takes), `choose` (fills a blank). |
-| `graph/picture.py` | `draw_block_graph`: a document, or an editor's, as a picture. |
+| `graph/picture.py` | `draw_block_graph`: a document, or an editor's, as a picture; a table's pages one below another. |
 | `graph/server.py` | `python -m ray_tracing_shapely.graph.server`: one editor and its runner served on standard input and output, in JSON lines (`builder.server.serve_lines`), for the VS Code editor. The editor's messages less new, open and save, plus `hello` (the page), `load_text` (a document's text as the graph) `refresh` and `open_scene` (a fresh node's scene written to a file for the scene editor). A reply carries the document's text only when the graph changed, and never after a text it could not read; `compiled`, the notebook a compile wrote, and `scene`, the scene file to open, once each. |
 
 ## What it needs from elsewhere

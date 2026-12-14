@@ -28,6 +28,11 @@ are the page's own.
 The editor is ``widget.editor``, its document ``widget.document()``, its
 runner ``widget.editor.runner``; **Run** runs the stale nodes, and a node's
 computed scene opens in the scene builder with ``widget.open_scene(node)``.
+Under the canvas, the scene the graph makes (`graph.scene_canvas`), drawn
+as the scene builder draws it: a click there selects the node that made an
+object, and a drag becomes that node's inputs. The toolbar's **Scene** turns
+it off and on.
+
 ``handle(msg)`` applies a message as the page would, so the widget is tested
 with no browser.
 ===============================================================================
@@ -105,7 +110,8 @@ def graph_editor(doc: Optional[Dict[str, Any]] = None, path: Optional[str] = Non
     """A graph editor widget over the document `doc`, or over the graph file at `path`.
 
     `runner` is what **Run** uses (`GraphRunner`; give it an executor for long nodes). `preview`: the optics drawn live
-    under the canvas as they are added (`graph.preview`); the page's **Preview** button turns it off. Needs the
+    under the canvas as they are added, and edited there (`graph.preview`, `graph.scene_canvas`); the page's **Scene**
+    button turns it off. Needs the
     ``widgets`` extra.
     """
     return _graph_class()(GraphEditor(doc, path=path, runner=runner, preview=preview))
@@ -649,7 +655,134 @@ function render({ model, el: root }) {
       (s.templates || []).map((x) => el("option", { value: x.name }, x.title)));
   }
 
-  // The optics the graph makes, drawn live as blocks are added, and traced quickly where there is light (graph.preview).
+  // --- the scene canvas (graph.scene_canvas): the optics the graph makes, drawn as the scene builder draws them, traced
+  // quickly where there is light. A click selects the node that made an object; a drag is sent to Python, which makes
+  // it the node's inputs (along and off_axis on an axis, else its positions). The element made, the scene comes back. ---
+  let sceneBox = null, sceneHost = null, sceneDrag = null;
+  const SCENE_PICK_PX = 10;                            // the click extent, as the scene builder's
+  const sceneOf = () => { const s = cur(); return s && s.preview && s.preview.scene; };
+  const sceneSvg = () => sceneHost && sceneHost.querySelector("svg");
+  const sceneAt = (evt, m) => { const svgS = sceneSvg(), pt = svgS.createSVGPoint(); pt.x = evt.clientX; pt.y = evt.clientY;
+    const p = pt.matrixTransform(m || svgS.getScreenCTM().inverse()); return { x: p.x, y: -p.y }; };
+  const sceneByUuid = () => Object.fromEntries(((sceneOf() || {}).objects || []).map((o) => [o.uuid, o]));
+  const scenePx = (sc) => { const svgS = sceneSvg(), m = svgS && svgS.getScreenCTM();     // scene units per screen pixel
+    return m && m.a ? 1 / m.a : 1 / sc.view.scale; };
+  function sceneNear(sc, p, list) {                      // the nearest of list ({x, y, ...}) within the click extent
+    let best = null, bestD = SCENE_PICK_PX * scenePx(sc);
+    for (const q of list) { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d <= bestD) { best = q; bestD = d; } }
+    return best;
+  }
+  function sceneCanvas() {
+    if (sceneBox) return sceneBox;
+    sceneBox = el("div", { class: "rg-scene", tabindex: "0" });
+    sceneHost = el("div", { class: "rg-scene-svg" });
+    sceneBox.append(sceneHost);
+    sceneBox.addEventListener("pointerdown", (evt) => {
+      const sc = sceneOf();
+      if (evt.button !== 0 || !sc || !sceneSvg()) return;
+      try { sceneBox.setPointerCapture(evt.pointerId); } catch (e) { /* a pointer the browser does not track */ }
+      const p = sceneAt(evt), s = cur();
+      const axisHit = evt.target.closest && evt.target.closest("[data-axis]");
+      // an end of the selected node's object, when it has ends to drag
+      const ends = sc.objects.filter((o) => o.node && o.node === s.selected)
+        .flatMap((o) => (o.handles || []).map((h) => ({ ...h, o })));
+      const end = sceneNear(sc, p, ends);
+      const hit = evt.target.closest && evt.target.closest("[data-uuid]");
+      let o = hit && sceneByUuid()[hit.getAttribute("data-uuid")];
+      if (!o) { const near = sceneNear(sc, p, sc.objects.filter((x) => x.at).map((x) => ({ x: x.at[0], y: x.at[1], o: x })));
+                o = near && near.o; }
+      if (end) sceneDrag = { start: { x: end.x, y: end.y }, from: p, now: p, o: end.o, end };
+      else if (o) sceneDrag = { start: p, now: p, o };
+      else if (axisHit) sceneDrag = { start: p, now: p, axis: axisHit.getAttribute("data-axis") };
+      else sceneDrag = { start: p, now: p, pan: true, m0: sceneSvg().getScreenCTM().inverse(), vb: sc.view.viewbox, dx: 0, dy: 0 };
+    });
+    sceneBox.addEventListener("pointermove", (evt) => {
+      const sc = sceneOf();
+      if (!sceneDrag || !sc || !sceneSvg()) return;
+      const svgS = sceneSvg();
+      if (sceneDrag.pan) {
+        const p = sceneAt(evt, sceneDrag.m0), vb = sceneDrag.vb;
+        sceneDrag.dx = p.x - sceneDrag.start.x; sceneDrag.dy = p.y - sceneDrag.start.y;
+        svgS.setAttribute("viewBox", `${vb[0] - sceneDrag.dx} ${-(vb[1] + vb[3]) + sceneDrag.dy} ${vb[2]} ${vb[3]}`);
+        return;
+      }
+      sceneDrag.now = sceneAt(evt);
+      const from = sceneDrag.from || sceneDrag.start, dx = sceneDrag.now.x - from.x, dy = sceneDrag.now.y - from.y;
+      const shift = (n) => { if (n.dataset.t0 === undefined) n.dataset.t0 = n.getAttribute("transform") || "";
+                             n.setAttribute("transform", `translate(${dx} ${dy}) ${n.dataset.t0}`); };   // drawn y up, as the builder
+      if (sceneDrag.axis) { for (const g of svgS.querySelectorAll(`[data-axis="${CSS.escape(sceneDrag.axis)}"]`)) shift(g); return; }
+      if (sceneDrag.end) {                                // the end follows the pointer, on a rubber line
+        let rubber = svgS.querySelector(".rg-scene-rubber");
+        if (!rubber) { rubber = svgEl("line", { class: "rg-scene-rubber" }); svgS.append(rubber); }
+        for (const [k, v] of Object.entries({ x1: sceneDrag.end.x, y1: -sceneDrag.end.y, x2: sceneDrag.now.x, y2: -sceneDrag.now.y }))
+          rubber.setAttribute(k, v);
+        return;
+      }
+      const mine = new Set(sc.objects.filter((x) => x.node && x.node === sceneDrag.o.node).map((x) => x.uuid));
+      if (!sceneDrag.o.node) mine.add(sceneDrag.o.uuid);
+      for (const n of svgS.querySelectorAll("[data-uuid]"))
+        if (mine.has(n.getAttribute("data-uuid")) && !n.closest(".rg-scene-hits") && !n.parentNode.closest("[data-uuid]")) shift(n);
+    });
+    sceneBox.addEventListener("pointerup", (evt) => {
+      const sc = sceneOf(), d = sceneDrag;
+      sceneDrag = null;
+      if (!d || !sc || !sceneSvg()) return;
+      if (d.pan) {
+        if (Math.hypot(d.dx, d.dy) / scenePx(sc) >= 3) send({ type: "scene_view", pan: [-d.dx, -d.dy] });
+        return;
+      }
+      const p = sceneAt(evt), from = d.from || d.start;
+      const still = Math.hypot(p.x - from.x, p.y - from.y) / scenePx(sc) < 3;
+      if (still) {
+        if (d.o && d.o.node) send({ type: "select", id: d.o.node });
+        else if (d.axis && sc.axes[d.axis]) send({ type: "select", id: sc.axes[d.axis] });
+        else paintScene(cur());
+        return;
+      }
+      const to = { x: d.start.x + p.x - from.x, y: d.start.y + p.y - from.y };
+      send({ type: "scene_drag", x0: d.start.x, y0: d.start.y, x1: to.x, y1: to.y,
+             ...(d.axis ? { axis: d.axis } : { target: d.o.name }) });
+    });
+    sceneBox.addEventListener("wheel", (evt) => {
+      if (!sceneOf() || !sceneSvg()) return;
+      evt.preventDefault();
+      const p = sceneAt(evt);
+      send({ type: "scene_view", zoom: evt.deltaY < 0 ? 1.15 : 1 / 1.15, x: p.x, y: p.y });
+    }, { passive: false });
+    return sceneBox;
+  }
+  function paintScene(s) {
+    const sc = s && s.preview && s.preview.scene;
+    if (!sceneHost) return;
+    if (!sc) { sceneHost.replaceChildren(); return; }
+    sceneHost.innerHTML = sc.svg;
+    const svgS = sceneSvg();
+    if (!svgS) return;
+    svgS.removeAttribute("width"); svgS.removeAttribute("height");
+    // each object's grip: an invisible copy of its drawing, its stroke the click extent wide, above the rays (as the builder)
+    const hits = svgEl("g", { class: "rg-scene-hits" });
+    svgS.append(hits);
+    const known = sceneByUuid(), toHits = hits.getCTM && hits.getCTM();
+    for (const n of svgS.querySelectorAll("[data-uuid]")) {
+      if (!known[n.getAttribute("data-uuid")] || n.closest(".rg-scene-hits") || n.parentNode.closest("[data-uuid]")) continue;
+      const m = toHits && n.parentNode.getCTM ? toHits.inverse().multiply(n.parentNode.getCTM()) : null;
+      const c = n.cloneNode(true);
+      c.classList.add("rg-scene-grip");
+      if (m) c.setAttribute("transform", `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f}) ${n.getAttribute("transform") || ""}`);
+      hits.append(c);
+    }
+    // the selected node's objects stand out, and the ends it can be dragged by are marked
+    const overlay = svgEl("g", { transform: "scale(1, -1)", class: "rg-scene-overlay" });
+    svgS.append(overlay);
+    for (const o of sc.objects) {
+      if (!o.node || o.node !== s.selected) continue;
+      for (const n of svgS.querySelectorAll(`[data-uuid="${o.uuid}"]`))
+        if (!n.closest(".rg-scene-hits")) n.classList.add("rg-scene-selected");
+      for (const h of o.handles || [])
+        overlay.append(svgEl("circle", { cx: h.x, cy: h.y, r: 4 / sc.view.scale, class: "rg-scene-handle" }));
+    }
+  }
+
   function previewPanel(s) {
     const p = s.preview;
     if (!p) return null;
@@ -657,10 +790,15 @@ function render({ model, el: root }) {
     const said = p.drawn.length
       ? `${p.drawn.join(", ")}${p.traced ? ", traced quickly" : ": no light yet"}${waiting}`
       : `nothing to draw yet${waiting}`;
+    sceneCanvas();
+    paintScene(s);
     return el("div", { class: "rg-preview" },
-      el("div", { class: "rg-preview-head" }, el("b", {}, "Preview"), " ", el("span", { class: "rg-hint" }, said)),
+      el("div", { class: "rg-preview-head" }, el("b", {}, "Scene"), " ", el("span", { class: "rg-hint" }, said),
+         p.scene && el("button", { class: "rg-small", title: "the whole scene in view", onclick: () => send({ type: "scene_view", fit: true }) }, "Fit"),
+         p.scene && el("span", { class: "rg-hint rg-scene-how" },
+           "click an element for its form; drag it to move it in the graph; drag empty space to pan, the wheel to zoom")),
       p.error && el("div", { class: "rg-error" }, p.error),
-      p.picture && el("img", { src: pictureUrl(p.picture), class: "rg-full", alt: "the optics the graph makes" }));
+      p.scene ? sceneBox : null);
   }
 
   function toolbar(s) {
@@ -673,8 +811,8 @@ function render({ model, el: root }) {
       el("button", { disabled: !s.can_undo, onclick: () => send({ type: "undo" }) }, "Undo"),
       el("button", { disabled: !s.can_redo, onclick: () => send({ type: "redo" }) }, "Redo"),
       el("button", { onclick: () => { memo.vb = fit(s); setViewBox(); } }, "Fit"),
-      el("button", { class: s.preview ? "rg-on" : "", title: "draw the optics live under the canvas, as blocks are added",
-                     onclick: () => send({ type: "preview", on: !s.preview }) }, "Preview"),
+      el("button", { class: s.preview ? "rg-on" : "", title: "the optics the graph makes, under the canvas, drawn as they are added: edited there too",
+                     onclick: () => send({ type: "preview", on: !s.preview }) }, "Scene"),
       layoutChoice(s), templateChoice(s),
       !hosted && [
         el("button", { onclick: () => { memo.path = null; memo.vb = null; send({ type: "new" }); } }, "New"),
@@ -768,7 +906,19 @@ _CSS = r"""
 .rg-center { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .rg-preview { border: 1px solid #ccc; background: white; padding: 4px; }
 .rg-preview-head { font-size: 12px; margin-bottom: 2px; }
-.rg-preview img { display: block; width: 100%; max-height: 340px; object-fit: contain; border: none; }
+.rg-preview-head { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.rg-small { font-size: 11px; padding: 0 6px; }
+.rg-scene-how { font-size: 11px; color: #777; }
+.rg-scene { position: relative; outline: none; }
+.rg-scene svg { width: 100%; height: auto; max-height: 420px; display: block; touch-action: none; user-select: none; cursor: crosshair; }
+.rg-scene #layer-rays, .rg-scene #layer-graphic-symb { pointer-events: none; }
+.rg-scene .rg-scene-overlay, .rg-scene .rg-scene-rubber { pointer-events: none; }
+.rg-scene .rg-scene-grip, .rg-scene .rg-scene-grip * { fill: none !important; stroke: transparent !important;
+  stroke-width: 20px !important; vector-effect: non-scaling-stroke; pointer-events: stroke; filter: none !important; cursor: move; }
+.rg-scene .rg-scene-grip text { pointer-events: none; }
+.rg-scene .rg-scene-selected, .rg-scene .rg-scene-selected * { stroke: #d69e2e !important; filter: drop-shadow(0 0 2px #d69e2e); }
+.rg-scene-handle { fill: white; stroke: #d69e2e; stroke-width: 1.5; vector-effect: non-scaling-stroke; }
+.rg-scene-rubber { stroke: #2b6cb0; stroke-dasharray: 2 2; fill: none; vector-effect: non-scaling-stroke; }
 .rg-on { background: #2b6cb0; color: white; }
 .rg-canvas svg { width: 100%; height: 520px; display: block; touch-action: none; user-select: none; }
 .rg-box { fill: white; stroke: #888; stroke-width: 1; }

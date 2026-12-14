@@ -45,7 +45,13 @@ plane; v across, -D/2 on the right wall):
     "notch", w, h          a V-notch: half-width ``w``, depth ``h``
     "cone", h              a pointed tip, ``h`` long
 
-Edge labels: ``IN`` the input face; ``W1``, ``W2``, ... the walls of the
+The input face (the **entry**) takes the same shapes, mirrored: a dome or a
+cone stands out of the pipe towards the source, a dimple or a notch is cut
+into it, ``u`` measured outwards from the input face's plane. A shaped entry
+is for a straight pipe: a bent pipe's 3D sweep builds a flat input face.
+
+Edge labels: ``IN`` the input face (a shaped entry's dome, dimple or flanks),
+``IN_RIM`` an entry notch's flat ring; ``W1``, ``W2``, ... the walls of the
 centre line's segments (both sides share a label); ``TIP`` the end face (a
 dome, a dimple, a cone's or a notch's flanks), ``TIP_RIM`` a notch's flat
 ring. Every edge refracts (``Mechanism.REFRACT``: bare glass; total internal
@@ -168,6 +174,8 @@ class LightPipe(BasePrism):
         diameter: The pipe's diameter.
         tip: The tip's kind (`TIPS`).
         tip_params: Its parameters (``sag``; ``w`` and ``h``; ``h``).
+        entry: The input face's kind (`TIPS`, mirrored: see the module's docstring).
+        entry_params: Its parameters, as a tip's.
         end_diameter: The diameter the last segment widens or narrows to (a line); None: no flare.
         n: Refractive index.
         position: The input face's centre.
@@ -175,8 +183,8 @@ class LightPipe(BasePrism):
 
     Raises:
         ValueError: An empty centre line, a segment that is not a line or an arc, a non-positive length,
-            diameter or radius, a bend tighter than the pipe's radius, a flare on an arc, or a tip that does
-            not fit.
+            diameter or radius, a bend tighter than the pipe's radius, a flare on an arc, or a tip or an entry
+            that does not fit.
     """
 
     type = 'LightPipe'
@@ -185,17 +193,21 @@ class LightPipe(BasePrism):
 
     def __init__(self, scene: Any, *, centre_line: Sequence[Sequence[Any]], diameter: float, tip: str = "flat",
                  tip_params: Optional[Dict[str, float]] = None, end_diameter: Optional[float] = None,
-                 n: float = 1.41, position: XY = (0.0, 0.0), rotation: float = 0.0) -> None:
+                 n: float = 1.41, position: XY = (0.0, 0.0), rotation: float = 0.0, entry: str = "flat",
+                 entry_params: Optional[Dict[str, float]] = None) -> None:
         self.centre_line = [tuple(s) for s in centre_line]
         self.diameter = float(diameter)
         self.tip = str(tip)
         self.tip_params = dict(tip_params or {})
         self.end_diameter = None if end_diameter is None else float(end_diameter)
-        if self.tip not in TIPS:
-            raise ValueError(f"tip {tip!r} is not one of {sorted(TIPS)}")
-        unknown = set(self.tip_params) - set(TIPS[self.tip])
-        if unknown:
-            raise ValueError(f"a {self.tip} tip takes {TIPS[self.tip] or 'no parameters'}, not {sorted(unknown)}")
+        self.entry = str(entry)
+        self.entry_params = dict(entry_params or {})
+        for what, kind, params in (("tip", self.tip, self.tip_params), ("entry", self.entry, self.entry_params)):
+            if kind not in TIPS:
+                raise ValueError(f"{what} {kind!r} is not one of {sorted(TIPS)}")
+            unknown = set(params) - set(TIPS[kind])
+            if unknown:
+                raise ValueError(f"a {kind} {what} takes {TIPS[kind] or 'no parameters'}, not {sorted(unknown)}")
         self._start = (float(position[0]), float(position[1]))
         self._heading = math.radians(float(rotation))
         self._pending, labels = self._outline()
@@ -264,7 +276,13 @@ class LightPipe(BasePrism):
                 add(arc_through(c, end_left, -ang / 2.0), True)
                 add(wall(p, t, a))
             labels.append(f"W{k + 1}")
-        labels.append("IN")                                # the closing edge: the input face
+        (s0x, s0y), (t0x, t0y) = segs[0][1], segs[0][2]
+        entry = [(u, v, arc, "IN" + lab[3:]) for u, v, arc, lab in _tip_points(self.entry, a, self.entry_params)]
+        for u, v, arc, lab in entry[:-1]:                  # the entry, left to right; u outwards (along -t)
+            add((s0x - u * t0x + v * t0y, s0y - u * t0y - v * t0x), arc)
+            if not arc:
+                labels.append(lab)
+        labels.append(entry[-1][3])                        # the closing edge, to the right wall's start
         return path, labels
 
     def _compute_path(self) -> List[Dict[str, Union[float, bool]]]:
@@ -292,6 +310,15 @@ class LightPipe(BasePrism):
     def is_straight(self) -> bool:
         return all(s[0] == "line" for s in self.centre_line)
 
+    def places(self) -> Dict[str, Any]:
+        """Its ``input`` (the input face's plane, a shaped entry's rim) and its ``tip`` (the end plane), each
+        facing the way the light goes through it and as wide as the pipe there (`optical_elements.places`)."""
+        from .places import Place  # noqa: PLC0415
+        start = (math.cos(self._heading), math.sin(self._heading))
+        end_width = self.diameter if self.end_diameter is None else self.end_diameter
+        return {"input": Place(self._start, start, self.diameter),
+                "tip": Place(self.end_centre, self.end_direction, end_width)}
+
     def revolve_axis(self) -> Dict[str, List[float]]:
         """A straight pipe's axis as a profile's ``symmetry.axis``.
 
@@ -311,6 +338,9 @@ class LightPipe(BasePrism):
         """The pipe as a profile's ``symmetry`` of kind ``"sweep"`` (C-PROFILE-01): a circle of the pipe's
         diameter swept along its centre line, the tip revolved about the last segment's axis, and which
         edge labels are the walls (one per segment, in order), the input face and the tip."""
+        if self.entry != "flat":
+            raise ValueError(f"a {self.entry} entry is for a straight pipe, revolved: a bent pipe's sweep builds a "
+                             "flat input face")
         return {"kind": "sweep", "section": "circle", "diameter": self.diameter, "end_diameter": self.end_diameter,
                 "centre_line": self.centre_line_spec(),
                 "walls": [f"W{k + 1}" for k in range(len(self.centre_line))], "input": "IN",
@@ -318,7 +348,7 @@ class LightPipe(BasePrism):
                                if lab.startswith("TIP")})}
 
 
-_LONG = {"IN": "Input face", "W": "Wall ", "TIP": "Tip", "TIP_RIM": "Tip rim"}
-_ROLE = {"IN": Role.ENTRANCE, "W": Role.WALL, "TIP": Role.EXIT, "TIP_RIM": Role.EXIT}
+_LONG = {"IN": "Input face", "IN_RIM": "Input rim", "W": "Wall ", "TIP": "Tip", "TIP_RIM": "Tip rim"}
+_ROLE = {"IN": Role.ENTRANCE, "IN_RIM": Role.ENTRANCE, "W": Role.WALL, "TIP": Role.EXIT, "TIP_RIM": Role.EXIT}
 
 __all__ = ["LightPipe", "TIPS", "walk_centre_line"]

@@ -34,6 +34,9 @@ a light.
   changed is worked out again, and **Run**'s results are not touched. The
   scene takes the first ``assemble``'s density and settings; its light is
   traced from `SAMPLE` of its rays, evenly chosen, to `SEGMENTS` segments at most, and `RAYS` of them are drawn.
+- **Where.** On the scene canvas (`graph.scene_canvas`): the scene builder's
+  drawing, where an object is selected and dragged, and the drag becomes its
+  node's inputs. Its state is ``scene``.
 ===============================================================================
 """
 
@@ -45,9 +48,9 @@ import time
 from typing import Any, Dict, List, Optional, Set
 
 from ..blocks import BlockTypeError, call_block, get_block
-from ..blocks.types import Trace
 from .document import wire_source, wires_of
 from .runner import ESTIMATES, GraphRunner, RunnerError
+from .scene_canvas import SceneCanvas
 
 #: The most segments the preview traces, how many of the launched rays it traces (evenly chosen), and how many it draws.
 SEGMENTS, SAMPLE, RAYS = 3000, 300, 40
@@ -65,14 +68,15 @@ class Preview:
     """The optics of a graph, drawn as it is edited (see the module's text).
 
     Args:
-        width, height: The picture's size, pixels.
+        width, height: The scene canvas's nominal size, pixels (the page scales it to its room).
     """
 
-    def __init__(self, width: int = 640, height: int = 320) -> None:
+    def __init__(self, width: int = 800, height: int = 380) -> None:
         self.width, self.height = width, height
         self.runner = GraphRunner(inline_limit_s=None)
         self._key: Optional[str] = None
         self._last: Dict[str, Any] = {}
+        self.canvas = SceneCanvas(width, height)
 
     def _drawn(self, doc: Dict[str, Any]) -> Dict[str, str]:
         """The nodes whose entries are drawn: node -> its output."""
@@ -148,18 +152,24 @@ class Preview:
         return out
 
     def of(self, doc: Dict[str, Any]) -> Dict[str, Any]:
-        """The preview of ``doc``: ``picture`` (SVG text, or None), ``drawn`` (the nodes drawn), ``traced`` (whether there was
-        light), ``error`` (why something is not drawn, or None), ``seconds``."""
+        """The preview of ``doc``: ``scene`` (the scene canvas's state, `SceneCanvas.state`, or None), ``drawn`` (the
+        nodes drawn), ``traced`` (whether there was light), ``error`` (why something is not drawn, or None),
+        ``waiting`` (the nodes still to be given inputs), ``seconds``."""
         drawn = self._drawn(doc)
         part = self._ready(doc, drawn)
         setup = next((n for n in doc["nodes"] if n["block"] == "assemble"), None)
         given = {k: v for k, v in ((setup or {}).get("inputs") or {}).items()
                  if k in ("ray_density", "rays", "settings") and not any(True for _ in wires_of(v))}
         key = json.dumps([part, given, sorted(drawn)], sort_keys=True, default=str)
-        if key == self._key:
-            return self._last
+        if key != self._key:
+            self._last = self._work_out(doc, drawn, part, given)
+            self._key = key
+        return {**self._last, "scene": self.canvas.state()}
+
+    def _work_out(self, doc: Dict[str, Any], drawn: Dict[str, str], part: List[Dict[str, Any]],
+                  given: Dict[str, Any]) -> Dict[str, Any]:
         start = time.perf_counter()
-        self._key, error = key, None
+        error = None
         sub = {"graph_version": doc.get("graph_version", 1), "nodes": part}
         try:
             if part:
@@ -169,15 +179,28 @@ class Preview:
         ran = self.runner.namespace
         here = [nid for nid in drawn if nid in ran and any(n["id"] == nid for n in part)]
         entries: List[Any] = []
+        owners: Dict[str, str] = {}
         for nid in here:
             value = ran[nid][drawn[nid]]
-            entries += value if isinstance(value, list) else [value]
-        axes = [v for n in part if n["id"] in ran for p in get_block(n["block"]).outputs
-                if _kind(p.type) == "axis" and (v := ran[n["id"]].get(p.name)) is not None]
-        missing = [nid for nid in drawn if nid not in here]
-        out: Dict[str, Any] = {"picture": None, "drawn": here, "traced": False, "error": error,
-                               "waiting": missing}
-        if entries:
+            made = []
+            for k, e in enumerate(value if isinstance(value, list) else [value]):
+                if isinstance(e, dict) and not e.get("name"):           # named after its node, so it leads back to it
+                    e = {**e, "name": nid if k == 0 else f"{nid}_{k + 1}"}
+                made.append(e)
+            entries += made
+            owners.update({e["name"]: nid for e in made if isinstance(e, dict) and e.get("name")})
+        axes, axis_nodes = [], {}
+        for n in part:
+            for p in get_block(n["block"]).outputs:
+                v = ran.get(n["id"], {}).get(p.name) if _kind(p.type) == "axis" else None
+                if v is not None:
+                    axes.append(v)
+                    axis_nodes.setdefault(getattr(v, "name", None) or n["id"], n["id"])
+        out: Dict[str, Any] = {"drawn": here, "traced": False, "error": error,
+                               "waiting": [nid for nid in drawn if nid not in here]}
+        if not entries:
+            self.canvas.clear()
+        else:
             try:
                 scene = call_block("assemble", given, wired={"entries": entries, "axes": axes})["scene"]
                 from ..core.simulator import Simulator  # noqa: PLC0415
@@ -190,14 +213,27 @@ class Preview:
                     sim.launched_rays = lambda: some          # a sample of the rays, evenly over every light
                     result = sim.run_with_result()
                 out["traced"] = any(s.parent_uuid is None for s in result.segments)
-                trace = Trace(scene, {}, result)
-                out["picture"] = call_block("scene_view", {"rays": RAYS, "width": self.width, "height": self.height},
-                                            wired={"scene": scene, "trace": trace})["picture"].svg
+                self.canvas.show(scene, _some_rays(result.segments, RAYS), owners, axis_nodes)
             except BlockTypeError as exc:
                 out["error"] = str(exc)
+                self.canvas.clear()
         out["seconds"] = round(time.perf_counter() - start, 3)
-        self._last = out
         return out
+
+
+def _some_rays(segments: List[Any], count: int) -> List[Any]:
+    """The segments of ``count`` of the traced rays, evenly chosen, with every segment that follows from them."""
+    roots = [s for s in segments if s.parent_uuid is None]
+    children: Dict[Any, List[Any]] = {}
+    for s in segments:
+        children.setdefault(s.parent_uuid, []).append(s)
+    keep, todo = set(), [s for s in roots[::max(1, len(roots) // count)][:count]]
+    while todo:
+        s = todo.pop()
+        if s.uuid not in keep:
+            keep.add(s.uuid)
+            todo += children.get(s.uuid, [])
+    return [s for s in segments if s.uuid in keep]
 
 
 __all__ = ["Preview", "RAYS", "REMAKES", "SAMPLE", "SEGMENTS"]

@@ -42,6 +42,11 @@ Messages (JSON):
 - ``{"type": "disconnect", "to": "<node>.<input>", "index"?}``: a wire taken
   away, or one item of a list of wires.
 - ``{"type": "preview", "on": bool}``: the live preview of the optics (`graph.preview`) in the state, or not.
+- ``{"type": "scene_view", "fit"? | "zoom", "x", "y" | "pan": [dx, dy]}``: the preview's scene canvas
+  (`graph.scene_canvas`) fitted, zoomed about a point, or panned.
+- ``{"type": "scene_drag", "x0", "y0", "x1", "y1", "target"? | "axis"?}``: an object dragged on the scene canvas,
+  from where it was pressed to where it was let go (scene units), carried into its node's inputs as one change
+  (one undo); its node selected. Refused with the reason when the node cannot take it.
 - ``{"type": "select", "id": <id | null>}``; ``{"type": "notes", "text"}``.
 - ``{"type": "page", "id", "page": <n | null>}``: a node (or a blank) put on a page, one past the last making a new
   one; null, back on the page its layout gives it. ``{"type": "rename_page", "page", "title"}``. ``add`` takes a
@@ -91,6 +96,7 @@ from .compile import write_notebook
 from .layout import LAYOUTS, NODE_WIDTH as _NODE_WIDTH, PAGE_TITLES, Table, arrange, given_page, layout_of, route
 from .templates import TEMPLATES, add_template, blocks_for, choose, rename_in_slots
 from .preview import Preview
+from .scene_canvas import CanvasError
 from .runner import GraphRunner, RunnerError
 from .document import GraphError, check_graph, free_id, is_wire, new_graph, wire_source, wires_of
 
@@ -104,9 +110,9 @@ PALETTE_GROUPS = (
     ("What an element works out", ("places_of", "worked_out", "length_of", "angle_of", "number_of", "curve_points")),
     ("Scene and trace", ("slice_rayfile", "source_from_slice", "assemble", "trace", "sweep", "to_3d", "trace_3d")),
     ("Readings", ("detector_reading", "physical_reading", "evenness", "far_field", "beam_metrics", "which_way",
-                  "seems_from", "probes", "flow_lines", "reading_3d")),
+                  "seems_from", "probes", "flow_lines", "reading_3d", "light_by_face_3d")),
     ("Views", ("scene_view", "view_3d")),
-    ("Safety, tolerances and cost", ("apparent_source", "hazard_weighted", "hazard_weighted_radiance", "classify_iec62471", "classify_iec60825_1", "eye_exposure", "tolerance_sensitivity", "part_estimate",
+    ("Safety, tolerances and cost", ("apparent_source", "hazard_weighted", "hazard_weighted_radiance", "classify_iec62471", "classify_iec60825_1", "eye_exposure", "irradiance_per_watt", "tolerance_sensitivity", "part_estimate",
                                      "cost_of_light")),
 )
 #: Where a node is placed when the view gives no place, and how far apart laid-out nodes are.
@@ -449,6 +455,31 @@ class GraphEditor:
         elif self.preview is None:
             self.preview = Preview()
 
+    def _canvas(self) -> Any:
+        if self.preview is None:
+            raise EditorError("the scene is drawn by the preview: turn Preview on")
+        self.preview.of(self.doc)                     # the scene as the document stands
+        return self.preview.canvas
+
+    def _on_scene_view(self, m: Dict[str, Any]) -> None:
+        try:
+            self._canvas().view(m)
+        except CanvasError as exc:
+            raise EditorError(str(exc)) from None
+
+    def _on_scene_drag(self, m: Dict[str, Any]) -> None:
+        doc = self.document()
+        try:
+            nid, done = self._canvas().drag(doc, m, self.preview.runner.namespace)
+        except CanvasError as exc:
+            raise EditorError(str(exc)) from None
+        except (KeyError, TypeError, ValueError) as exc:
+            raise EditorError(f"scene_drag needs x0, y0, x1 and y1 as numbers: {exc}") from None
+        self.selected = nid
+        if done:
+            self._commit(doc)
+            self.notice = "; ".join(done)
+
     def _choices(self, node: Dict[str, Any]) -> Dict[str, Any]:
         """The values offered for the selected node's inputs that its block works out from the others (`Block.choices`):
         input -> the list, or ``{"error": why}`` when they cannot be had yet. Worked out again whenever what they stand on
@@ -493,7 +524,7 @@ class GraphEditor:
         try:
             return self.preview.of(self.doc)
         except Exception as exc:  # noqa: BLE001 -- the preview must never take the canvas with it
-            return {"picture": None, "drawn": [], "waiting": [], "traced": False, "error": f"{type(exc).__name__}: {exc}"}
+            return {"scene": None, "drawn": [], "waiting": [], "traced": False, "error": f"{type(exc).__name__}: {exc}"}
 
     def _on_select(self, m: Dict[str, Any]) -> None:
         nid = m.get("id")

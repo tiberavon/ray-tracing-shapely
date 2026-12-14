@@ -34,7 +34,7 @@ def _cpc(preview=True):
 def test_the_optics_are_drawn_as_they_are_added_and_traced_once_there_is_light():
     e = _cpc()
     p = e.state()["preview"]
-    assert sorted(p["drawn"]) == ["optic", "screen"] and not p["traced"] and "<svg" in p["picture"]
+    assert sorted(p["drawn"]) == ["optic", "screen"] and not p["traced"] and "data-uuid" in p["scene"]["svg"]
     p = e.handle({"type": "choose", "id": "light", "block": "Beam"})["preview"]
     assert sorted(p["drawn"]) == ["light", "optic", "screen"] and p["traced"] and p["error"] is None
     assert list(e.runner.namespace) == ["call_block"]                 # Run's results are not the preview's

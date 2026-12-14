@@ -303,6 +303,9 @@ INPUTS: Dict[str, Dict[str, str]] = {
         "end_diameter": "the width the last segment, a straight run, widens or narrows to; null: none",
         "position": "the middle of its input face",
         "rotation": "the way it starts, counter-clockwise from rightwards: 0 right, 90 up",
+        "entry": "how its input face is shaped, towards the source: flat, concave (a dimple cut in), convex (a dome "
+                 "standing out), notch or cone; a shaped entry is for a straight pipe",
+        "entry_params": "the entry's sizes, as the tip's; null for flat",
     },
     "AngleRotator": {"position": "the middle of its floor"},
     "CPC": {"truncation": "how much of its full height is kept, from 0 to 1"},
@@ -487,6 +490,7 @@ PLACES: Dict[str, Tuple[str, ...]] = {
     "EquilateralPrism": ("entrance face", "base", "exit face"),
     "FresnelLens": ("focus",),
     "KohlerPlate": ("entrance", "exit", "emitter", "receiver"),
+    "LightPipe": ("input", "tip"),
     "PeriodicKohlerPlate": ("entrance", "exit"),
     "DomeOverMirror": ("front", "mirror"),
     "RefractometerPrism": ("entrance face", "base", "exit face", "measuring surface"),

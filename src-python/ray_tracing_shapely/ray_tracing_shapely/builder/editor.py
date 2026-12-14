@@ -529,31 +529,39 @@ class SceneEditor:
             self._pending = {"press": mouse.get_pos_snapped_to_grid(), "recipe_tool": True,
                              "obj": None, "context": {}}
             return
+        hit = self.pick(m)
+        if hit is None:
+            self.selected = None
+            return
+        obj, ctx = hit
+        self.selected = self._owner(obj).name
+        if ctx is not None:
+            self._pending = {"obj": obj, "context": ctx, "recipe": self._recipe(self._owner(obj)),
+                             "press": mouse.get_pos_snapped_to_grid(), "before": self._dump()}
+
+    def pick(self, m: Dict[str, Any]) -> Optional[Tuple[Any, Optional[Dict[str, Any]]]]:
+        """What a press at ``m`` (``x``, ``y``, and ``target``: the object the page drew there) takes: the object a drag
+        moves (a designed element whole, else the part hit) and its drag context (``part`` 0: whole, else the point
+        hit), or None for empty canvas. The context is None for an object with no editing hooks, which is selected
+        only."""
+        mouse = self._mouse(m)
         for obj in reversed(self.scene.objs):
             owner = self._owner(obj)
             ctx = obj.check_mouse_over(mouse) if hasattr(obj, "check_mouse_over") else None
             if not ctx:
                 continue
             ctx = dict(ctx)
-            self.selected = owner.name
             recipe = self._recipe(owner)
             if recipe:
                 ctx = {"part": 0}
             ctx["originalObj"] = _Attr(copy.deepcopy(obj.serialize()))
-            self._pending = {"obj": obj if not recipe else owner, "context": ctx, "recipe": recipe,
-                             "press": mouse.get_pos_snapped_to_grid(), "before": self._dump()}
-            return
+            return (owner if recipe else obj), ctx
         # an element with no editing hooks (a curved mirror), grabbed where the page drew it
         target = m.get("target")
         if target and target in self._names():
             owner = self._owner(self._obj(target))
-            recipe = self._recipe(owner)
-            self.selected = owner.name
-            if recipe:
-                self._pending = {"obj": owner, "context": {"part": 0}, "recipe": recipe,
-                                 "press": mouse.get_pos_snapped_to_grid(), "before": self._dump()}
-            return
-        self.selected = None
+            return owner, ({"part": 0} if self._recipe(owner) else None)
+        return None
 
     def _on_move(self, m: Dict[str, Any]) -> None:
         """The pointer moving while an object is built: the object follows it, by its own rule."""
