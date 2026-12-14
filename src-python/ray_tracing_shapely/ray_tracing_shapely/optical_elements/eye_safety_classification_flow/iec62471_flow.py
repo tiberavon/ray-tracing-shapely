@@ -28,6 +28,7 @@ ascending AEL ladder (iec60825_1_flow.py).
     start -> frame_input -> validate_dimensions
            -> eval_actinic_uv_exempt -> eval_actinic_uv_rg1 -> eval_actinic_uv_rg2
            -> eval_near_uv_exempt -> eval_near_uv_rg1 -> eval_near_uv_rg2
+           -> select_blue_light_rule
            -> eval_blue_light_exempt -> eval_blue_light_rg1 -> eval_blue_light_rg2
            -> eval_retinal_thermal_exempt -> eval_retinal_thermal_rg1 -> eval_retinal_thermal_rg2
            -> eval_ir_exempt -> eval_ir_rg1 -> eval_ir_rg2
@@ -52,6 +53,20 @@ parity check additionally asserts every
 `ComparisonExplanation.verdict` recorded along the way agrees with what
 that same call implies for its hazard/group -- if the two ever
 disagreed, that would itself be a `C-EYE-05`-class regression.
+
+**`select_blue_light_rule` (`C-EYE-07`).** A small source's
+blue light (alpha < 11 mrad) can be classified for two viewing conditions,
+which differ in one cell, its Exempt limit: ``"table_6_1"`` (IEC 62471
+Table 6.1, the risk-group classification, 1.0 W/m^2) or ``"fixed_eye"``
+(an eye held still, as in ophthalmic instruments or surgery: Note 2 to
+4.3.4, the Directive's indices (e)/(f), 0.01 W/m^2). Which applies is a
+judgement about how the real source is used, so the payload must state it
+(``blue_light_viewing``) whenever blue light applies and alpha < 11 mrad;
+`frame_input` refuses the payload otherwise. The state is visited on every
+run, as `eval_*` states are for an inapplicable hazard: it records the rule
+used, or that no choice was needed (a large source, or no blue light). The
+rule is recorded in `inputs.json`, in this state's event and in
+`determine_risk_group`'s.
 
 `frame_input` validates rather than decides: it demands a fully-specified payload -- `alpha_rad` plus,
 for each of the five hazard bands, an explicit `applicable` bool and (if
@@ -121,6 +136,7 @@ IEC62471_STATES = [
     "eval_near_uv_exempt",
     "eval_near_uv_rg1",
     "eval_near_uv_rg2",
+    "select_blue_light_rule",
     "eval_blue_light_exempt",
     "eval_blue_light_rg1",
     "eval_blue_light_rg2",
@@ -145,7 +161,8 @@ IEC62471_TRANSITIONS = [
     {"trigger": "_advance", "source": "eval_actinic_uv_rg2", "dest": "eval_near_uv_exempt"},
     {"trigger": "_advance", "source": "eval_near_uv_exempt", "dest": "eval_near_uv_rg1"},
     {"trigger": "_advance", "source": "eval_near_uv_rg1", "dest": "eval_near_uv_rg2"},
-    {"trigger": "_advance", "source": "eval_near_uv_rg2", "dest": "eval_blue_light_exempt"},
+    {"trigger": "_advance", "source": "eval_near_uv_rg2", "dest": "select_blue_light_rule"},
+    {"trigger": "_advance", "source": "select_blue_light_rule", "dest": "eval_blue_light_exempt"},
     {"trigger": "_advance", "source": "eval_blue_light_exempt", "dest": "eval_blue_light_rg1"},
     {"trigger": "_advance", "source": "eval_blue_light_rg1", "dest": "eval_blue_light_rg2"},
     {"trigger": "_advance", "source": "eval_blue_light_rg2", "dest": "eval_retinal_thermal_exempt"},
@@ -189,13 +206,23 @@ _HAZARD_TO_DURATION_KEY = {
 _GROUP_KEY_TO_LABEL = {"exempt": "Exempt", "rg1": "RG1", "rg2": "RG2"}
 
 
-def _compute_limit(hazard_key: str, group: str, alpha_rad: float) -> LimitResult:
+def blue_light_rule_needed(alpha_rad: float, blue_light_applicable: bool) -> bool:
+    """Whether a payload must state ``blue_light_viewing``: blue light applies and the source is
+    small (alpha < 11 mrad), where the two viewing conditions differ (`C-EYE-07`)."""
+    return blue_light_applicable and alpha_rad < iec62471.ALPHA_BLUE_LIGHT_BOUNDARY_RAD
+
+
+def _compute_limit(hazard_key: str, group: str, alpha_rad: float,
+                   blue_light_viewing: str = "table_6_1") -> LimitResult:
     """The `LimitResult` `classify_measurement` itself compares this
     hazard against for `group` -- called here purely for observability
-    never a re-decision (see module docstring)."""
+    never a re-decision (see module docstring). `blue_light_viewing` is
+    used for blue light only."""
     group_label = _GROUP_KEY_TO_LABEL[group]
     if hazard_key == "retinal_thermal":
         return iec62471.retinal_thermal_classification_limit(group_label, alpha_rad)
+    if hazard_key == "blue_light":
+        return iec62471.blue_light_classification_limit(group_label, alpha_rad, blue_light_viewing)
     duration_s = iec62471.risk_group_reference_duration_s(
         group_label, _HAZARD_TO_DURATION_KEY[hazard_key],
     )
@@ -203,11 +230,26 @@ def _compute_limit(hazard_key: str, group: str, alpha_rad: float) -> LimitResult
         return iec62471.mpe_actinic_uv(duration_s)
     if hazard_key == "near_uv":
         return iec62471.mpe_near_uv(duration_s)
-    if hazard_key == "blue_light":
-        return iec62471.mpe_blue_light(duration_s, alpha_rad)
     if hazard_key == "ir":
         return iec62471.mpe_ir_eye(duration_s)
     raise ValueError(f"Unknown hazard key: {hazard_key!r}")
+
+
+def _checked_blue_light_by_field(raw: Dict[Any, Any], alpha_rad: float) -> Dict[float, float]:
+    """A large source's blue light given per field of view, ``{"100 mrad": "<radiance>", "11 mrad": ...}``:
+    each key an angle, each value a radiance, as `checked_scalar` / `checked_hazard_value` check them; both
+    fields the risk groups use must be there (`iec62471.blue_light_field_of_view_rad`, `C-EYE-07`)."""
+    if alpha_rad < iec62471.ALPHA_BLUE_LIGHT_BOUNDARY_RAD:
+        raise ValueError("hazards['blue_light']['value'] per field of view is for a large source (alpha_rad >= "
+                         "0.011); a small source's blue light is one irradiance")
+    out: Dict[float, float] = {}
+    for k, v in raw.items():
+        field_rad = checked_scalar(k, ANGLE, name=f"hazards['blue_light']['value'] key {k!r}")
+        out[field_rad] = checked_hazard_value("blue_light", v, alpha_rad,
+                                              name=f"hazards['blue_light']['value'][{k!r}]")
+    for group in ("Exempt", "RG1", "RG2"):
+        iec62471.blue_light_value_for_group(out, group, alpha_rad)        # raises without the group's field
+    return out
 
 
 class IEC62471ClassificationFlow(ObservableFlow):
@@ -259,6 +301,9 @@ class IEC62471ClassificationFlow(ObservableFlow):
         hazards = payload.get("hazards")
         if not isinstance(hazards, dict):
             raise ValueError("FRAME_INPUT payload must include a 'hazards' dict.")
+        viewing = payload.get("blue_light_viewing")
+        if viewing is not None:
+            iec62471.check_blue_light_viewing(viewing)
         checked_hazards: Dict[str, Dict[str, Any]] = {}
         for key in _HAZARD_TO_KWARG:
             if key not in hazards:
@@ -274,7 +319,10 @@ class IEC62471ClassificationFlow(ObservableFlow):
                     raise ValueError(
                         f"hazards['{key}'] is applicable but has no 'value'."
                     )
-                value = checked_hazard_value(key, raw_value, alpha_rad, name=f"hazards['{key}']['value']")
+                if key == "blue_light" and isinstance(raw_value, dict):
+                    value = _checked_blue_light_by_field(raw_value, alpha_rad)
+                else:
+                    value = checked_hazard_value(key, raw_value, alpha_rad, name=f"hazards['{key}']['value']")
             else:
                 if raw_value is not None:
                     raise ValueError(
@@ -283,7 +331,14 @@ class IEC62471ClassificationFlow(ObservableFlow):
                     )
                 value = None
             checked_hazards[key] = {"applicable": entry["applicable"], "value": value}
-        self.payload = {"alpha_rad": alpha_rad, "hazards": checked_hazards}
+        if viewing is None and blue_light_rule_needed(alpha_rad, checked_hazards["blue_light"]["applicable"]):
+            raise ValueError(
+                "FRAME_INPUT payload must include 'blue_light_viewing' for blue light from a small "
+                f"source (alpha_rad {alpha_rad:.4g} rad < 0.011): 'table_6_1' (IEC 62471 Table 6.1, "
+                "risk-group classification, Exempt 1.0 W/m^2) or 'fixed_eye' (an eye held still, as in "
+                "ophthalmic instruments or surgery: Note 2 to 4.3.4, Exempt 0.01 W/m^2)."
+            )
+        self.payload = {"alpha_rad": alpha_rad, "hazards": checked_hazards, "blue_light_viewing": viewing}
         persistence.write_inputs(self.base_dir, self.run_id, self.payload)
 
     def on_enter_validate_dimensions(self, *_args, **_kwargs) -> None:
@@ -322,12 +377,17 @@ class IEC62471ClassificationFlow(ObservableFlow):
             )
             self.update_detail(last_hazard=hazard_key, last_group=group_label)
             return
-        limit = _compute_limit(hazard_key, group_key, self.payload["alpha_rad"])
+        limit = _compute_limit(hazard_key, group_key, self.payload["alpha_rad"],
+                               self._blue_light_rule() or "table_6_1")
         measured_unit = expected_dimensionality_for_hazard(hazard_key, self.payload["alpha_rad"])
-        explanation = explain_comparison(entry["value"], measured_unit, limit)
+        value, extra = entry["value"], {}
+        if hazard_key == "blue_light" and isinstance(value, dict):          # the radiance over this group's field
+            value = iec62471.blue_light_value_for_group(value, group_label, self.payload["alpha_rad"])
+            extra = {"field_of_view_rad": iec62471.blue_light_field_of_view_rad(group_label)}
+        explanation = explain_comparison(value, measured_unit, limit)
         self.set_explanation(explanation)
         self.emit_event(
-            hazard=hazard_key, group=group_label, applicable=True, value=entry["value"],
+            hazard=hazard_key, group=group_label, applicable=True, value=value, **extra,
             result=asdict(limit), comparison=asdict(explanation),
             message=explanation.message,
         )
@@ -355,6 +415,31 @@ class IEC62471ClassificationFlow(ObservableFlow):
 
     def on_enter_eval_near_uv_rg2(self, *_args, **_kwargs) -> None:
         self._record_hazard_group("near_uv", "rg2")
+        self._advance()
+
+    def _blue_light_rule(self) -> Optional[str]:
+        """The viewing condition the blue-light limits use, or None where no choice is needed."""
+        if not blue_light_rule_needed(self.payload["alpha_rad"],
+                                      self.payload["hazards"]["blue_light"]["applicable"]):
+            return None
+        return self.payload["blue_light_viewing"]
+
+    def on_enter_select_blue_light_rule(self, *_args, **_kwargs) -> None:
+        """Records which blue-light rule the run uses (`C-EYE-07`): a decision the
+        caller stated in the payload, made visible as its own step, never one this state takes."""
+        rule = self._blue_light_rule()
+        if rule is None:
+            why = ("blue light not applicable" if not self.payload["hazards"]["blue_light"]["applicable"]
+                   else "a large source (alpha >= 11 mrad), where both viewing conditions give Table 6.1's limits")
+            message = f"blue-light rule: no choice needed, {why}"
+        else:
+            exempt = _compute_limit("blue_light", "exempt", self.payload["alpha_rad"], rule)
+            label = ("IEC 62471 Table 6.1 (risk-group classification)" if rule == "table_6_1"
+                     else "eye held still (IEC 62471 Note 2 to 4.3.4; Directive (e)/(f))")
+            message = (f"blue-light rule: {rule}, {label}: a small source's Exempt limit is "
+                       f"{exempt.value:g} {exempt.unit}")
+        self.emit_event(blue_light_rule=rule, message=message)
+        self.update_detail(blue_light_rule=rule)
         self._advance()
 
     def on_enter_eval_blue_light_exempt(self, *_args, **_kwargs) -> None:
@@ -398,10 +483,12 @@ class IEC62471ClassificationFlow(ObservableFlow):
         for hazard_key, kwarg_name in _HAZARD_TO_KWARG.items():
             entry = self.payload["hazards"][hazard_key]
             kwargs[kwarg_name] = entry["value"] if entry["applicable"] else None
-        classification = iec62471.classify_measurement(self.payload["alpha_rad"], **kwargs)
+        rule = self._blue_light_rule()
+        classification = iec62471.classify_measurement(
+            self.payload["alpha_rad"], blue_light_viewing=rule or "table_6_1", **kwargs)
         self.result = classification
         self.emit_event(
-            classification=classification,
+            classification=classification, blue_light_rule=rule,
             message=f"risk group: {classification}",
         )
         self._advance()

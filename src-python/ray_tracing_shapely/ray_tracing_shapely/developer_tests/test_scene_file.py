@@ -80,6 +80,8 @@ def _every_recipe(scene):
         "RightAnglePrism": R("RightAnglePrism")(scene, leg_length=8.0, position=(60.0, 2.0)),
         "RefractometerPrism": R("RefractometerPrism")(scene, n_prism=1.72, n_sample_range=(1.30, 1.50),
                                                       measuring_surface_length=20.0),
+        "LightPipe": R("LightPipe")(scene, centre_line=[("line", 30.0), ("arc", 20.0, 45.0), ("line", 10.0)],
+                                    diameter=6.0, tip="concave", tip_params={"sag": 1.0}, position=(0.0, -60.0)),
         "SingletLens": R("SingletLens")(scene, radius_front=60.0, radius_back=-20.0, thickness=5.0,
                                         semi_diameter=10.0, n=1.5),
         "SMSIrradianceLens": R("SMSIrradianceLens")(scene, 2.0, 200.0, 200.0, 25.0, 8.0),

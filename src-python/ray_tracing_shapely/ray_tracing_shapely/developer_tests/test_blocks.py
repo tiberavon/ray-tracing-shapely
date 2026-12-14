@@ -192,13 +192,15 @@ UNTYPED = {
     ("KohlerIrradianceLens", "irradiance"): "samples [x, relative irradiance]",
     ("DomeOverMirror", "refinement_spans"): "spans (angle, angle, count)",
     ("SculptedGlass", "edits"): "a list of edits, as data",
+    ("LightPipe", "centre_line"): "segments [\"line\", length] or [\"arc\", radius, angle]",
+    ("LightPipe", "tip_params"): "the tip's sizes, by name",
 }
 
 #: The arguments that are lengths. A float with any other name is refused here until it is looked at:
 #: a share or a ratio would be typed a length too, the rule for a float being "a length unless".
 LENGTHS = {
     "aperture_height", "aperture_width", "blend_width", "c_rise", "cavity_depth", "cavity_radius", "center_thickness",
-    "d_extension", "depth", "diameter", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
+    "d_extension", "depth", "diameter", "end_diameter", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
     "lens_distance", "max_length", "measuring_surface_length", "min_thickness", "mirror_depth", "mount_length",
     "mount_radius", "outer_radius", "p1_extension", "pitch", "primary_half_width", "q_depth", "radius",
     "radius_back", "radius_front", "receiver_diameter", "receiver_distance", "receiver_half_width", "receiver_size", "receiver_width",

@@ -170,6 +170,7 @@ _RECIPES: Dict[str, str] = {
     "KohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:KohlerLens",
     "PeriodicKohlerLens": "ray_tracing_shapely.optical_elements.prisms.kohler:PeriodicKohlerLens",
     "KohlerXX": "ray_tracing_shapely.optical_elements.prisms.kohler_mirrors:KohlerXX",
+    "LightPipe": "ray_tracing_shapely.optical_elements.light_pipe:LightPipe",
     "KohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:KohlerPlate",
     "PeriodicKohlerPlate": "ray_tracing_shapely.optical_elements.prisms.kohler_plates:PeriodicKohlerPlate",
     "KohlerRX": "ray_tracing_shapely.optical_elements.prisms.kohler_rx:KohlerRX",

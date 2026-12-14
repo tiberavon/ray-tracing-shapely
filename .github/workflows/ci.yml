@@ -66,7 +66,13 @@ jobs:
           pip install -e ".[test]"
       - name: Test
         working-directory: ${{ env.CORE }}
-        run: pytest -q
+        # A worker for each vCPU of the runner (pytest-xdist), a test file to a
+        # worker at a time, so a module's fixtures are built once. One process
+        # took 8 min 40 s here and 9 min 53 s on Windows; the longest file is
+        # about 5 % of the suite, so the workers stay balanced. `logical`, not
+        # `auto`: with psutil installed, auto counts physical cores, and gave
+        # one worker on a 2-vCPU Windows runner (11 min 7 s; two: 4 min 47 s).
+        run: pytest -q -n logical --dist loadfile
 
   # macOS and Windows on one version only. Windows is not decoration: the
   # pyproject already avoids pygraphviz because it is painful to build there,
@@ -93,7 +99,7 @@ jobs:
           pip install -e ".[test]"
       - name: Test
         working-directory: ${{ env.CORE }}
-        run: pytest -q
+        run: pytest -q -n logical --dist loadfile    # as in the test job above
 
   lint:
     runs-on: ubuntu-latest

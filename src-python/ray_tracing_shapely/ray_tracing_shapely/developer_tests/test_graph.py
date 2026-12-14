@@ -62,6 +62,18 @@ def rayfile_path(tmp_path_factory):
     return write_led(tmp_path_factory.mktemp("led"))
 
 
+
+#: classify_iec62471's other inputs: every hazard but blue light stated "not applicable", the small-source rule given.
+OTHER_HAZARDS = {"actinic_uv": "not applicable", "near_uv": "not applicable", "retinal_thermal": "not applicable",
+                 "ir": "not applicable", "blue_light_viewing": "table_6_1"}
+
+
+def without_run(value):
+    """A classification without where its run is (each run has its own id and folder)."""
+    if isinstance(value, dict) and "classification" in value:
+        return {**value, "classification": without_run(value["classification"])}
+    return {k: v for k, v in value.items() if k not in ("run_id", "folder")} if isinstance(value, dict) else value
+
 def _w(source):
     return {"from": source}
 
@@ -70,7 +82,7 @@ def chain_graph(rayfile):
     """The example chain, rayfile to risk group, listed backwards: the wires give the order."""
     nodes = [
         {"id": "group", "block": "classify_iec62471",
-         "inputs": {"alpha": "5 mrad", "blue_light_irradiance": _w("weighted.weighted")}},
+         "inputs": {"alpha": "5 mrad", "blue_light": _w("weighted.weighted"), **OTHER_HAZARDS}},
         {"id": "weighted", "block": "hazard_weighted",
          "inputs": {"irradiance": _w("irr.irradiance"), "rayfile": rayfile, "hazard": "blue_light"}},
         {"id": "irr", "block": "physical_reading",
@@ -100,7 +112,7 @@ def _direct(rayfile, runs_dir):
     irr = run_block("physical_reading", {"reading": reading, "calibration": "1 W/m", "detector_length": "80 mm"})
     weighted = run_block("hazard_weighted", {"irradiance": irr["irradiance"], "rayfile": rayfile,
                                              "hazard": "blue_light"})["weighted"]
-    group = run_block("classify_iec62471", {"alpha": "5 mrad", "blue_light_irradiance": weighted})
+    group = run_block("classify_iec62471", {"alpha": "5 mrad", "blue_light": weighted, **OTHER_HAZARDS})
     return {"slice": {"slice": sl}, "scene": {"scene": scene}, "reading": {"reading": reading}, "irr": irr,
             "weighted": {"weighted": weighted}, "group": group}
 
@@ -123,7 +135,7 @@ def test_the_compiled_chain_equals_the_blocks_run_directly(rayfile_path, tmp_pat
     got = _run_compiled(doc)
     want = _direct(rayfile_path, tmp_path)
     for node, outputs in want.items():
-        assert got[node] == outputs, node
+        assert without_run(got[node]) == without_run(outputs), node
     assert got["group"]["classification"]["group"] in ("Exempt", "RG1", "RG2", "RG3")
 
 
@@ -224,3 +236,18 @@ def test_a_literal_file_is_not_opened_when_checked():
     assert check_graph(doc) == ["slice"]
     assert "'rayfile': 'not/here.tm25'" in compile_script(doc)
     json.dumps(compile_graph(doc))
+
+
+def test_a_null_is_a_value_for_an_optional_input_that_must_be_given():
+    # A flat-faced lens: SingletLens takes a null radius, and a graph document holds it; a required input of a
+    # type that is not optional, or one left out, is still missing.
+    lens = {"radius_front": None, "radius_back": None, "thickness": "70 mm", "semi_diameter": "5 mm", "n": 1.41,
+            "position": [0, 0], "name": "pipe"}
+    doc = {"graph_version": 1, "nodes": [{"id": "pipe", "block": "SingletLens", "inputs": lens}]}
+    assert check_graph(doc) == ["pipe"]
+    got = _run_compiled(doc)["pipe"]["entry"]
+    assert got == get_block("SingletLens").outputs[0].type.format(run_block("SingletLens", lens)["entry"])
+    assert get_block("SingletLens").needed({k: v for k, v in lens.items() if k != "radius_back"}) == ["radius_back"]
+    with pytest.raises(GraphError, match="needs 'thickness'"):
+        check_graph({"graph_version": 1, "nodes": [{"id": "pipe", "block": "SingletLens",
+                                                    "inputs": {**lens, "thickness": None}}]})

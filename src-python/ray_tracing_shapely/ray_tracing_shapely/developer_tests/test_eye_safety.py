@@ -1196,6 +1196,81 @@ def test_classify_measurement_retinal_thermal_rg1_boundary():
 
 
 # ---------------------------------------------------------------------------
+# Blue-light classification limits, IEC 62471 Table 6.1 (C-EYE-07, KW-EYE-03):
+# a small source's Exempt limit is 1.0 W/m^2, not mpe_blue_light(10000 s)'s 0.01.
+# ---------------------------------------------------------------------------
+
+#: IEC 62471:2006 Table 6.1, blue light: (large source L_B W/(m^2*sr),
+#: small source E_B W/m^2) per group.
+_TABLE_6_1_BLUE = {"Exempt": (100.0, 1.0), "RG1": (10000.0, 1.0), "RG2": (4.0e6, 400.0)}
+
+
+def test_blue_light_classification_limits_match_table_6_1():
+    fn = eye_safety.iec62471.blue_light_classification_limit
+    for group, (l_b, e_b) in _TABLE_6_1_BLUE.items():
+        for alpha in (0.011, 0.05, 0.5):
+            r = fn(group, alpha)
+            assert (r.value, r.unit) == (l_b, "W/(m^2*sr)"), (group, alpha)
+        for alpha in (0.0, 0.005, 0.010999):
+            r = fn(group, alpha)
+            assert (r.value, r.unit) == (e_b, "W/m^2"), (group, alpha)
+
+
+def test_blue_light_classification_limit_unknown_group_raises():
+    with pytest.raises(ValueError):
+        eye_safety.iec62471.blue_light_classification_limit("RG3", 0.05)
+
+
+def test_mpe_blue_light_keeps_the_directive_value_for_a_stabilised_eye():
+    """The exposure-limit function is unchanged: 0.01 W/m^2 at 10 000 s (Directive Annex I (f),
+    IEC 62471 Note 2 to 4.3.4). Only classification reads Table 6.1."""
+    assert eye_safety.iec62471.mpe_blue_light(10000.0, 0.005).value == 0.01
+
+
+def test_blue_light_classification_limit_fixed_eye_changes_one_cell():
+    """C-EYE-07: viewing="fixed_eye" gives 0.01 W/m^2 for a small source's Exempt limit (Note 2 to
+    4.3.4, the Directive's (e)/(f)), and Table 6.1's value in the other five cells."""
+    fn = eye_safety.iec62471.blue_light_classification_limit
+    for group in _TABLE_6_1_BLUE:
+        for alpha in (0.0, 0.005, 0.010999, 0.011, 0.05, 0.5):
+            fixed, table = fn(group, alpha, "fixed_eye"), fn(group, alpha, "table_6_1")
+            if group == "Exempt" and alpha < 0.011:
+                assert (fixed.value, fixed.unit, table.value) == (0.01, "W/m^2", 1.0), alpha
+                assert "Note 2" in fixed.equation
+            else:
+                assert (fixed.value, fixed.unit) == (table.value, table.unit), (group, alpha)
+    assert fn("Exempt", 0.005).value == 1.0                  # the default is Table 6.1
+
+
+def test_blue_light_viewing_unknown_value_raises():
+    with pytest.raises(ValueError, match="table_6_1"):
+        eye_safety.iec62471.blue_light_classification_limit("Exempt", 0.005, "stabilised")
+    with pytest.raises(ValueError, match="fixed_eye"):
+        eye_safety.iec62471.classify_measurement(0.05, blue_light_value=1.0, blue_light_viewing="old")
+
+
+def test_classify_measurement_fixed_eye_small_source():
+    """C-EYE-07: 0.5 W/m^2 at 5 mrad is RG1 for a fixed eye, Exempt under Table 6.1; a large source
+    classifies the same under both."""
+    classify = eye_safety.iec62471.classify_measurement
+    assert classify(0.005, blue_light_value=0.5, blue_light_viewing="fixed_eye") == "RG1"
+    assert classify(0.005, blue_light_value=0.005, blue_light_viewing="fixed_eye") == "Exempt"
+    assert classify(0.005, blue_light_value=0.5, blue_light_viewing="table_6_1") == "Exempt"
+    for viewing in ("table_6_1", "fixed_eye"):
+        assert classify(0.05, blue_light_value=50.0, blue_light_viewing=viewing) == "Exempt"
+
+
+def test_classify_measurement_small_blue_source_exempt_up_to_1_w_m2():
+    """KW-EYE-03: 0.5 W/m^2 from a 5 mrad source is Exempt (it was RG1 against 0.01 W/m^2);
+    above 1.0 W/m^2 it fails Exempt and RG1 alike, as their shared Table 6.1 limit says."""
+    classify = eye_safety.iec62471.classify_measurement
+    assert classify(0.005, blue_light_value=0.5) == "Exempt"
+    assert classify(0.005, blue_light_value=1.0) == "Exempt"
+    assert classify(0.005, blue_light_value=1.1) == "RG2"
+    assert classify(0.005, blue_light_value=401.0) == "RG3"
+
+
+# ---------------------------------------------------------------------------
 # Real worked examples, Directive 2006/25/EC non-binding guide [KD5]
 # Appendix D.1.21 (UVA blacklight) and D.1.22 (metal-halide streetlight)
 # ---------------------------------------------------------------------------
@@ -1518,6 +1593,10 @@ def _run_all() -> int:
         test_risk_group_durations_no_longer_has_retinal_thermal_key,
         test_classify_measurement_retinal_thermal_only_uses_corrected_limits,
         test_classify_measurement_retinal_thermal_rg1_boundary,
+        test_blue_light_classification_limits_match_table_6_1,
+        test_blue_light_classification_limit_unknown_group_raises,
+        test_mpe_blue_light_keeps_the_directive_value_for_a_stabilised_eye,
+        test_classify_measurement_small_blue_source_exempt_up_to_1_w_m2,
         test_worked_example_d1_21_uva_blacklight_limits_match_guide,
         test_worked_example_d1_22_streetlight_limits_match_guide,
         test_classify_measurement_iec62471_deliberately_hazardous_case_is_rg3,

@@ -61,6 +61,18 @@ def rayfile_path(tmp_path_factory):
 DETECTOR = {"p1": [80, -40], "p2": [80, 40], "irradMap": True, "binSize": "10 mm", "name": "det"}
 
 
+NA = "not applicable"
+
+
+def _only_blue(blue, alpha="5 mrad", **extra):
+    """classify_iec62471's inputs for a source whose only hazard is blue light; every other one stated."""
+    out = {"alpha": alpha, "actinic_uv": NA, "near_uv": NA, "blue_light": blue, "retinal_thermal": NA, "ir": NA}
+    if alpha in ("5 mrad", "0.005 rad") or (alpha.endswith(" rad") and float(alpha.split()[0]) < 0.011):
+        out["blue_light_viewing"] = "table_6_1"
+    out.update(extra)
+    return out
+
+
 def _by_blocks(rayfile_path, runs_dir):
     """The chain, every link run from the JSON form of its inputs."""
     sl = run_block("slice_rayfile", {"rayfile": rayfile_path, "position": [0, 0], "direction_deg": "0 deg",
@@ -74,8 +86,8 @@ def _by_blocks(rayfile_path, runs_dir):
     phys = run_block("physical_reading", {"reading": reading, "calibration": "1 W/m", "detector_length": "80 mm"})
     weighted = run_block("hazard_weighted", {"irradiance": phys["irradiance"], "rayfile": rayfile_path,
                                              "hazard": "blue_light"})["weighted"]
-    group = run_block("classify_iec62471", {"alpha": f"{ALPHA} rad",
-                                            "blue_light_irradiance": weighted})["classification"]
+    group = run_block("classify_iec62471", _only_blue(weighted, alpha=f"{ALPHA} rad",
+                                                      runs_dir=str(runs_dir)))["classification"]
     return {"slice": sl, "trace": trace, "reading": reading, "physical": phys, "weighted": weighted,
             "classification": group}
 
@@ -195,22 +207,126 @@ def test_physical_reading_checks_its_units(chains):
 
 def test_classification_refuses_the_wrong_kind():
     with pytest.raises(BlockTypeError):                                    # a radiance where E_IR goes
-        run_block("classify_iec62471", {"alpha": "0.005 rad", "ir": "5 W/(m^2*sr)"})
-    with pytest.raises(BlockTypeError, match="not both"):
-        run_block("classify_iec62471", {"alpha": "0.005 rad", "blue_light_irradiance": "1 W/m^2",
-                                        "blue_light_radiance": "1 W/(m^2*sr)"})
-    with pytest.raises(BlockTypeError, match="blue_light at alpha 0.05 rad"):   # a large source: a radiance
-        run_block("classify_iec62471", {"alpha": "0.05 rad", "blue_light_irradiance": "1 W/m^2"})
+        run_block("classify_iec62471", {**_only_blue("1 W/m^2", alpha="0.005 rad"), "ir": "5 W/(m^2*sr)"})
+    with pytest.raises(BlockTypeError, match="kind"):                      # a large source: a radiance
+        run_block("classify_iec62471", _only_blue("1 W/m^2", alpha="0.05 rad"))
     with pytest.raises(BlockTypeError):                                    # a bare number for an angle
-        run_block("classify_iec62471", {"alpha": 0.005, "ir": "1 W/m^2"})
+        run_block("classify_iec62471", {**_only_blue("1 W/m^2"), "alpha": 0.005})
+    with pytest.raises(BlockTypeError, match="radiance"):                  # 100 mrad goes with a radiance
+        run_block("classify_iec62471", _only_blue("1 W/m^2", blue_light_100mrad="1 W/(m^2*sr)"))
+
+
+def test_classification_every_hazard_is_stated():
+    """C-EYE-09: a hazard left out is refused as missing, not read as one the source does not emit."""
+    for hazard in ("actinic_uv", "near_uv", "blue_light", "retinal_thermal", "ir"):
+        given = _only_blue("0.5 W/m^2")
+        del given[hazard]
+        with pytest.raises(BlockTypeError, match=hazard):
+            run_block("classify_iec62471", given)
+    with pytest.raises(BlockTypeError, match="not applicable"):
+        run_block("classify_iec62471", {**_only_blue("0.5 W/m^2"), "ir": "nothing"})
 
 
 def test_classification_lists_its_limits():
-    out = run_block("classify_iec62471", {"alpha": "5 mrad", "blue_light_irradiance": "0.5 W/m^2"})
+    # Table 6.1, small source: Exempt and RG1 both 1.0 W/m^2, RG2 400 (C-EYE-07). This test once
+    # expected 0.5 W/m^2 to be RG1, against the 0.01 W/m^2 that KW-EYE-03 corrected.
+    out = run_block("classify_iec62471", _only_blue("0.5 W/m^2"))
     c = out["classification"]
-    assert c["group"] == "RG1"
-    assert [(lim["group"], lim["within"]) for lim in c["limits"]] == [("exempt", False), ("rg1", True),
+    assert c["group"] == "Exempt"
+    assert [(lim["group"], lim["within"]) for lim in c["limits"]] == [("exempt", True), ("rg1", True),
                                                                       ("rg2", True)]
+    c = run_block("classify_iec62471", _only_blue("2 W/m^2"))["classification"]
+    assert c["group"] == "RG2"
+    assert [(lim["group"], lim["within"]) for lim in c["limits"]] == [("exempt", False), ("rg1", False),
+                                                                      ("rg2", True)]
+
+
+def test_classification_is_a_flow_run(tmp_path):
+    """C-EYE-09 with C-EYE-05: the block's group and comparisons are those of a flow run on the same
+    payload, and the run's record is where the block says."""
+    from ray_tracing_shapely.optical_elements.eye_safety_classification_flow.iec62471_flow import (
+        IEC62471ClassificationFlow,
+    )
+    from ray_tracing_shapely.optical_elements.eye_safety_classification_flow.persistence import read_events
+    from ray_tracing_shapely.blocks.chain import flow_run_summary
+    c = run_block("classify_iec62471", _only_blue("0.5 W/m^2", ir="20 W/m^2",
+                                                  runs_dir=str(tmp_path / "block")))["classification"]
+    folder = tmp_path / "block" / c["run_id"]
+    assert c["folder"] == str(folder) and (folder / "events.jsonl").is_file()
+    assert read_events(tmp_path / "block", c["run_id"])[-1]["result"] == c["group"]
+    flow = IEC62471ClassificationFlow(base_dir=tmp_path / "direct", render_svg=False)
+    payload = {"alpha_rad": "5 mrad", "blue_light_viewing": "table_6_1", "hazards": {
+        h: {"applicable": False, "value": None} for h in ("actinic_uv", "near_uv", "retinal_thermal")}}
+    payload["hazards"]["blue_light"] = {"applicable": True, "value": "0.5 W/m^2"}
+    payload["hazards"]["ir"] = {"applicable": True, "value": "20 W/m^2"}
+    flow.submit_input(payload)
+    assert flow.result == c["group"]
+    assert flow_run_summary(tmp_path / "direct", flow.run_id) == c["limits"]
+    assert c["not_applicable"] == ["actinic_uv", "near_uv", "retinal_thermal"]
+
+
+def test_classification_blue_light_per_field():
+    """C-EYE-07: with blue_light_100mrad, Exempt is compared with the 0.1 rad radiance, RG1 and RG2 with
+    the 0.011 rad one; the run records which."""
+    c = run_block("classify_iec62471", _only_blue("500 W/(m^2*sr)", alpha="0.05 rad",
+                                                  blue_light_100mrad="90 W/(m^2*sr)"))["classification"]
+    assert c["group"] == "Exempt"
+    assert [(lim["group"], lim["value"], lim["field_of_view_rad"]) for lim in c["limits"]] == [
+        ("exempt", 90.0, 0.1), ("rg1", 500.0, 0.011), ("rg2", 500.0, 0.011)]
+    c = run_block("classify_iec62471", _only_blue("500 W/(m^2*sr)", alpha="0.05 rad"))["classification"]
+    assert c["group"] == "RG1"
+
+
+def test_classification_blue_light_viewing():
+    """C-EYE-07: the block needs the small-source rule, as the flow does, and says which the run used."""
+    given = _only_blue("0.5 W/m^2")
+    del given["blue_light_viewing"]
+    with pytest.raises(BlockTypeError, match="blue_light_viewing"):
+        run_block("classify_iec62471", given)
+    c = run_block("classify_iec62471", _only_blue("0.5 W/m^2"))["classification"]
+    assert (c["group"], c["blue_light_rule"]) == ("Exempt", "table_6_1")
+    c = run_block("classify_iec62471", _only_blue("0.5 W/m^2", blue_light_viewing="fixed_eye"))["classification"]
+    assert (c["group"], c["blue_light_rule"]) == ("RG1", "fixed_eye")
+    assert c["limits"][0]["limit"] == 0.01 and not c["limits"][0]["within"]
+    c = run_block("classify_iec62471", _only_blue("50 W/(m^2*sr)", alpha="0.05 rad",
+                                                  blue_light_viewing="fixed_eye"))["classification"]
+    assert (c["group"], c["blue_light_rule"]) == ("Exempt", None)
+    with pytest.raises(BlockTypeError):
+        run_block("classify_iec62471", _only_blue("0.5 W/m^2", blue_light_viewing="stabilised"))
+
+
+def test_laser_classification_is_a_flow_run(tmp_path):
+    """C-EYE-09: the laser block runs IEC60825_1ClassificationFlow; its class is classify_measurement's."""
+    from ray_tracing_shapely.optical_elements.eye_safety import iec60825_1
+    c = run_block("classify_iec60825_1", {"power": "0.5 mW", "wavelength": "650 nm",
+                                          "runs_dir": str(tmp_path)})["classification"]
+    assert c["class"] == iec60825_1.classify_measurement(0.5e-3, 650.0) == "Class 2 or 2M"
+    assert (tmp_path / c["run_id"] / "events.jsonl").is_file()
+    assert {lim["class"] for lim in c["limits"]} == {"class_1_1m", "class_2_2m", "class_3r"}
+    with pytest.raises(BlockTypeError):
+        run_block("classify_iec60825_1", {"power": "0.5 mW/cm^2", "wavelength": "650 nm"})
+
+
+def test_measurement_blocks():
+    import math
+    a = run_block("apparent_source", {"size": "2 mm", "distance": "200 mm"})["alpha"]
+    assert float(a.split()[0]) == pytest.approx(2 * math.atan(1 / 200))
+    a2 = run_block("apparent_source", {"size": "4 mm", "short_size": "2 mm", "distance": "200 mm"})["alpha"]
+    assert float(a2.split()[0]) == pytest.approx((2 * math.atan(2 / 200) + 2 * math.atan(1 / 200)) / 2)
+    with pytest.raises(BlockTypeError):
+        run_block("apparent_source", {"size": "2 mm", "distance": "0 mm"})
+
+
+def test_hazard_weighted_radiance(rayfile_path):
+    from ray_tracing_shapely.optical_elements.eye_safety import weighted_fraction
+    from ray_tracing_shapely.optical_elements.sources import read_rayfile
+    out = run_block("hazard_weighted_radiance", {"radiance": "1000 W/(m^2*sr)", "rayfile": rayfile_path,
+                                                 "hazard": "blue_light"})["weighted"]
+    expected = 1000 * weighted_fraction(read_rayfile(rayfile_path).spectrum_nm, "blue_light")
+    assert _magnitude(out) == pytest.approx(expected)
+    with pytest.raises(BlockTypeError):
+        run_block("hazard_weighted_radiance", {"radiance": "1 W/m^2", "rayfile": rayfile_path,
+                                               "hazard": "blue_light"})
 
 
 def test_weighted_fraction():

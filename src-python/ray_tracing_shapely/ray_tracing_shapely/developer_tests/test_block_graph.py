@@ -37,7 +37,7 @@ import pytest
 pytest.importorskip("pint")
 
 from ray_tracing_shapely.blocks import agentic as tools  # noqa: E402
-from ray_tracing_shapely.developer_tests.test_graph import DETECTOR, _run_compiled, write_led  # noqa: E402
+from ray_tracing_shapely.developer_tests.test_graph import DETECTOR, OTHER_HAZARDS, _run_compiled, without_run, write_led  # noqa: E402
 from ray_tracing_shapely.graph import GraphRunner, load_graph  # noqa: E402
 
 
@@ -78,7 +78,7 @@ def build_chain(rayfile):
     _run("hazard_weighted", {"irradiance": {"ref": irr}, "rayfile": rayfile, "hazard": "ir"})    # tried, dropped
     weighted = _run("hazard_weighted", {"irradiance": {"ref": irr}, "rayfile": rayfile,
                                         "hazard": "blue_light"})["weighted"]
-    group = _run("classify_iec62471", {"alpha": "5 mrad", "blue_light_irradiance": {"ref": weighted}})
+    group = _run("classify_iec62471", {"alpha": "5 mrad", "blue_light": {"ref": weighted}, **OTHER_HAZARDS})
     return group["classification"]
 
 
@@ -111,7 +111,7 @@ def test_the_agents_chain_as_a_graph_compiles_to_its_own_numbers(rayfile, tmp_pa
     for ref, end in data["values"].items():
         node, port = end.split(".")
         if node != "trace":
-            assert got[node][port] == _kept_json(ref), end
+            assert without_run(got[node][port]) == without_run(_kept_json(ref)), end
             compared += 1
     assert compared == len(data["values"]) - 1 and data["values"][group] == "classify_iec62471.classification"
 
@@ -150,7 +150,8 @@ def test_the_graph_opens_in_the_editor_and_runs(rayfile, tmp_path):
     runner = GraphRunner(inline_limit_s=None)
     doc = copy.deepcopy(editor.doc)
     assert runner.run(doc).done
-    assert json.loads(json.dumps(runner.values(doc, "classify_iec62471")["classification"])) == _kept_json(group)
+    assert without_run(json.loads(json.dumps(runner.values(doc, "classify_iec62471")["classification"]))) == \
+        without_run(_kept_json(group))
 
 
 def _node(doc, nid):

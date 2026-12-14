@@ -27,6 +27,16 @@ explaining what each field is and giving an example.
   different depending on which standard was picked, and a diagram that
   varies with its input is a diagram nobody can check against the standard.
 
+- **The blue-light rule is a box too.** For a small source (α < 11 mrad),
+  blue light can be classified for normal viewing (the lamp standard's
+  Table 6.1) or for an eye held still on it (Note 2 to 4.3.4), and the two
+  differ in one limit: Exempt, 1.0 against 0.01 W/m². Which applies is a
+  judgement about how the source is used, so the caller states it
+  (`blue_light_viewing`), the payload is refused without it, and a
+  `select_blue_light_rule` box, visited on every run, records the rule used
+  or that no choice was needed (`C-EYE-07`). The intake asks it in
+  `awaiting_blue_light_viewing`, which auto-advances where it is not needed.
+
 - **`KD4`** — each box explains itself, and the explaining found bugs. A
   classification box produces a `ComparisonExplanation`: the measured
   value, the threshold, both units, the comparison made, the verdict, and a
@@ -88,6 +98,7 @@ here are the same modules, kept at their old paths for one release.
 | Contract | This component's part |
 |---|---|
 | `C-EYE-05` | **Owns** it. The machine's final result equals what calling `classify_measurement` directly gives. A test asserts that every recorded verdict agrees with the direct call, so the explanation can never drift from the answer it explains. |
+| `C-EYE-09` | **Relied on**. The classification blocks run these machines and give their runs: a block graph reaches eye safety only through them. |
 | `C-EYE-04` | **Relies** on it. Two standards, two separate machines, because the standards are separate formula families. |
 | `C-UNITS-02` | **Relies** on it. The dimensional check is `optical_elements_units`'s; this component only decides *where* in the sequence it runs. |
 

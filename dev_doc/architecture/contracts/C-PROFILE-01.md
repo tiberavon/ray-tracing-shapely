@@ -9,7 +9,7 @@ viewpoint: structural
 status: documented
 failure_mode: loud
 checked_by: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_export.py::test_from_profile_rejects_a_wrong_normal; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_singlet_lens_profile.py::test_from_profile_rejects_a_wrong_normal_on_an_arc; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_conic_mirror.py::test_the_sheet_export_refuses_what_a_revolve_cannot_make; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_conic_mirror.py::test_the_sheet_rebuild_refuses_what_is_not_a_exported_sheet; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_asphere_curve.py::test_export_and_rebuild_keep_the_exact_asphere; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_asphere_curve.py::test_a_revolve_half_section_rebuilds_the_whole_asphere; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_asphere_curve.py::test_from_profile_refuses_a_sample_off_the_asphere_and_a_wrong_normal; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_scan.py::test_a_scanned_face_goes_through_profile_json_with_its_record; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_scan.py::test_symmetry_is_assumed_for_one_meridian_and_measured_for_two
-witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_export.py; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_conic_mirror.py; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_singlet_lens_profile.py; src-python/ray_tracing_shapely_optiland/tests/test_scene_bridge.py
+witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_export.py::test_a_plain_glass_exports_as_the_studys_outline; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_light_pipe.py::test_a_bent_pipe_exports_as_a_sweep; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_profile_export.py; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_conic_mirror.py; src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_singlet_lens_profile.py; src-python/ray_tracing_shapely_optiland/tests/test_scene_bridge.py
 tracked_by: null
 conflicts_with: null
 refines: null
@@ -56,6 +56,31 @@ conic's sag plus A1 s² + A2 s⁴ + …, the coefficients in Zemax's and
 Optiland's order, `radius` null for a flat base. Exported and rebuilt as a
 conic is, with the same checks, its two halves joined when the axis cut it.
 The 3D bridge builds it as an asphere of revolution.
+
+Schema 1.6: a span says how its face scatters, `scatter`: null (a polished
+face), `{"model": "lambertian", "fraction", "transmissive_fraction"}`,
+`{"model": "harvey", "sigma_angstrom", "l", "s"}` or `{"model": "tabulated",
+"path", "fraction", "transmissive_fraction"}` (a measured BSDF's table, its
+relative path relative to the profile's folder). The exporter writes it from
+the edge's finish (`C-MFG-17`); a named 2D-only finish leaves it null. A
+solid's profile also names its spans with no mechanism, `unset_mechanisms`:
+each builds in 3D as an absorbing face. The element need not be a BasePrism:
+a `Glass`, a `CurvedGlass` or any object with a path exports, labelled
+`S0, S1, ...` unless the caller gives labels, its mechanisms given by the
+caller (`mechanisms`: one for every span without one, or one per label). How
+the bridge builds a span's scatter, and refuses a solid that would absorb
+every ray, is `C-BRIDGE-24`.
+
+Also from 1.6, `symmetry.kind = "sweep"`: a round pipe, a circle
+(`"section": "circle"`, `diameter`, the last run's `end_diameter` or null)
+swept along a centre line of straight runs and circular arcs in the profile's
+plane (`centre_line = {"start", "direction", "segments"}`, each segment
+`["line", length]` or `["arc", radius, angle_deg]`, positive angles turning
+left), its tip revolved about the last run's axis. `walls` names each
+segment's wall label in order, `input` the input face's, `tip` the tip's;
+each is a label of the outline, which is exported whole, as for `free`. A
+bend not wider than the pipe is refused at export. How the bridge builds it
+is `C-BRIDGE-25`.
 
 **A measured span.** A span built from a scan carries a record in the
 top-level `fit`, `{"spans": {label: record}}`. The record holds:

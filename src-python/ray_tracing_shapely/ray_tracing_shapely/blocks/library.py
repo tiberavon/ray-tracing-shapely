@@ -89,6 +89,7 @@ RECIPE_ARGUMENTS: Dict[Tuple[str, str], ValueType] = {
     ("KohlerPlate", "faces"): ListOf(LENGTH),                # (y1, y2)
     ("KohlerPlate", "which"): Choice(["entrance", "exit"]),
     ("PeriodicKohlerPlate", "which"): Choice(["entrance", "exit"]),
+    ("LightPipe", "tip"): Choice(["flat", "concave", "convex", "notch", "cone"]),     # light_pipe.TIPS
 }
 
 

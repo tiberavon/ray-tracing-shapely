@@ -246,6 +246,7 @@ def test_iec62471_flow_full_state_sequence():
         "validate_dimensions",
         "eval_actinic_uv_exempt", "eval_actinic_uv_rg1", "eval_actinic_uv_rg2",
         "eval_near_uv_exempt", "eval_near_uv_rg1", "eval_near_uv_rg2",
+        "select_blue_light_rule",
         "eval_blue_light_exempt", "eval_blue_light_rg1", "eval_blue_light_rg2",
         "eval_retinal_thermal_exempt", "eval_retinal_thermal_rg1", "eval_retinal_thermal_rg2",
         "eval_ir_exempt", "eval_ir_rg1", "eval_ir_rg2",
@@ -289,11 +290,35 @@ def test_iec62471_flow_parity_hazardous_case_is_rg3():
             "retinal_thermal": {"applicable": False, "value": None},
             "ir": {"applicable": False, "value": None},
         },
+        "blue_light_viewing": "table_6_1",
     }
     flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
     flow.submit_input(payload)
     direct = eye_safety.iec62471.classify_measurement(0.001, blue_light_value=500.0)
     assert flow.result == direct == "RG3"
+
+
+def test_iec62471_flow_parity_small_blue_source_exempt():
+    """C-EYE-05 with C-EYE-07: 0.5 W/m^2 from a 5 mrad source is Exempt against Table 6.1's
+    1.0 W/m^2, in the flow, directly, and in the limit the flow shows for Exempt."""
+    from ray_tracing_shapely.optical_elements.eye_safety_classification_flow.iec62471_flow import _compute_limit
+    payload = {
+        "alpha_rad": "0.005 rad",
+        "hazards": {
+            "actinic_uv": {"applicable": False, "value": None},
+            "near_uv": {"applicable": False, "value": None},
+            "blue_light": {"applicable": True, "value": "0.5 W/m^2"},
+            "retinal_thermal": {"applicable": False, "value": None},
+            "ir": {"applicable": False, "value": None},
+        },
+        "blue_light_viewing": "table_6_1",
+    }
+    flow = IEC62471ClassificationFlow(base_dir=_tmp_base(), render_svg=False)
+    flow.submit_input(payload)
+    direct = eye_safety.iec62471.classify_measurement(0.005, blue_light_value=0.5)
+    assert flow.result == direct == "Exempt"
+    shown = _compute_limit("blue_light", "exempt", 0.005)
+    assert (shown.value, shown.unit) == (1.0, "W/m^2")
 
 
 def test_iec62471_flow_writes_inputs_result_and_manifest():
@@ -848,6 +873,7 @@ def test_iec62471_comparison_verdicts_match_classify_measurement_decision():
             "retinal_thermal": {"applicable": False, "value": None},
             "ir": {"applicable": False, "value": None},
         },
+        "blue_light_viewing": "table_6_1",
     })
 
 
@@ -954,6 +980,7 @@ def test_iec62471_summarize_margins_state_rg3_falls_back_to_rg2():
             "retinal_thermal": {"applicable": False, "value": None},
             "ir": {"applicable": False, "value": None},
         },
+        "blue_light_viewing": "table_6_1",
     })
     assert flow.result == "RG3"
     events = read_events(base, flow.run_id)
@@ -1309,3 +1336,148 @@ def _run_all() -> int:
 
 if __name__ == "__main__":
     sys.exit(1 if _run_all() else 0)
+
+
+# ---------------------------------------------------------------------------
+# The blue-light rule for a small source, chosen by the caller (C-EYE-07)
+# ---------------------------------------------------------------------------
+
+def _small_blue_payload(value="0.5 W/m^2", alpha="0.005 rad", **extra):
+    payload = {
+        "alpha_rad": alpha,
+        "hazards": {
+            "actinic_uv": {"applicable": False, "value": None},
+            "near_uv": {"applicable": False, "value": None},
+            "blue_light": {"applicable": True, "value": value},
+            "retinal_thermal": {"applicable": False, "value": None},
+            "ir": {"applicable": False, "value": None},
+        },
+    }
+    payload.update(extra)
+    return payload
+
+
+def test_iec62471_frame_input_requires_blue_light_viewing_for_a_small_source():
+    flow = IEC62471ClassificationFlow(base_dir=_tmp_base(), render_svg=False)
+    with pytest.raises(ValueError, match="blue_light_viewing"):
+        flow.submit_input(_small_blue_payload())
+    assert flow.state == "frame_input"
+    with pytest.raises(ValueError, match="table_6_1"):
+        flow.submit_input(_small_blue_payload(blue_light_viewing="stabilised"))
+    assert flow.state == "frame_input"
+
+
+def test_iec62471_flow_blue_light_rule_not_needed_for_large_source_or_no_blue():
+    base = _tmp_base()
+    flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    flow.submit_input(_D1_21_PAYLOAD)                          # 0.575 rad, no viewing given
+    rule = next(e for e in read_events(base, flow.run_id) if e["state"] == "select_blue_light_rule")
+    assert rule["blue_light_rule"] is None and "large source" in rule["message"]
+    payload = _small_blue_payload()
+    payload["hazards"]["blue_light"] = {"applicable": False, "value": None}
+    payload["hazards"]["ir"] = {"applicable": True, "value": "1 W/m^2"}
+    flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    flow.submit_input(payload)
+    rule = next(e for e in read_events(base, flow.run_id) if e["state"] == "select_blue_light_rule")
+    assert rule["blue_light_rule"] is None and "not applicable" in rule["message"]
+
+
+@pytest.mark.parametrize("viewing, group, exempt_limit",
+                         [("table_6_1", "Exempt", 1.0), ("fixed_eye", "RG1", 0.01)])
+def test_iec62471_flow_blue_light_rule_parity(viewing, group, exempt_limit):
+    """C-EYE-05 under either rule: the flow, the direct call and the limits the flow shows agree,
+    and the run records the rule in its inputs, its own step and its decision."""
+    base = _tmp_base()
+    flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    flow.submit_input(_small_blue_payload(blue_light_viewing=viewing))
+    direct = eye_safety.iec62471.classify_measurement(0.005, blue_light_value=0.5, blue_light_viewing=viewing)
+    assert flow.result == direct == group
+    events = read_events(base, flow.run_id)
+    rule = next(e for e in events if e["state"] == "select_blue_light_rule")
+    assert rule["blue_light_rule"] == viewing and f"{exempt_limit:g} W/m^2" in rule["message"]
+    exempt = next(e for e in events if e["state"] == "eval_blue_light_exempt")
+    assert exempt["result"]["value"] == exempt_limit
+    assert exempt["comparison"]["verdict"] is (group == "Exempt")
+    decided = next(e for e in events if e["state"] == "determine_risk_group")
+    assert decided["blue_light_rule"] == viewing
+    assert flow.payload["blue_light_viewing"] == viewing
+
+
+def test_iec62471_intake_flow_asks_blue_light_viewing_for_a_small_source():
+    base, class_base = _tmp_base(), _tmp_base()
+    flow = IEC62471IntakeFlow(base_dir=base, classification_base_dir=class_base, render_svg=False)
+    flow.provide_alpha_rad(Q(5, "mrad"))
+    flow.provide_actinic_uv_applicable(False)
+    flow.provide_near_uv_applicable(False)
+    flow.provide_blue_light_applicable(True)
+    flow.provide_blue_light_value(Q(0.5, "W/m^2"))
+    assert flow.state == "awaiting_blue_light_viewing"
+    assert "Table 6.1" in flow.explain_current_state()
+    _assert_raises(ValueError, flow.provide_blue_light_viewing, "stabilised")
+    assert flow.state == "awaiting_blue_light_viewing"
+    flow.provide_blue_light_viewing("fixed_eye")
+    flow.provide_retinal_thermal_applicable(False)
+    flow.provide_ir_applicable(False)
+    assert flow.state in IEC62471_INTAKE_TERMINAL_STATES and flow.launched_result == "RG1"
+
+
+def test_iec62471_intake_flow_skips_blue_light_viewing_for_a_large_source():
+    base, class_base = _tmp_base(), _tmp_base()
+    flow = IEC62471IntakeFlow(base_dir=base, classification_base_dir=class_base, render_svg=False)
+    flow.provide_alpha_rad(Q(0.575, "rad"))
+    flow.provide_actinic_uv_applicable(False)
+    flow.provide_near_uv_applicable(False)
+    flow.provide_blue_light_applicable(True)
+    flow.provide_blue_light_value(Q(55e-3, "W/(m^2*sr)"))
+    assert flow.state == "awaiting_retinal_thermal_applicable"     # auto-advanced past the choice
+    skip = next(e for e in read_events(base, flow.run_id) if e.get("field") == "blue_light_viewing")
+    assert "no choice needed" in skip["message"]
+
+
+# ---------------------------------------------------------------------------
+# A large source's blue light per field of view: 0.1 rad for Exempt, 0.011 rad for RG1 and RG2 (C-EYE-07)
+# ---------------------------------------------------------------------------
+
+def _large_blue_payload(value):
+    payload = _small_blue_payload(value=value, alpha="0.05 rad")
+    return payload
+
+
+def test_blue_light_field_of_view_per_group():
+    fov = eye_safety.iec62471.blue_light_field_of_view_rad
+    assert [fov(g) for g in ("Exempt", "RG1", "RG2")] == pytest.approx([0.1, 0.011, 0.011])
+
+
+def test_blue_light_value_for_group_picks_the_groups_field():
+    pick = eye_safety.iec62471.blue_light_value_for_group
+    by_field = {0.1: 90.0, 0.011: 500.0}
+    assert pick(by_field, "Exempt", 0.05) == 90.0 and pick(by_field, "RG1", 0.05) == 500.0
+    assert pick(500.0, "Exempt", 0.05) == 500.0                       # one value: every group
+    with pytest.raises(ValueError):
+        pick({0.1: 90.0}, "RG1", 0.05)                                 # the field RG1 needs is missing
+    with pytest.raises(ValueError):
+        pick(by_field, "Exempt", 0.005)                                # small source: one irradiance
+
+
+def test_iec62471_flow_blue_light_per_field_of_view():
+    """Measured over 0.1 rad the source is Exempt (90 < 100 W/(m^2 sr)); over 0.011 rad it would not be
+    (500 > 100). The flow compares each group with its own field, as classify_measurement does."""
+    base = _tmp_base()
+    flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    flow.submit_input(_large_blue_payload({"100 mrad": "90 W/(m^2*sr)", "11 mrad": "500 W/(m^2*sr)"}))
+    direct = eye_safety.iec62471.classify_measurement(0.05, blue_light_value={0.1: 90.0, 0.011: 500.0})
+    assert flow.result == direct == "Exempt"
+    exempt = next(e for e in read_events(base, flow.run_id) if e["state"] == "eval_blue_light_exempt")
+    assert exempt["value"] == 90.0 and exempt["field_of_view_rad"] == pytest.approx(0.1)
+    single = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    single.submit_input(_large_blue_payload("500 W/(m^2*sr)"))
+    assert single.result == "RG1"
+
+
+def test_iec62471_flow_blue_light_per_field_refusals():
+    flow = IEC62471ClassificationFlow(base_dir=_tmp_base(), render_svg=False)
+    with pytest.raises(ValueError, match="11 mrad|0.011|field"):
+        flow.submit_input(_large_blue_payload({"100 mrad": "90 W/(m^2*sr)"}))
+    with pytest.raises(ValueError, match="large source"):
+        flow.submit_input(_small_blue_payload(value={"100 mrad": "1 W/m^2", "11 mrad": "1 W/m^2"},
+                                              blue_light_viewing="table_6_1"))

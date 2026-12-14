@@ -83,9 +83,13 @@ function as well:
   `RevolvedProjection`, a stub (`C-EYE-03`), so the block refuses it.
 - **`hazard_weighted`** weighs an irradiance by a hazard's function over the
   rayfile's spectrum (`weighted_fraction`).
-- **`classify_iec62471`** checks each value's kind as the intake flow does
-  (`checked_hazard_value`). Blue light is two ports, a radiance and an
-  irradiance, one for each side of α = 0.011 rad.
+- **`classify_iec62471`** runs the IEC 62471 classification state machine
+  and gives its run (`C-EYE-09`): the group, the run's folder, and each
+  comparison as the run recorded it. Every hazard is a `Declared` input, a
+  value or "not applicable", never left out. Blue light is one port, a
+  radiance or an irradiance by α, with `blue_light_100mrad` for Exempt's
+  field. `classify_iec60825_1` (`blocks/eye_safety.py`) does the same for a
+  laser. No block compares a value with a limit itself.
 
 **Every block and every input is explained in the catalogue.** A designed
 element's input takes its text from the constructor's docstring, as the scene
@@ -248,10 +252,11 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 
 | File | What it holds |
 |---|---|
-| `blocks/types.py` | The vocabulary. Scalars; `Quantity(unit)`; `Choice`; `Position` and `Direction`; `Optional_` and `ListOf`; `SceneEntry`, `SceneEntries`, `Scene`, `Rayfile`, `RayfileSlice`, `Profile`, `Trace`, `DetectorReading`, `Classification`, `PartEstimate`, `Delivered`, `CostOfLight`, `FarFieldTally`, `GlassVertex`, `Axis`, `Picture`; `JSON` for what is not typed yet, shown as such. Each type has `parse`, `format`, `accepts` (the wire rule), and `describe` / `from_description`. Closed in the core; a satellite adds a type with `register_type`. |
+| `blocks/types.py` | The vocabulary. Scalars; `Quantity(unit)`; `Choice`; `Position` and `Direction`; `Optional_`, `ListOf` and `Declared` (a quantity or "not applicable", never absent); `SceneEntry`, `SceneEntries`, `Scene`, `Rayfile`, `RayfileSlice`, `Profile`, `Trace`, `DetectorReading`, `Classification`, `LaserClassification`, `PartEstimate`, `Delivered`, `CostOfLight`, `FarFieldTally`, `GlassVertex`, `Axis`, `Picture`; `JSON` for what is not typed yet, shown as such. Each type has `parse`, `format`, `accepts` (the wire rule), and `describe` / `from_description`. Closed in the core; a satellite adds a type with `register_type`. |
 | `blocks/explanations.py` | What each constructor's block and each of its inputs is, in plain words, where the constructor's own text is missing or not enough. |
 | `blocks/registry.py` | `@block` (declare a function), `Block` and `Port`, `run_block` (JSON in and out), `call_block` (live; `wired` for other blocks' live outputs, taken as they are, which a compiled graph uses), `catalogue()` (every block as JSON), `wire_accepts`. `Block.choices`: for an input, a function of the live inputs giving the values the canvas offers for it. A satellite's blocks come by its entry point in the group `ray_tracing_shapely.blocks` (`ENTRY_POINTS`): a module imported once, when the registry is first read, and left out with a warning if it cannot be. |
 | `blocks/chain.py` | The example chain's blocks: `slice_rayfile`, `source_from_slice`, `assemble`, `trace`, `detector_reading`, `physical_reading`, `hazard_weighted`, `classify_iec62471`. |
+| `blocks/eye_safety.py` | Eye safety beside the chain: the measurements `apparent_source` and `hazard_weighted_radiance`, and `classify_iec60825_1`, which runs the laser classification flow. `chain.flow_run_summary` reads a classification run's comparisons. |
 | `blocks/evenness.py` | `evenness`: a detector's length cut into equal parts and their light compared, as numbers and a picture. |
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
 | `blocks/pairs.py` | `KohlerPlatePair`, `PeriodicKohlerPlatePair`. |
@@ -293,6 +298,7 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `C-UNITS-01` | **Relies on** it. `physical_reading` takes the symmetry, and makes only `extrude` physical. |
 | `C-EYE-03` | **Relies on** it. A revolved reading is refused until `RevolvedProjection` exists. |
 | `C-UNITS-02` | **Relies on** it. A quantity's JSON form is the unit-bearing text that contract fixes. |
+| `C-EYE-09` | **Owns** it. Eye safety in a graph is a classification flow's run: the classification blocks run the flows, every hazard is stated, and the measurement blocks give no verdict. |
 
 ## How it is shipped
 

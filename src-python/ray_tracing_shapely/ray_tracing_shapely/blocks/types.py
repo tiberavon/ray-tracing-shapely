@@ -369,6 +369,73 @@ class Optional_(ValueType):
         return {"type": self.name, "of": self.inner.describe()}
 
 
+#: What a `Declared` input takes, as text, for a quantity the case does not have.
+NOT_APPLICABLE = "not applicable"
+
+
+class Declared(ValueType):
+    """A quantity of one of the kinds `inners` gives, or the text ``"not applicable"``: never left out.
+
+    An input that must be stated either way, as an eye-safety evaluation needs every hazard stated (a
+    hazard left unconnected is refused as missing, not read as one the source does not emit). The live
+    form is a `Measure` in the unit of the kind it was given in, so a block knows which it got; or
+    `NOT_APPLICABLE`. With several kinds (a radiance or an irradiance), a value is read as the first
+    whose kind it has.
+    """
+
+    name = "declared"
+
+    def __init__(self, *inners: "Quantity") -> None:
+        if not inners or not all(isinstance(t, Quantity) for t in inners):
+            raise ValueError("Declared takes one or more Quantity types")
+        self.inners = tuple(inners)
+
+    def parse(self, value, where="value"):
+        if isinstance(value, str) and value.strip().lower() == NOT_APPLICABLE:
+            return NOT_APPLICABLE
+        if isinstance(value, Measure):
+            return self.receive(value)
+        errors = []
+        for t in self.inners:
+            try:
+                return Measure(t.parse(value, where), t.unit)
+            except BlockTypeError as exc:
+                errors.append(str(exc))
+        kinds = " or ".join(t.unit for t in self.inners)
+        raise BlockTypeError(f"{where}: expected a quantity in {kinds}, or \"{NOT_APPLICABLE}\"; got {value!r}")
+
+    def format(self, live):
+        if live == NOT_APPLICABLE or live is None:
+            return live
+        unit = getattr(live, "unit", self.inners[0].unit)
+        return Quantity(unit).format(live)
+
+    def accepts(self, source):
+        if isinstance(source, Declared):
+            return all(any(t.accepts(u) for t in self.inners) for u in source.inners)
+        if isinstance(source, Optional_):
+            return False                                 # a null would be a hazard left out
+        return any(t.accepts(source) for t in self.inners)
+
+    def mark(self, live):
+        if live is None or live == NOT_APPLICABLE or isinstance(live, Measure):
+            return live
+        return Measure(live, self.inners[0].unit)
+
+    def receive(self, live):
+        if live is None or live == NOT_APPLICABLE:
+            return live
+        if not isinstance(live, Measure):
+            return Measure(live, self.inners[0].unit)
+        for t in self.inners:
+            if t.accepts(Quantity(live.unit)):
+                return Measure(t.receive(live), t.unit)
+        raise BlockTypeError(f"a quantity in {live.unit} is none of {', '.join(t.unit for t in self.inners)}")
+
+    def describe(self):
+        return {"type": self.name, "of": [t.describe() for t in self.inners]}
+
+
 class ListOf(ValueType):
     """A list of `inner`."""
 
@@ -654,6 +721,11 @@ RADIANCE = Quantity("W/(m^2*sr)")
 #: (``{"hazard", "group", "value", "limit", "unit", "within"}``).
 CLASSIFICATION = _Record("classification", required={"group": Choice(["Exempt", "RG1", "RG2", "RG3"])},
                          optional={"limits": JSON})
+#: A laser classification (IEC 60825-1): its class, and each AEL it was checked against.
+LASER_CLASSIFICATION = _Record("laser_classification",
+                               required={"class": Choice(["Class 1 or 1M", "Class 2 or 2M", "Class 3R",
+                                                          "above Class 3R (3B or 4)"])},
+                               optional={"limits": JSON})
 
 
 # --- a part's cost, and its light --------------------------------------------------------
@@ -798,7 +870,7 @@ PICTURE = _Picture()
 
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
     NUMBER, INTEGER, BOOL, TEXT, AMOUNT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
-    TRACE, DETECTOR_READING, CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, FAR_FIELD_TALLY,
+    TRACE, DETECTOR_READING, CLASSIFICATION, LASER_CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, FAR_FIELD_TALLY,
     PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES)}
 
 
@@ -820,10 +892,12 @@ def from_description(description: Dict[str, Any]) -> ValueType:
         return Optional_(from_description(description["of"]))
     if kind == "list":
         return ListOf(from_description(description["of"]))
+    if kind == "declared":
+        return Declared(*(from_description(d) for d in description["of"]))
     if kind in _SIMPLE:
         return _SIMPLE[kind]
     raise BlockTypeError(f"no value type {kind!r}; types: {', '.join(sorted(_SIMPLE))}, quantity, choice, "
-                         "optional, list")
+                         "optional, list, declared")
 
 
 def vocabulary() -> Dict[str, Dict[str, Any]]:
@@ -832,9 +906,9 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
 
 
 __all__ = [
-    "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "DETECTOR_READING", "DIRECTION",
+    "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "Declared", "DETECTOR_READING", "DIRECTION",
     "FAR_FIELD_TALLY", "GLASS_VERTEX", "INTEGER", "PART_ESTIMATE", "PICTURE", "Picture",
-    "IRRADIANCE", "JSON", "ListOf", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
+    "IRRADIANCE", "JSON", "LASER_CLASSIFICATION", "ListOf", "NOT_APPLICABLE", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
     "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TRACE", "Trace", "ValueType", "from_description",
     "register_type", "vocabulary",
 ]

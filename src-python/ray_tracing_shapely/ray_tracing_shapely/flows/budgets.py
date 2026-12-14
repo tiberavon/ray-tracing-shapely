@@ -80,6 +80,13 @@ MEASURED_MEMORY_MB: Dict[str, Tuple[float, float, str]] = {
         "chunks of 25,000 to 250,000 rays (a cone and a lens; three cones; the disc and the dome), measured one "
         "at a time on the development machine, Linux, Python 3.13, torch installed",
     ),
+    "eye_chunk_job": (
+        730.0, 7.0,
+        "an eye-exposure chunk (the bridge's eye_jobs) in its own process, ru_maxrss: 726 MB for one ray, 783 MB "
+        "for 20,000 and 1426 MB for 100,000 (a 10 mm light pipe, flat tip, lambertian fill); every path is held "
+        "until the chunk is reduced to its pupil images, so its rays cost about 7 MB a thousand. 0.20 ms a ray. "
+        "Measured on the development machine, Linux, Python 3.13, torch installed",
+    ),
 }
 
 #: Seconds a job takes beyond its work, by executor: for a worker process, starting it, importing

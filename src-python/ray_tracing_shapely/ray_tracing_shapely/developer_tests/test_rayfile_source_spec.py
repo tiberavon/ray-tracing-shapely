@@ -59,7 +59,7 @@ def test_a_rayfile_spec_through_a_profile_builds_the_slice(tmp_path):
     lens = SingletLens(Scene(), radius_front=60.0, radius_back=-20.0, thickness=5.0, semi_diameter=10.0, n=1.5)
     profile = export_profile(lens, symmetry={"kind": "revolve", "axis": lens.revolve_axis()},
                              physical_params={}, numerical_params={}, sources=[spec])
-    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.5"
+    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.6"
     (stored,) = profile_sources(json.loads(json.dumps(profile)))
     assert stored == spec
     # the format is the parser's argument

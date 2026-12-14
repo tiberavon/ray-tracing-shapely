@@ -39,7 +39,7 @@ import pytest
 
 pytest.importorskip("pint")
 
-from ray_tracing_shapely.developer_tests.test_graph import _run_compiled, chain_graph, write_led  # noqa: E402
+from ray_tracing_shapely.developer_tests.test_graph import OTHER_HAZARDS, _run_compiled, chain_graph, without_run, write_led  # noqa: E402
 from ray_tracing_shapely.graph import GraphRunner, RunnerError, new_graph  # noqa: E402
 
 
@@ -57,8 +57,13 @@ def _values(runner, doc):
     out = {}
     for node in doc["nodes"]:
         values = runner.values(doc, node["id"])
-        out[node["id"]] = {k: v for k, v in values.items() if node["block"] != "trace"}
+        out[node["id"]] = without_run({k: v for k, v in values.items() if node["block"] != "trace"})
     return out
+
+
+def _compiled(doc):
+    """`_run_compiled`'s values, each classification without where its run is (each run has its own)."""
+    return {nid: without_run(v) for nid, v in _run_compiled(doc).items()}
 
 
 def test_a_full_run_equals_the_compiled_script(rayfile):
@@ -66,7 +71,7 @@ def test_a_full_run_equals_the_compiled_script(rayfile):
     runner = GraphRunner(inline_limit_s=None)
     report = runner.run(doc)
     assert report.done and report.ran() == report.order and report.kept() == []
-    assert _values(runner, doc) == _run_compiled(doc)
+    assert _values(runner, doc) == _compiled(doc)
     assert runner.stale(doc) == []
     again = runner.run(doc)
     assert again.ran() == [] and again.kept() == again.order
@@ -79,11 +84,12 @@ def test_after_an_edit_only_what_is_downstream_runs_and_equals_a_full_run(rayfil
 
     edited = copy.deepcopy(doc)
     _node(edited, "weighted")["inputs"]["hazard"] = "ir"
-    _node(edited, "group")["inputs"] = {"alpha": "5 mrad", "ir": {"from": "weighted.weighted"}}
+    _node(edited, "group")["inputs"] = {"alpha": "5 mrad", **OTHER_HAZARDS, "blue_light": "not applicable",
+                                        "ir": {"from": "weighted.weighted"}}
     assert runner.stale(edited) == ["weighted", "group"]
     report = runner.run(edited)
     assert report.ran() == ["weighted", "group"] and "traced" in report.kept()
-    assert _values(runner, edited) == _run_compiled(edited)
+    assert _values(runner, edited) == _compiled(edited)
 
     wider = copy.deepcopy(edited)
     _node(wider, "det")["inputs"]["binSize"] = "5 mm"
@@ -91,7 +97,7 @@ def test_after_an_edit_only_what_is_downstream_runs_and_equals_a_full_run(rayfil
     assert set(stale) == {"det", "scene", "traced", "reading", "irr", "weighted", "group"}
     report = runner.run(wider)
     assert set(report.kept()) == {"slice", "led", "tir"}
-    assert _values(runner, wider) == _run_compiled(wider)
+    assert _values(runner, wider) == _compiled(wider)
 
 
 def test_a_rayfile_changed_on_disk_makes_its_readers_stale(rayfile):
@@ -131,7 +137,7 @@ def test_a_failing_node_stops_the_run_with_the_reason(rayfile, tmp_path):
     assert runner.stale(broken)[0] == "slice"
     report = runner.run(doc)
     assert "slice" in report.ran() and "led" in report.ran() and "tir" in report.kept()
-    assert _values(runner, doc) == _run_compiled(doc)
+    assert _values(runner, doc) == _compiled(doc)
 
 
 def test_a_long_node_is_refused_with_its_estimate_without_an_executor(rayfile):
@@ -165,7 +171,7 @@ def test_a_long_node_goes_to_an_executor_and_comes_back_equal(rayfile, tmp_path)
     report = runner.run(doc)
     assert report.nodes["traced"].where == "in_process" and report.nodes["traced"].state == "ran"
     assert report.nodes["slice"].state == "kept" and report.nodes["reading"].where == "kernel"  # slice ran before the refusal
-    assert _values(runner, doc) == _run_compiled(doc)
+    assert _values(runner, doc) == _compiled(doc)
     assert runner.outputs("traced")["trace"].folder.parent.parent == runs
 
 
@@ -185,7 +191,7 @@ def test_a_long_node_runs_in_a_worker_process(rayfile, tmp_path):
         time.sleep(0.2)
         report = runner.advance()
     assert report.nodes["traced"].where == "local_process" and report.failed() is None
-    assert _values(runner, doc) == _run_compiled(doc)
+    assert _values(runner, doc) == _compiled(doc)
 
 
 # --- warnings --------------------------------------------------------------------

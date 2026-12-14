@@ -171,7 +171,7 @@ def _profile(sources=None):
 
 def test_profile_carries_its_sources_validated():
     profile = _profile([CHIP])
-    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.5"
+    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.6"
     assert profile["sources"] == [validate_source_spec(CHIP)]
     assert _profile()["sources"] == []
     assert profile_sources({"schema_version": "1.2"}) == []       # a 1.2 profile has none

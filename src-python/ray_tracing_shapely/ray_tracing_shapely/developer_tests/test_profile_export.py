@@ -263,3 +263,62 @@ def test_from_profile_rejects_unknown_vocabulary():
     profile["spans"][1]["mechanism"] = "diffract"
     with pytest.raises(ValueError, match="diffract"):
         BasePrism.from_profile(Scene(), profile, n=1.5)
+
+
+def test_a_span_carries_its_finish_as_scatter():
+    from ray_tracing_shapely.optical_elements.manufacturing.finishes import HarveyFinish, LambertianFinish
+
+    prism = _refractometer(Scene())
+    labels = [span["short_label"] for span in export_profile(
+        prism, symmetry=EXTRUDE_SYMMETRY, physical_params={}, numerical_params={})["spans"]]
+    prism.set_finish(labels[0], LambertianFinish(0.9, transmissive_fraction=0.5))
+    prism.set_finish(labels[1], HarveyFinish(30.0, l=0.02, s=-2.5))
+    prism.set_finish(labels[2], "black")                       # a named finish is 2D only
+    by_label = {span["short_label"]: span for span in export_profile(
+        prism, symmetry=EXTRUDE_SYMMETRY, physical_params={}, numerical_params={})["spans"]}
+    assert by_label[labels[0]]["scatter"] == {"model": "lambertian", "fraction": 0.9, "transmissive_fraction": 0.5}
+    assert by_label[labels[1]]["scatter"] == {"model": "harvey", "sigma_angstrom": 30.0, "l": 0.02, "s": -2.5}
+    assert by_label[labels[2]]["scatter"] is None and by_label[labels[3]]["scatter"] is None
+
+
+class _StudyOutline:
+    """The light-pipe study's stand-in for a prism (its ``_Outline``): a path and per-edge labels."""
+
+    def __init__(self, path):
+        self.path = path
+
+    def get_functional_label(self, i):
+        return (f"S{i}", f"edge {i}")
+
+    def get_edge_role(self, i):
+        return None
+
+
+def _pipe_path():
+    """A straight pipe, 60 long and 10 across, with a dimpled end (an arc through (78, 0))."""
+    return [{"x": 0, "y": -5, "arc": False}, {"x": 60, "y": -5, "arc": False}, {"x": 80, "y": -5, "arc": False},
+            {"x": 78, "y": 0, "arc": True}, {"x": 80, "y": 5, "arc": False}, {"x": 60, "y": 5, "arc": False},
+            {"x": 0, "y": 5, "arc": False}]
+
+
+def test_a_plain_glass_exports_as_the_studys_outline():
+    from ray_tracing_shapely.core.scene_objs import Glass
+
+    revolve = {"kind": "revolve", "axis": {"point": [0, 0], "direction": [1, 0]}}
+    study = export_profile(_StudyOutline(_pipe_path()), symmetry=revolve, physical_params={}, numerical_params={})
+    glass = Glass(Scene(), {"path": _pipe_path(), "refIndex": 1.41})
+    plain = export_profile(glass, symmetry=revolve, physical_params={}, numerical_params={})
+    assert plain == study
+    assert plain["unset_mechanisms"] == [sp["short_label"] for sp in plain["spans"]]     # all named
+    # the half-section: the dimple (cut at the axis), the tip's wall, the pipe's wall, the input face
+    assert [(sp["short_label"], sp["curve"]["type"]) for sp in plain["spans"]] == [
+        ("S2", "circle"), ("S3", "line"), ("S4", "line"), ("S5", "line")]
+    bare = export_profile(glass, symmetry=revolve, physical_params={}, numerical_params={}, mechanisms="refract")
+    assert {sp["mechanism"] for sp in bare["spans"]} == {"refract"} and bare["unset_mechanisms"] == []
+    names = [f"F{i}" for i in range(10)]
+    named = export_profile(glass, symmetry=revolve, physical_params={}, numerical_params={}, labels=names,
+                           mechanisms={"F2": "refract", "F5": "tir"})
+    by = {sp["short_label"]: sp["mechanism"] for sp in named["spans"]}
+    assert by == {"F2": "refract", "F3": None, "F4": None, "F5": "tir"} and named["unset_mechanisms"] == ["F3", "F4"]
+    with pytest.raises(ValueError, match="is not one of"):
+        export_profile(glass, symmetry=revolve, physical_params={}, numerical_params={}, mechanisms="glue")

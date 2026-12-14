@@ -143,6 +143,7 @@ BLOCKS: Dict[str, str] = {
     "TIRCollimator": "A collimator for an LED: a lens in the middle, total internal reflection round it (US 7,762,697 B2).",
     "SculptedGlass": "A designed glass with its curves edited by hand.",
     "SingletLens": "A lens with two round or flat faces, from their radii and its thickness.",
+    "LightPipe": "A round light pipe: straight runs and bends, and a shaped tip. Every face is bare glass, its walls too, so it guides by total internal reflection in 2D and in 3D.",
     "DomeOverMirror": "A glass dome over a flat mirror, for trying meshes; no design is behind its shape."
                       " For an RXI, use RXIOpticDirect.",
     "RXIOpticDirect": "An RXI concentrator: light refracts in at the top, reflects at the mirrored bottom, then inside the "
@@ -291,6 +292,17 @@ INPUTS: Dict[str, Dict[str, str]] = {
         "semi_diameter": "half its height, from the axis to the rim",
         "position": "the middle of the first face, where the light comes in",
         "rotation": "the way the light goes through it, counter-clockwise from rightwards: 0 right, 90 up, -90 down",
+    },
+    "LightPipe": {
+        "centre_line": 'its segments in order: ["line", length] a straight run, ["arc", radius, angle in deg] a bend of '
+                       "that centre-line radius, turning left when the angle is positive",
+        "diameter": "how wide it is",
+        "tip": "how it ends: flat, concave (a dimple), convex (a dome), notch (a V) or cone (a point)",
+        "tip_params": 'the tip\'s sizes: {"sag": ...} for concave and convex, {"w": ..., "h": ...} for notch '
+                      '(half-width, depth), {"h": ...} for cone; null for flat',
+        "end_diameter": "the width the last segment, a straight run, widens or narrows to; null: none",
+        "position": "the middle of its input face",
+        "rotation": "the way it starts, counter-clockwise from rightwards: 0 right, 90 up",
     },
     "AngleRotator": {"position": "the middle of its floor"},
     "CPC": {"truncation": "how much of its full height is kept, from 0 to 1"},

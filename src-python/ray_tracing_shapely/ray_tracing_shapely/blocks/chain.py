@@ -35,8 +35,10 @@ is a float in its port's unit, the unit named in the port.
   `RevolvedProjection`, which is a stub (`C-EYE-03`): the block refuses it.
 - **`hazard_weighted`** weighs an irradiance by a hazard's function over the
   rayfile's spectrum (`weighted_fraction`).
-- **`classify_iec62471`** checks each value's kind as the intake flow does
-  (`checked_hazard_value`), so a radiance cannot pass for an irradiance.
+- **`classify_iec62471`** runs the IEC 62471 classification state machine
+  and gives its run: a graph never compares a hazard with a limit itself, so
+  no graph can make an incomplete evaluation (every hazard is stated, the
+  flow checks each value's kind and the blue-light rule). `C-EYE-09`.
 ===============================================================================
 """
 
@@ -53,7 +55,7 @@ from .registry import Port, block
 from .types import (
     ACROSS_LINE, AXIS, BOOL, CLASSIFICATION, DETECTOR_READING, INTEGER, IRRADIANCE, POSITION, RADIANCE, RAYFILE,
     NUMBER, RAYFILE_SLICE, SCENE, SCENE_ENTRIES, SCENE_ENTRY, TEXT, TRACE, BlockTypeError, BlockWarning, Choice,
-    JSON, ListOf, Optional_, Quantity,
+    JSON, NOT_APPLICABLE, Declared, ListOf, Optional_, Quantity,
     Trace,
 )
 
@@ -388,66 +390,113 @@ def hazard_weighted(irradiance: float, rayfile: Any, hazard: str) -> float:
         raise BlockTypeError(f"hazard_weighted: {exc}") from None
 
 
+_HAZARD_DOCS = {
+    "actinic_uv": "E_eff, S(λ)-weighted, W/m^2",
+    "near_uv": "E_UVA, W/m^2",
+    "blue_light": "B(λ)-weighted: L_B in W/(m^2*sr) for alpha >= 0.011 rad (averaged over 0.011 rad; with "
+                  "blue_light_100mrad, used for RG1 and RG2 only), E_B in W/m^2 below",
+    "retinal_thermal": "L_R, R(λ)-weighted, W/(m^2*sr)",
+    "ir": "E_IR, 780-3000 nm, W/m^2",
+}
+_HAZARD_TYPES = {"actinic_uv": Declared(IRRADIANCE), "near_uv": Declared(IRRADIANCE),
+                 "blue_light": Declared(RADIANCE, IRRADIANCE), "retinal_thermal": Declared(RADIANCE),
+                 "ir": Declared(IRRADIANCE)}
+
 _CLASSIFY_INPUTS = {
     "alpha": Port("alpha", Quantity("rad"), doc="the apparent source's angular subtense; it decides whether "
                                                  "blue light is given as a radiance (>= 0.011 rad) or an irradiance"),
-    "actinic_uv": Port("actinic_uv", Optional_(IRRADIANCE), required=False, doc="E_eff, S(λ)-weighted"),
-    "near_uv": Port("near_uv", Optional_(IRRADIANCE), required=False, doc="E_UVA"),
-    "blue_light_radiance": Port("blue_light_radiance", Optional_(RADIANCE), required=False,
-                                doc="L_B, B(λ)-weighted: for alpha >= 0.011 rad"),
-    "blue_light_irradiance": Port("blue_light_irradiance", Optional_(IRRADIANCE), required=False,
-                                  doc="E_B, B(λ)-weighted: for alpha < 0.011 rad"),
-    "retinal_thermal": Port("retinal_thermal", Optional_(RADIANCE), required=False, doc="L_R, R(λ)-weighted"),
-    "ir": Port("ir", Optional_(IRRADIANCE), required=False, doc="E_IR, 780-3000 nm"),
+    **{h: Port(h, _HAZARD_TYPES[h], doc=f"{_HAZARD_DOCS[h]}; or \"{NOT_APPLICABLE}\": every hazard is stated")
+       for h in HAZARDS},
+    "blue_light_100mrad": Port("blue_light_100mrad", Optional_(RADIANCE), required=False,
+                               doc="L_B averaged over 0.1 rad, the field IEC 62471 uses for the Exempt group "
+                                   "(a large source only); without it blue_light is compared for every group"),
+    "blue_light_viewing": Port("blue_light_viewing", Optional_(Choice(["table_6_1", "fixed_eye"])), required=False,
+                               doc="needed for blue light below 11 mrad, and refused as missing there: 'table_6_1' "
+                                   "(IEC 62471 Table 6.1, Exempt 1.0 W/m^2) or 'fixed_eye' (an eye held still, "
+                                   "Note 2 to 4.3.4, 0.01 W/m^2)"),
+    "runs_dir": Port("runs_dir", Optional_(TEXT), required=False,
+                     doc="the folder the classification run is written to; null: a new temporary folder"),
 }
 
 
-@block(inputs=_CLASSIFY_INPUTS, outputs={"classification": CLASSIFICATION})
-def classify_iec62471(alpha: float, actinic_uv: Optional[float] = None, near_uv: Optional[float] = None,
-                      blue_light_radiance: Optional[float] = None, blue_light_irradiance: Optional[float] = None,
-                      retinal_thermal: Optional[float] = None, ir: Optional[float] = None) -> Dict[str, Any]:
-    """The IEC 62471 risk group of the hazards given (only those), and each limit it was checked against.
-
-    A hazard left out is one the source does not emit in
-    (`classify_measurement`'s contract). Blue light is a radiance or an
-    irradiance by ``alpha``, as `mpe_blue_light` dispatches: the other is
-    refused. Each value is checked by `checked_hazard_value`, the intake
-    flow's own check.
-    """
-    from ..optical_elements.eye_safety import iec62471  # noqa: PLC0415
-    from ..optical_elements.eye_safety_classification_flow.dimensional_checks import (  # noqa: PLC0415
-        checked_hazard_value, expected_dimensionality_for_hazard,
-    )
-    from ..optical_elements.eye_safety_classification_flow.iec62471_flow import (  # noqa: PLC0415
-        _HAZARD_TO_KWARG, _compute_limit,
-    )
-    if blue_light_radiance is not None and blue_light_irradiance is not None:
-        raise BlockTypeError("classify_iec62471: give blue light as a radiance or an irradiance, not both")
-    given = {"actinic_uv": (actinic_uv, IRRADIANCE), "near_uv": (near_uv, IRRADIANCE),
-             "blue_light": ((blue_light_radiance, RADIANCE) if blue_light_radiance is not None
-                            else (blue_light_irradiance, IRRADIANCE)),
-             "retinal_thermal": (retinal_thermal, RADIANCE), "ir": (ir, IRRADIANCE)}
-    values: Dict[str, float] = {}
-    for hazard, (value, t) in given.items():
-        if value is None:
+def flow_run_summary(base_dir: Path, run_id: str) -> List[Dict[str, Any]]:
+    """Each comparison a classification run made, as its own events recorded it (not recomputed):
+    ``{"hazard", "group", "value", "limit", "unit", "within"}`` (IEC 62471), or ``{"class", "value",
+    "limit", "unit", "within"}`` (IEC 60825-1); ``field_of_view_rad`` where the run recorded one."""
+    from ..optical_elements.eye_safety_classification_flow.persistence import read_events  # noqa: PLC0415
+    out: List[Dict[str, Any]] = []
+    for e in read_events(base_dir, run_id):
+        res, cmp_ = e.get("result"), e.get("comparison")
+        if not isinstance(res, dict) or not isinstance(cmp_, dict):
             continue
-        try:
-            values[hazard] = checked_hazard_value(hazard, f"{value!r} {t.unit}", alpha, name=hazard)
-        except ValueError as exc:
-            expected = expected_dimensionality_for_hazard(hazard, alpha)
-            raise BlockTypeError(f"classify_iec62471: {hazard} at alpha {alpha} rad is a quantity in {expected}: "
-                                 f"{exc}") from None
-    group = iec62471.classify_measurement(alpha, **{_HAZARD_TO_KWARG[h]: v for h, v in values.items()})
-    limits = []
-    for hazard, value in values.items():
-        for g in ("exempt", "rg1", "rg2"):
-            lim = _compute_limit(hazard, g, alpha)
-            limits.append({"hazard": hazard, "group": g, "value": value, "limit": lim.value, "unit": lim.unit,
-                           "within": value <= lim.value})
-    return {"group": group, "assessed": sorted(values), "not_assessed": [h for h in HAZARDS if h not in values],
-            "limits": limits,
+        row: Dict[str, Any] = ({"hazard": e["hazard"], "group": e["group"].lower()} if "hazard" in e
+                               else {"class": e.get("ael_class")})
+        row.update({"value": e.get("value", cmp_.get("measured_value")), "limit": res["value"], "unit": res["unit"],
+                    "within": bool(cmp_.get("verdict"))})
+        if "field_of_view_rad" in e:
+            row["field_of_view_rad"] = e["field_of_view_rad"]
+        out.append(row)
+    return out
+
+
+def _runs_dir(runs_dir: Optional[str], prefix: str) -> Path:
+    import tempfile  # noqa: PLC0415
+    base = Path(runs_dir).expanduser() if runs_dir is not None else Path(tempfile.mkdtemp(prefix=prefix))
+    base.mkdir(parents=True, exist_ok=True)
+    return base
+
+
+@block(inputs=_CLASSIFY_INPUTS, outputs={"classification": CLASSIFICATION})
+def classify_iec62471(alpha: float, actinic_uv: Any, near_uv: Any, blue_light: Any, retinal_thermal: Any, ir: Any,
+                      blue_light_100mrad: Optional[float] = None, blue_light_viewing: Optional[str] = None,
+                      runs_dir: Optional[str] = None) -> Dict[str, Any]:
+    """The IEC 62471 risk group, by a run of the classification state machine, and its record.
+
+    The block computes nothing itself: it runs `IEC62471ClassificationFlow` on a payload made of its
+    inputs, and gives the run's group, where the run is (``run_id``, ``folder``: ``events.jsonl``
+    holds every comparison) and the comparisons as the run recorded them. Every hazard is stated,
+    a value or "not applicable"; one left unconnected is refused as missing, not read as one the
+    source does not emit. The flow checks each value's kind (`checked_hazard_value`), refuses a small
+    source's blue light without ``blue_light_viewing`` and records the rule (`C-EYE-07`).
+    """
+    from ..optical_elements.eye_safety_classification_flow.iec62471_flow import (  # noqa: PLC0415
+        IEC62471ClassificationFlow,
+    )
+    given = {"actinic_uv": actinic_uv, "near_uv": near_uv, "blue_light": blue_light,
+             "retinal_thermal": retinal_thermal, "ir": ir}
+    hazards: Dict[str, Dict[str, Any]] = {}
+    for h, v in given.items():
+        if v is None:
+            raise BlockTypeError(f"classify_iec62471: {h} is not stated: give its value, or \"{NOT_APPLICABLE}\"")
+        if v == NOT_APPLICABLE:
+            hazards[h] = {"applicable": False, "value": None}
+        else:
+            hazards[h] = {"applicable": True, "value": _HAZARD_TYPES[h].format(v)}
+    if blue_light_100mrad is not None:
+        if blue_light == NOT_APPLICABLE or getattr(blue_light, "unit", None) != RADIANCE.unit:
+            raise BlockTypeError("classify_iec62471: blue_light_100mrad goes with blue light given as a radiance "
+                                 "(a large source)")
+        hazards["blue_light"]["value"] = {"100 mrad": RADIANCE.format(blue_light_100mrad),
+                                          "11 mrad": hazards["blue_light"]["value"]}
+    payload: Dict[str, Any] = {"alpha_rad": Quantity("rad").format(alpha), "hazards": hazards}
+    if blue_light_viewing is not None:
+        payload["blue_light_viewing"] = blue_light_viewing
+    base = _runs_dir(runs_dir, "iec62471-")
+    flow = IEC62471ClassificationFlow(base_dir=base, render_svg=False)
+    try:
+        flow.submit_input(payload)
+    except ValueError as exc:
+        raise BlockTypeError(f"classify_iec62471: the classification flow refused the inputs: {exc}") from None
+    from ..optical_elements.eye_safety_classification_flow.persistence import read_events  # noqa: PLC0415
+    group = flow.result
+    rule = next((e.get("blue_light_rule") for e in read_events(base, flow.run_id)
+                 if e.get("state") == "select_blue_light_rule"), None)          # as the run recorded it
+    assessed = sorted(h for h, e in hazards.items() if e["applicable"])
+    return {"group": group, "run_id": flow.run_id, "folder": str(base / flow.run_id),
+            "assessed": assessed, "not_applicable": [h for h in HAZARDS if h not in assessed],
+            "limits": flow_run_summary(base, flow.run_id), "blue_light_rule": rule,
             "note": "RG3: above RG2's limit" if group == "RG3" else f"{group}: the first group whose limits all hold"}
 
 
-__all__ = ["FEW_HITS", "HAZARDS", "RAY_DENSITY", "SPLIT_FLOOR_EXP", "assemble", "classify_iec62471", "detector_reading", "hazard_weighted", "physical_reading",
+__all__ = ["FEW_HITS", "HAZARDS", "RAY_DENSITY", "SPLIT_FLOOR_EXP", "assemble", "classify_iec62471", "detector_reading", "flow_run_summary", "hazard_weighted", "physical_reading",
            "slice_rayfile_block", "source_from_slice", "trace"]

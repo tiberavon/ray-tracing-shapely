@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ray-tracing-shapely"
-version = "0.5.0"
+version = "0.6.0"
 description = "Python ray tracing library using Shapely for computational geometry"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -139,6 +139,7 @@ test = [
     "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web,validation]",
     "pytest>=7.0.0",
     "httpx>=0.24",            # Starlette's test client, for the web views' tests
+    "pytest-xdist>=3.5",      # CI runs the suite on every vCPU: `pytest -n logical --dist loadfile`
 ]
 
 dev = [

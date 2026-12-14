@@ -205,7 +205,7 @@ bridge, and by `BasePrism.from_profile` to rebuild the element in 2D.
 
 | Field | Meaning | Type |
 |---|---|---|
-| `schema_version` | Currently `"1.5"` (1.2 added conic and spline glass edges; 1.3 adds `sources`; 1.4 the `rayfile` source; 1.5 the asphere glass edge). A `"1.0"` profile — no `curve`, no `body` — still reads, as all straight spans and a solid. | text |
+| `schema_version` | Currently `"1.6"` (1.2 added conic and spline glass edges; 1.3 adds `sources`; 1.4 the `rayfile` source; 1.5 the asphere glass edge; 1.6 a span's `scatter`, a solid's `unset_mechanisms` and the `sweep` kind). A `"1.0"` profile — no `curve`, no `body` — still reads, as all straight spans and a solid. | text |
 | `points` | Points along each span: its two ends for a straight span; for an arc, conic, asphere or spline, `curve_samples` points evenly spaced along it (33 by default), both ends included. | list of points |
 | `normals` | The exact outward direction at each point — stored **per span**, so a sharp corner's two edges each keep their own (`C-PROFILE-01`). | list of unit vectors |
 | `spans[i].index_start`, `.index_end` | Which entries in `points` and `normals` belong to this span. | two whole numbers |
@@ -214,7 +214,8 @@ bridge, and by `BasePrism.from_profile` to rebuild the element in 2D.
 | `spans[i].curve` | The span's exact shape: `{"type": "line"}`, `{"type": "circle", "center": [a, b], "radius": R}`, `{"type": "conic", "vertex": [a, b], "axis": [ux, uy], "radius": R, "conic": K}` (R signed along the axis, as in Optiland), for a mirror or (schema 1.2) a glass edge, or `{"type": "spline", "points": [...], "tangents": [...]}`, a cubic Hermite curve through the points with those unit tangents, with an optional `"domain": [p0, p1]` for a piece of one. The points are checked against it. Absent means a line. | a small record |
 | `spans[i].curve` (asphere) | Schema 1.5: `{"type": "asphere", "vertex", "axis", "radius", "conic", "coefficients"}`, the conic's sag plus A1 s² + A2 s⁴ + …; `radius` null for a flat base. | descriptor |
 | `body` | `solid` — glass with an inside; or `sheet` — mirrors with no inside, every span reflecting, spans not necessarily joined (written by `export_sheet_profile`). | one word |
-| `symmetry.kind` | How the outline becomes a solid: `extrude`, `revolve`, or `free`. | one word |
+| `symmetry.kind` | How the outline becomes a solid: `extrude`, `revolve`, `sweep` (a round pipe along a centre line, schema 1.6), or `free`. | one word |
+| `symmetry.centre_line`, `.diameter`, `.end_diameter`, `.walls`, `.input`, `.tip` | For `sweep`: the centre line (`start`, `direction`, `segments` of `["line", L]` and `["arc", R, deg]`), the circle's diameter and the last run's, and which outline labels are each segment's wall, the input face and the tip (`C-PROFILE-01`, `C-BRIDGE-25`). | required for `sweep` |
 | `symmetry.plane_axes`, `.extrude_axis`, `.length` | For `extrude`: which two axes the outline lies in, which axis it extends along, and how far. | required for `extrude` |
 | `symmetry.axis` | For `revolve`: the axis of revolution, as a point on it and a direction, `{"point": [a, b], "direction": [ux, uy]}`, in the outline's own coordinates. The spans are then only the half of the outline to the left of that direction, one chain from the axis back to it; a surface the axis crosses, such as a lens face, is cut there. | required for `revolve` |
 | `construction_params` | The physical and numerical settings that built the element, split as in `P-RUN-BUNDLE`. When any span is curved, the numerical half records `curve_samples`. | two sections |

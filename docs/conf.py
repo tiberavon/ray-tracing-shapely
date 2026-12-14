@@ -163,6 +163,7 @@ extensions = [
     "sphinx.ext.napoleon",
     "sphinx.ext.viewcode",
     "concept_links",
+    "fast_nav",         # the sidebar built once, not once a page (same output)
 ]
 
 myst_enable_extensions = ["colon_fence", "deflist", "tasklist"]

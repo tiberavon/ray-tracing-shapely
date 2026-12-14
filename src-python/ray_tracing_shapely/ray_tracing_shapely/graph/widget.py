@@ -191,6 +191,7 @@ function typeText(t) {
   if (t.type === "optional") return typeText(t.of) + "?";
   if (t.type === "list") return "[" + typeText(t.of) + "]";
   if (t.type === "choice") return t.options.join("|");
+  if (t.type === "declared") return t.of.map(typeText).join("|") + "|n/a";
   return t.type;
 }
 
@@ -198,6 +199,10 @@ function typeText(t) {
 function toValue(t, raw) {
   const s = String(raw ?? "").trim();
   if (s === "") return null;
+  if (t.type === "declared") {                       // a quantity, or "not applicable"; a bare number in the first unit
+    if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) return `${s} ${t.of[0].unit}`;
+    return s;
+  }
   const k = t.type === "optional" ? t.of.type : t.type;
   if (k === "number" || k === "integer") { const n = Number(s); return Number.isNaN(n) ? s : n; }
   if (k === "quantity" && /^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/i.test(s)) {    // a bare number: in the unit the field asks for

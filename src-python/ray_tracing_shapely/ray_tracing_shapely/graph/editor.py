@@ -106,7 +106,7 @@ PALETTE_GROUPS = (
     ("Readings", ("detector_reading", "physical_reading", "evenness", "far_field", "beam_metrics", "which_way",
                   "seems_from", "probes", "flow_lines", "reading_3d")),
     ("Views", ("scene_view", "view_3d")),
-    ("Safety, tolerances and cost", ("hazard_weighted", "classify_iec62471", "tolerance_sensitivity", "part_estimate",
+    ("Safety, tolerances and cost", ("apparent_source", "hazard_weighted", "hazard_weighted_radiance", "classify_iec62471", "classify_iec60825_1", "eye_exposure", "tolerance_sensitivity", "part_estimate",
                                      "cost_of_light")),
 )
 #: Where a node is placed when the view gives no place, and how far apart laid-out nodes are.
@@ -270,7 +270,7 @@ class GraphEditor:
     def _shown(self, block: Any, given: Dict[str, Any]) -> List[Any]:
         """The inputs a node shows."""
         needed, idle = block.needed(given), block.idle(given)
-        return [p for p in block.inputs if given.get(p.name) is not None or p.name in needed
+        return [p for p in block.inputs if p.name in given or p.name in needed
                 or (self._feedable(p.type) and p.name not in idle)]
 
     # --- messages ------------------------------------------------------------------

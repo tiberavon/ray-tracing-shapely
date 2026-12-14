@@ -43,7 +43,7 @@ import pytest
 
 pytest.importorskip("pint")
 
-from ray_tracing_shapely.developer_tests.test_graph import DETECTOR, chain_graph, write_led  # noqa: E402
+from ray_tracing_shapely.developer_tests.test_graph import DETECTOR, OTHER_HAZARDS, chain_graph, write_led  # noqa: E402
 from ray_tracing_shapely.graph import GraphEditor, GraphRunner, check_graph, compile_script  # noqa: E402
 
 RAYFILE = "led.tm25"
@@ -73,14 +73,14 @@ def build_chain(e):
         "led": {"name": "led"}, "tir": {"name": "tir"}, "det": DETECTOR,
         "reading": {"detector": "det", "profile": True},
         "irr": {"calibration": "1 W/m", "detector_length": "80 mm"},
-        "weighted": {"rayfile": RAYFILE, "hazard": "blue_light"}, "group": {"alpha": "5 mrad"},
+        "weighted": {"rayfile": RAYFILE, "hazard": "blue_light"}, "group": {"alpha": "5 mrad", **OTHER_HAZARDS},
     }.items():
         for name, value in values.items():
             _ok(e, "set", id=nid, input=name, value=value)
     for src, dst in [("slice.slice", "led.slice"), ("led.entry", "scene.entries"), ("tir.entry", "scene.entries"),
                      ("det.entry", "scene.entries"), ("scene.scene", "traced.scene"), ("traced.trace", "reading.trace"),
                      ("reading.reading", "irr.reading"), ("irr.irradiance", "weighted.irradiance"),
-                     ("weighted.weighted", "group.blue_light_irradiance")]:
+                     ("weighted.weighted", "group.blue_light")]:
         _ok(e, "connect", **{"from": src, "to": dst})
     return e.state()
 
@@ -294,7 +294,9 @@ def test_run_runs_the_stale_nodes_and_each_node_says_its_status(rayfile_path):
     assert status["weighted"] == "stale" and status["group"] == "stale" and status["traced"] == "fresh"
     assert s["values"] is None
     _ok(e, "connect", **{"from": "weighted.weighted", "to": "group.near_uv"})
-    _ok(e, "disconnect", to="group.blue_light_irradiance")
+    _ok(e, "disconnect", to="group.blue_light")
+    assert "group needs blue_light" in _send(e, "run")["error"]       # a hazard is stated, never left out (C-EYE-09)
+    _ok(e, "set", id="group", input="blue_light", value="not applicable")
     s = _ok(e, "run")
     assert s["notice"] == "ran weighted, group" and set(_status(s).values()) == {"fresh"}
     assert _ok(e, "run")["notice"] == "nothing to run: every node is fresh"

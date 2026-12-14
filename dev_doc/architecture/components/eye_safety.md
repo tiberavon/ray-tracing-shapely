@@ -52,6 +52,7 @@ Several decisions below that look like excess caution follow from that.
 | `iec60825_1.py` | Laser: maximum permissible exposure, accessible emission limits for each class, and classification. |
 | `iec62471.py` | Lamp: exposure limits per hazard and risk-group classification. |
 | `radiometry_conversions.py` | Irradiance to radiance and back, given the source's solid angle. |
+| `exposure_from_rays.py` | What an eye sees of a source, measured from the rays that leave it: the irradiance on the pupil, the radiance over each field of view, the apparent size, at each viewing angle, as sums over rays that merge chunk by chunk (`C-EYE-08`). |
 | `result.py` | `LimitResult`: a limit *with* where it came from — equation, region, time regime, unit. |
 
 ## What it produces
@@ -78,6 +79,9 @@ Several decisions below that look like excess caution follow from that.
 | `C-EYE-04` | **Owns** it. The two standards are separate formula families, and neither is reachable without naming it. |
 | `C-EYE-05` | **Relies** on it. The state-machine flow's final result must equal what calling `classify_measurement` directly would give; the flow owns that promise. |
 | `C-EYE-06` | **Owns** it. The lamp standard's retinal-thermal risk-group comparison uses the standard's own table, after a transcription error was found and corrected against it. |
+| `C-EYE-07` | **Owns** it. The lamp standard's blue-light risk-group comparison uses the standard's own table too: a small source is exempt up to 1.0 W/m², not the 0.01 W/m² a duration lookup gave (`KW-EYE-03`). The fixed-eye 0.01 W/m² stays available when the caller asks for it (`blue_light_viewing="fixed_eye"`). |
+| `C-EYE-08` | **Owns** it. An eye's exposure is measured from rays as the lamp standard measures it, chunks add up, and the noise and the collecting assumption are reported with the result. |
+| `C-EYE-09` | **Relied on**. Its measurements (`exposure_from_rays`, `weighted_fraction`, `angle_from_size_distance`) are reached from the graph as measurement blocks; its limits and `classify_measurement` are not, only through the classification flows. |
 
 ## Known gaps, deliberately
 

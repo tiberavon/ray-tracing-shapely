@@ -36,7 +36,8 @@ from ray_tracing_shapely.core.scene_objs import Glass, SingleRay
 from ray_tracing_shapely.core.scene_objs.light_source.beam import Beam
 from ray_tracing_shapely.core.simulator import Simulator
 from ray_tracing_shapely.optical_elements.manufacturing.finishes import (HAZE_TEST_THICKNESS_MM, BulkHaze,
-                                                                       HarveyFinish)
+                                                                       HarveyFinish, LambertianFinish,
+                                                                       TabulatedFinish)
 from ray_tracing_shapely.optical_elements.manufacturing.scatter import tis
 from ray_tracing_shapely.optical_elements.manufacturing.sourced import ManufacturingError
 
@@ -128,3 +129,46 @@ def test_a_scan_with_both_closes_and_names_them():
     kinds = {e.kind for p in sc.paths for e in p.events}
     assert {'scatter', 'haze'} <= kinds
     assert sc.paths[0].events == (Event('slab', '', 'refract'), Event('slab', '', 'refract'))
+
+
+def test_a_lambertian_face_scatters_its_fraction_as_cos_theta_and_loses_nothing():
+    f = LambertianFinish(0.4, transmissive_fraction=0.25, cells=24)
+    w = f.weights(1.0)
+    assert sum(s for _, s in w) == pytest.approx(1.0, abs=1e-12)
+    for (c, s), (a, b) in zip(w, [(x, x + math.pi / 24) for x in [-math.pi / 2 + math.pi * j / 24 for j in range(24)]]):
+        assert s == pytest.approx((math.sin(b) - math.sin(a)) / 2, rel=1e-12)      # intensity cos θ, per cell
+    inside, children, direct = _one_ray(_slab(finish=f))
+    scattered = [s for s in children if s.interaction_type == 'scatter']
+    assert len(direct) == 1 and direct[0].total_brightness == pytest.approx(0.6, rel=1e-12)
+    assert sum(s.total_brightness for s in scattered) == pytest.approx(0.4, rel=1e-12)
+    out = [s for s in scattered if s.p2['x'] > s.p1['x']]                  # the far side: out of the slab
+    assert sum(s.total_brightness for s in out) == pytest.approx(0.4 * 0.25, rel=1e-12)
+    assert sum(s.total_brightness for s in children) == pytest.approx(1.0, abs=1e-12)
+    assert f.profile_scatter() == {"model": "lambertian", "fraction": 0.4, "transmissive_fraction": 0.25}
+    for bad in (dict(fraction=1.5), dict(fraction=0.5, transmissive_fraction=-0.1), dict(fraction=0.5, cells=1)):
+        with pytest.raises(ManufacturingError):
+            LambertianFinish(**bad)
+
+
+def test_a_tabulated_face_follows_its_table(tmp_path):
+    table = tmp_path / "bsdf.csv"
+    rows = ["# theta_i, theta_s, bsdf"]
+    for ti in (0.0, 45.0, 90.0):
+        for ts in range(0, 91, 5):
+            rows.append(f"{ti}, {ts}, {1.0 / math.pi}")                     # a lambertian table
+    table.write_text("\n".join(rows), encoding="utf-8")
+    tab = TabulatedFinish(str(table), 0.4, transmissive_fraction=0.25, cells=24)
+    lam = LambertianFinish(0.4, transmissive_fraction=0.25, cells=24)
+    for (c1, s1), (c2, s2) in zip(tab.weights(0.7), lam.weights(0.7)):
+        assert c1 == c2 and s1 == pytest.approx(s2, rel=2e-3)              # midpoint rule against the exact cell
+    assert tab.profile_scatter() == {"model": "tabulated", "path": str(table), "fraction": 0.4,
+                                     "transmissive_fraction": 0.25}
+    peaked = tmp_path / "peaked.csv"
+    peaked.write_text("\n".join(f"{ti}, {ts}, {1.0 if ts <= 10 else 0.0}" for ti in (0.0, 90.0)
+                                for ts in range(0, 91, 5)), encoding="utf-8")
+    narrow = TabulatedFinish(str(peaked), 1.0, cells=18)
+    assert sum(s for c, s in narrow.weights(1.0) if abs(c) > math.radians(20)) == 0.0   # linear to 0 at 15°
+    bad = tmp_path / "bad.csv"
+    bad.write_text("0, 0, 1\n0, 5, 1\n45, 0, 1\n", encoding="utf-8")
+    with pytest.raises(ManufacturingError, match="full theta_i x theta_s grid"):
+        TabulatedFinish(str(bad), 0.5)

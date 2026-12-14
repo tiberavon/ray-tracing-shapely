@@ -223,7 +223,7 @@ def test_export_and_rebuild_keep_the_exact_asphere(face):
     lens = _PlanoAsphereLens(Scene(), face)
     profile = json.loads(json.dumps(export_profile(lens, symmetry={"kind": "free"}, physical_params={},
                                                    numerical_params={})))
-    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.5"
+    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.6"
     s2 = next(sp for sp in profile["spans"] if sp["short_label"] == "S2")
     assert s2["curve"]["type"] == "asphere" and s2["curve"]["coefficients"] == face["coefficients"]
     assert s2["curve"]["radius"] == face["radius"]                      # None survives JSON as null

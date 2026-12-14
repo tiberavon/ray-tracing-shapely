@@ -116,8 +116,14 @@ class Block:
         return {self.old_names.get(k, k): v for k, v in given.items()}
 
     def needed(self, given: Dict[str, Any]) -> List[str]:
-        """The inputs still to be given before the block can run; for a thing to be given one of two ways, the first's."""
-        out = [p.name for p in self.inputs if p.required and given.get(p.name) is None]
+        """The inputs still to be given before the block can run; for a thing to be given one of two ways, the first's.
+
+        A required input of an optional type given as null is given: null is a value it takes (a flat face's radius),
+        as `_inputs` reads it. The editor never stores a null: clearing an input removes it.
+        """
+        from .types import Optional_  # noqa: PLC0415
+        out = [p.name for p in self.inputs if p.required and given.get(p.name) is None
+               and not (p.name in given and isinstance(p.type, Optional_))]
         if self.either and not any(all(given.get(k) is not None for k in way) for way in self.either):
             begun = max(self.either, key=lambda way: sum(given.get(k) is not None for k in way))      # the first, if none is
             out += [k for k in begun if given.get(k) is None]
@@ -278,7 +284,7 @@ def add_block(b: Block) -> Block:
 
 def _ensure() -> None:
     global _GENERATED
-    from . import chain, crossing, curve_points, economics, evenness, flow_lines, library, pairs, placing, probes, seems_from, sweep, view, which_way, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
+    from . import chain, crossing, curve_points, economics, evenness, eye_safety, flow_lines, library, pairs, placing, probes, seems_from, sweep, view, which_way, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
     library.constructor_blocks(refresh=not _GENERATED)
     pairs.pair_blocks()
     _GENERATED = True

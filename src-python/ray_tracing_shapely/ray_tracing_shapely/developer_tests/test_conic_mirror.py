@@ -207,7 +207,7 @@ def test_a_paraboloid_exports_as_one_conic_span_from_the_axis():
     scene = Scene()
     m = ConicMirror(scene, (5.0, 0.0), (-1.0, 0.0), 40.0, -1.0, semi_diameter=15.0, name="P")
     profile = _sheet([m])
-    assert profile["body"] == "sheet" and profile["schema_version"] == "1.5"
+    assert profile["body"] == "sheet" and profile["schema_version"] == "1.6"
     (span,) = profile["spans"]
     assert span["mechanism"] == "reflect" and span["role"] == "wall"
     assert span["curve"] == {"type": "conic", "vertex": [5.0, 0.0], "axis": [-1.0, 0.0],

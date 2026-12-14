@@ -47,7 +47,12 @@ an even fan of rays all round [assumed]: Schaub's "gross simplification"
 usual specimen; Schaub gives none. A segment is counted where it ends on the
 glass's boundary from inside (a refraction out, or a TIR).
 
-Both are deterministic (no random numbers): a trace repeats. Their rays are
+**A diffusing face, `LambertianFinish`** (a frosted end, a ground diffuser), and **a measured one,
+`TabulatedFinish`** (a BSDF table): a share of each hit leaves as a fan on either side, the rest as from a
+polished face. Each finish says what the 3D bridge builds for it (``profile_scatter``, a span's ``scatter``
+in `C-PROFILE-01`); a Harvey finish does too.
+
+All are deterministic (no random numbers): a trace repeats. Their rays are
 events ``scatter`` and ``haze`` in a path (`analysis.stray`).
 ===============================================================================
 """
@@ -208,6 +213,180 @@ class HarveyFinish:
                     fans.append(out)
         return glass._with_extra_rays(result, ray, fans)
 
+    def profile_scatter(self) -> dict:
+        """The face's ``scatter`` entry in a profile (`C-PROFILE-01`): the bridge's Harvey-Shack lobe."""
+        return {"model": "harvey", "sigma_angstrom": float(self.sigma_angstrom), "l": float(self.l),
+                "s": float(self.s)}
+
+
+def _fan_cells(count: int) -> List[Tuple[float, float, float]]:
+    """Equal-angle cells over (-90, 90) degrees from a normal: (lower, upper, centre) in radians."""
+    edges = [-0.5 * math.pi + math.pi * j / count for j in range(count + 1)]
+    return [(a, b, 0.5 * (a + b)) for a, b in zip(edges[:-1], edges[1:])]
+
+
+class _DiffuseFinish:
+    """What a diffuser's 2D answer shares: ``fraction`` of each hit leaves as a fan, the rest as a polished face.
+
+    The fan replaces Fresnel for the light it carries, as Optiland's ``scatter_fraction`` routes a ray through
+    the BSDF instead of refracting it: ``1 - transmissive_fraction`` of it on the incident side, the rest on
+    the far side, each side's share over ``cells`` equal angles by the subclass's ``weights``.
+    """
+
+    fraction: float
+    transmissive_fraction: float
+    cells: int
+
+    def _check(self) -> None:
+        if not 0.0 <= self.fraction <= 1.0:
+            raise ManufacturingError(f"the scattered fraction is in [0, 1], got {self.fraction!r}")
+        if not 0.0 <= self.transmissive_fraction <= 1.0:
+            raise ManufacturingError(f"the transmissive fraction is in [0, 1], got {self.transmissive_fraction!r}")
+        if self.cells < 2:
+            raise ManufacturingError(f"at least 2 cells a side, got {self.cells!r}")
+
+    def weights(self, cos_i: float) -> List[Tuple[float, float]]:  # pragma: no cover - abstract
+        raise NotImplementedError
+
+    def scatter(self, glass: Any, ray: Any, ray_index: int, incident_point: Any, normal: Any, n1: float,
+                surface_merging_objs: Any, verbose: int = 0) -> Optional[dict]:
+        """The face's answer (the glass's on_ray_incident): a polished face's, scaled by 1 - fraction, plus fans."""
+        px, py = _xy(incident_point)
+        nx, ny = _unit(*_xy(normal))
+        p1, p2 = _xy(ray.p1), _xy(ray.p2)
+        dx, dy = _unit(p2[0] - p1[0], p2[1] - p1[1])
+        cos_i = -(nx * dx + ny * dy)
+        if cos_i < 0:                                     # the normal towards the incident side
+            nx, ny, cos_i = -nx, -ny, -cos_i
+        n_i = getattr(ray, "medium_index", 1.0)
+        n_t = n_i / n1
+        bs, bp = ray.brightness_s, ray.brightness_p
+        keep = 1.0 - self.fraction
+        result = glass.refract(ray, ray_index, incident_point, normal, n1, surface_merging_objs,
+                               getattr(ray, "body_merging_obj", None), verbose=verbose)
+        if result is None:
+            ray.brightness_s *= keep
+            ray.brightness_p *= keep
+        else:
+            for r in result.get("newRays", []):
+                r.brightness_s *= keep
+                r.brightness_p *= keep
+        if self.fraction <= 0.0:
+            return result
+        tx, ty = -ny, nx                                   # along the face
+        threshold = glass.scene.get_min_brightness_threshold()
+        fans = []
+        for side, share, medium in (((nx, ny), 1.0 - self.transmissive_fraction, n_i),
+                                    ((-nx, -ny), self.transmissive_fraction, n_t)):
+            if share <= 0.0:
+                continue
+            for theta, w in self.weights(cos_i):
+                d = (math.sin(theta) * tx + math.cos(theta) * side[0],
+                     math.sin(theta) * ty + math.cos(theta) * side[1])
+                k = self.fraction * share * w
+                out = _ray((px, py), d, bs * k, bp * k, ray, medium, "scatter")
+                if out.brightness_s + out.brightness_p > threshold:
+                    fans.append(out)
+        return glass._with_extra_rays(result, ray, fans)
+
+
+@dataclass(frozen=True)
+class LambertianFinish(_DiffuseFinish):
+    """A frosted (diffusing) face: ``fraction`` of the light that meets it leaves in a lambertian lobe.
+
+    In the section the lobe's intensity goes as cos θ from the normal, the 2D lambertian (a 3D lambertian
+    face's radiant intensity in any plane through its normal); each cell carries its integral, (sin b - sin a) / 2.
+    The bridge builds the same face as Optiland's ``LambertianBSDF`` with this ``scatter_fraction`` and
+    ``transmissive_fraction`` (`C-BRIDGE-24`).
+
+    Attributes:
+        fraction: The share of each hit that scatters (Optiland's ``scatter_fraction``).
+        transmissive_fraction: The share of the scattered light sent to the far side (a ground diffuser's
+            forward half; 0 a diffuse reflector).
+        cells: The fan's rays on each side.
+    """
+
+    fraction: float
+    transmissive_fraction: float = 0.5
+    cells: int = 18
+
+    def __post_init__(self) -> None:
+        self._check()
+
+    def weights(self, cos_i: float) -> List[Tuple[float, float]]:
+        """(θ from the normal, share) per cell, shares summing to 1; the same at every incidence."""
+        return [(c, 0.5 * (math.sin(b) - math.sin(a))) for a, b, c in _fan_cells(self.cells)]
+
+    def profile_scatter(self) -> dict:
+        """The face's ``scatter`` entry in a profile (`C-PROFILE-01`)."""
+        return {"model": "lambertian", "fraction": float(self.fraction),
+                "transmissive_fraction": float(self.transmissive_fraction)}
+
+
+@dataclass(frozen=True)
+class TabulatedFinish(_DiffuseFinish):
+    """A face with a measured BSDF, as Optiland's ``TabulatedBSDF`` reads it: a CSV of theta_i [deg],
+    theta_s [deg], bsdf [1/sr], on a full grid, azimuthally symmetric, θ_s from whichever normal the
+    scattered ray leaves by.
+
+    In the section a cell's share is the integral of bsdf(θ_i, |θ|) cos θ over it, normalised over the
+    side [assumed: the plane through the normal cuts an azimuthally symmetric lobe; a 2D section cannot hold
+    its 3D normalisation, so the table gives the fan's shape and ``fraction`` its power, as for a
+    `HarveyFinish`]. Read once, when the finish is made.
+
+    Attributes:
+        path: The table's file. A relative path is relative to the working folder here and to the profile's
+            folder in the bridge.
+        fraction, transmissive_fraction, cells: As for `LambertianFinish`.
+    """
+
+    path: str
+    fraction: float
+    transmissive_fraction: float = 0.5
+    cells: int = 18
+
+    def __post_init__(self) -> None:
+        self._check()
+        import numpy as np  # noqa: PLC0415
+
+        data = np.loadtxt(str(self.path), delimiter=",", comments="#", ndmin=2)
+        if data.shape[1] != 3:
+            raise ManufacturingError(f"a BSDF table has three columns (theta_i, theta_s, bsdf); "
+                                     f"{self.path} has {data.shape[1]}")
+        ti, ts = np.unique(data[:, 0]), np.unique(data[:, 1])
+        if len(ti) * len(ts) != len(data):
+            raise ManufacturingError(f"{self.path}: the table is not a full theta_i x theta_s grid")
+        order = np.lexsort((data[:, 1], data[:, 0]))
+        object.__setattr__(self, "_grid", (ti, ts, data[order, 2].reshape(len(ti), len(ts))))
+
+    def bsdf(self, theta_i_deg: float, theta_s_deg: float) -> float:
+        """The table's value, bilinear in its grid, 0 outside it (as Optiland's interpolator)."""
+        import numpy as np  # noqa: PLC0415
+
+        ti, ts, grid = self._grid
+        if not (ti[0] <= theta_i_deg <= ti[-1] and ts[0] <= theta_s_deg <= ts[-1]):
+            return 0.0
+        row = np.array([np.interp(theta_s_deg, ts, grid[k]) for k in range(len(ti))])
+        return float(np.interp(theta_i_deg, ti, row)) if len(ti) > 1 else float(row[0])
+
+    def weights(self, cos_i: float) -> List[Tuple[float, float]]:
+        """(θ from the normal, share) per cell at this incidence, summing to 1 (all zero: an even fan)."""
+        theta_i = math.degrees(math.acos(max(-1.0, min(1.0, cos_i))))
+        out = []
+        for a, b, c in _fan_cells(self.cells):
+            m = 8
+            xs = [a + (b - a) * (j + 0.5) / m for j in range(m)]
+            out.append((c, sum(self.bsdf(theta_i, abs(math.degrees(x))) * math.cos(x) for x in xs) * (b - a) / m))
+        total = sum(w for _, w in out)
+        if total <= 0.0:
+            return [(c, 1.0 / len(out)) for c, _ in out]
+        return [(c, w / total) for c, w in out]
+
+    def profile_scatter(self) -> dict:
+        """The face's ``scatter`` entry in a profile (`C-PROFILE-01`)."""
+        return {"model": "tabulated", "path": str(self.path), "fraction": float(self.fraction),
+                "transmissive_fraction": float(self.transmissive_fraction)}
+
 
 @dataclass(frozen=True)
 class BulkHaze:
@@ -257,4 +436,4 @@ class BulkHaze:
                 for j in range(self.rays)]
 
 
-__all__ = ["BulkHaze", "HAZE_TEST_THICKNESS_MM", "HarveyFinish"]
+__all__ = ["BulkHaze", "HAZE_TEST_THICKNESS_MM", "HarveyFinish", "LambertianFinish", "TabulatedFinish"]

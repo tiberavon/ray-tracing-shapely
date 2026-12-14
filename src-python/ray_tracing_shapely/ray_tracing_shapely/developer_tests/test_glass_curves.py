@@ -249,7 +249,7 @@ def test_moving_rotating_and_scaling_carry_the_curve():
 def test_export_and_rebuild_keep_the_exact_curve(knots):
     lens = _PlanoAsphere(Scene(), spline_knots=knots)
     profile = export_profile(lens, symmetry={"kind": "free"}, physical_params={}, numerical_params={})
-    assert profile["schema_version"] == "1.5"
+    assert profile["schema_version"] == "1.6"
     s2 = next(sp for sp in profile["spans"] if sp["short_label"] == "S2")
     assert s2["curve"]["type"] == ("spline" if knots else "conic")
     assert s2["index_end"] - s2["index_start"] == profile["construction_params"]["numerical_params"]["curve_samples"]

@@ -183,7 +183,7 @@ def test_straight_prism_edges_are_unchanged():
 def test_extrude_export_samples_each_arc_on_its_curve():
     lens = _singlet()
     profile = _extrude(lens)
-    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.5"
+    assert profile["schema_version"] == PROFILE_SCHEMA_VERSION == "1.6"
     assert profile["body"] == "solid"
     assert profile["construction_params"]["numerical_params"]["curve_samples"] == DEFAULT_CURVE_SAMPLES
     poly = glass_to_polygon(lens)

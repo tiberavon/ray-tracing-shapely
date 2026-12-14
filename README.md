@@ -56,7 +56,9 @@ can be queried, stored and compared with other runs.
   drawn as radiation patterns and sliced into the 2D plane, with the share of light the slice cannot carry.
 - **Light on a plane.** Irradiance maps and 2D line profiles.
 - **Radiometry and eye safety.** Unit-checked quantities; exposure limits for IEC 60825-1 (lasers) and IEC 62471
-  (lamps and LEDs), implemented as state machines.
+  (lamps and LEDs), implemented as state machines. Blue light is checked against IEC 62471's Table 6.1, each
+  risk group over its own field of view, with the fixed-eye limit as a stated choice; the eye's exposure is
+  measured from a trace's rays.
 - **Agentic tools.** The query layer as tools for a language model over MCP, sharing the notebook's kernel. Several
   runs are held as named contexts; saved runs are reloaded by reference. Every ray segment of a run is a row in a
   database the tools read with SQL. Other packages register their own tools beside the core's.
@@ -255,8 +257,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 540 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **500
+Of this distribution's 547 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **507
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

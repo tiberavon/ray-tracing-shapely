@@ -41,6 +41,7 @@ pytest.importorskip("pint")
 
 from ray_tracing_shapely.blocks import agentic as tools  # noqa: E402
 from ray_tracing_shapely.blocks import run_block  # noqa: E402
+from ray_tracing_shapely.developer_tests.test_graph import OTHER_HAZARDS, without_run  # noqa: E402
 
 SPECTRUM = [(400.0, 0.0), (450.0, 1.0), (500.0, 0.2), (550.0, 0.6), (650.0, 0.3), (750.0, 0.0)]
 DETECTOR = {"p1": [80, -40], "p2": [80, 40], "irradMap": True, "binSize": "10 mm", "name": "det"}
@@ -88,8 +89,8 @@ def _drive_chain(call, rayfile_path):
                                           "detector_length": "80 mm"}, "irradiance")
     weighted = _out(call, "hazard_weighted", {"irradiance": {"ref": irr["ref"]}, "rayfile": rayfile_path,
                                               "hazard": "blue_light"}, "weighted")
-    group = _out(call, "classify_iec62471", {"alpha": "5 mrad", "blue_light_irradiance": {"ref": weighted["ref"]}},
-                 "classification")
+    group = _out(call, "classify_iec62471", {"alpha": "5 mrad", "blue_light": {"ref": weighted["ref"]},
+                                             **OTHER_HAZARDS}, "classification")
     return {"source": src, "scene": scene, "trace": trace, "reading": reading, "irradiance": irr,
             "weighted": weighted, "classification": group}
 
@@ -114,8 +115,8 @@ def test_the_chain_through_the_tools_equals_the_blocks(rayfile_path, tmp_path):
     weighted = run_block("hazard_weighted", {"irradiance": irr, "rayfile": rayfile_path,
                                              "hazard": "blue_light"})["weighted"]
     assert got["weighted"]["value"] == weighted
-    group = run_block("classify_iec62471", {"alpha": "5 mrad", "blue_light_irradiance": weighted})
-    assert got["classification"]["value"] == group["classification"]
+    group = run_block("classify_iec62471", {"alpha": "5 mrad", "blue_light": weighted, **OTHER_HAZARDS})
+    assert without_run(got["classification"]["value"]) == without_run(group["classification"])
 
 
 def test_long_values_are_summarised_and_unsaved_traces_kept(rayfile_path):

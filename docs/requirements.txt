@@ -2,7 +2,9 @@ sphinx>=8
 # MyST markdown, and notebooks rendered with the outputs they were stored with (never executed
 # here: the validation section shows the release run's outputs). It brings myst-parser.
 myst-nb>=1.1
-furo
+# docs/_ext/fast_nav.py reproduces this Furo's navigation tree (checked byte for byte by
+# dev_doc/tools/docs_fast_nav_check.py); another Furo builds its own, slowly, until checked.
+furo==2025.12.19
 sphinx-design
 # The package itself, for autodoc.
 #

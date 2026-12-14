@@ -109,7 +109,9 @@ caught, precisely the failure mode dimensional checking exists to catch.
 
 from __future__ import annotations
 
-from typing import Optional
+import math
+
+from typing import Any, Mapping, Optional
 
 from .angular_subtense import ALPHA_MAX_RAD, ALPHA_MIN_IEC62471_RAD, clip_alpha
 from .result import LimitResult
@@ -152,6 +154,8 @@ _BROADBAND_WAVELENGTH_SENTINEL: float = 0.0
 #: `_retinal_thermal_classification_limit_w_m2_sr` and the correction note
 #: on `classify_measurement` below (`C-EYE-06`; fixed against IEC 62471's
 #: own Table 6.1, not just this Directive guide's paraphrase of it).
+#: `blue` is used through `blue_light_classification_limit`, which overrides
+#: one cell, the Exempt limit for a small source (`C-EYE-07`).
 _RISK_GROUP_DURATIONS_S = {
     'Exempt': {'uv': 28800.0, 'near_uv': 1000.0, 'blue': 10000.0, 'ir': 1000.0},
     'RG1': {'uv': 10000.0, 'near_uv': 300.0, 'blue': 100.0, 'ir': 100.0},
@@ -283,6 +287,148 @@ def retinal_thermal_classification_limit(group: str, alpha_rad: float) -> LimitR
     raise ValueError(f"Unknown risk group: {group!r}")
 
 
+#: IEC 62471 Table 6.1, blue light from a small source (alpha < 11 mrad),
+#: Exempt group: E_B <= 1.0 W/m^2 (IEC 62471:2006 Table 6.1; Eq. 4.7b,
+#: t > 100 s). `C-EYE-07`.
+_BLUE_LIGHT_SMALL_SOURCE_EXEMPT_W_M2 = 1.0
+
+#: The two viewing conditions a small source's blue light can be classified under (`C-EYE-07`).
+#: ``"table_6_1"``: IEC 62471 Table 6.1, the risk-group classification (eye movements
+#: spread the image past 100 s; Exempt 1.0 W/m^2). ``"fixed_eye"``: an eye held still, as in
+#: ophthalmic instruments or surgery (IEC 62471 Note 2 to 4.3.4; Directive 2006/25/EC Annex I
+#: (e)/(f)): Exempt 0.01 W/m^2, `mpe_blue_light` at 10 000 s. Only that one cell differs.
+BLUE_LIGHT_VIEWINGS = ("table_6_1", "fixed_eye")
+
+
+def check_blue_light_viewing(viewing: str) -> str:
+    """`viewing` if it is one of `BLUE_LIGHT_VIEWINGS`, else a `ValueError` naming them."""
+    if viewing not in BLUE_LIGHT_VIEWINGS:
+        raise ValueError(f"blue-light viewing must be one of {list(BLUE_LIGHT_VIEWINGS)}, got {viewing!r}")
+    return viewing
+
+
+def blue_light_classification_limit(group: str, alpha_rad: float, viewing: str = "table_6_1") -> LimitResult:
+    """The blue-light limit `classify_measurement` checks a risk group against, as IEC 62471's
+    Table 6.1 states it (`C-EYE-07`), or for an eye held still when asked.
+
+    **The viewing condition (`C-EYE-07`).** ``viewing="table_6_1"`` (the default) is the
+    classification Table 6.1 describes. ``viewing="fixed_eye"`` is for a use where the eye is
+    held still on the source (ophthalmic instruments, surgery): IEC 62471 Note 2 to 4.3.4 and the
+    Directive's indices (e)/(f) keep 0.01 W/m^2 for it. The two differ in one cell only, a small
+    source's Exempt limit; for a large source, and for RG1 and RG2, `viewing` changes nothing.
+    Choosing it is a judgement about how the real source is used, so the flow asks for it
+    rather than assuming it.
+
+    **Correction (`C-EYE-07`, `KW-EYE-03`), the same kind as `C-EYE-06`.**
+    `classify_measurement` used to call `mpe_blue_light` at each group's reference duration
+    (`_RISK_GROUP_DURATIONS_S`). That gives Table 6.1's value for every cell but one. Small
+    source, Exempt: `mpe_blue_light(10000 s)` follows Directive 2006/25/EC Annex I (e)/(f),
+    E_B = 100/t up to 10 000 s, and returns 0.01 W/m^2. Table 6.1 gives **1.0 W/m^2**,
+    the value of Eq. 4.7b (E_B <= 1 W/m^2 for t > 100 s). IEC 62471 keeps 0.01 W/m^2 for an eye
+    held still (ophthalmic instruments, surgery; Note 2 to 4.3.4), which classification does not
+    assume. A small source was therefore judged against an Exempt limit 100 times too strict.
+
+    | Risk group | alpha >= 11 mrad, L_B, W/(m^2*sr) | alpha < 11 mrad, E_B, W/m^2 |
+    |---|---|---|
+    | Exempt | 100 | **1.0** (was 0.01) |
+    | RG1    | 10 000 | 1.0 |
+    | RG2    | 4 000 000 | 400 |
+
+    Every cell except the corrected one is still `mpe_blue_light` at the group's reference
+    duration, so the two cannot drift apart. They are checked against the table in
+    `test_eye_safety.py`. `mpe_blue_light` itself is unchanged: as an exposure limit it is the
+    Directive's.
+
+    Args:
+        group: One of `"Exempt"`, `"RG1"`, `"RG2"`.
+        alpha_rad: Angular subtense of the apparent source, in radians.
+        viewing: One of `BLUE_LIGHT_VIEWINGS`.
+
+    Returns:
+        A `LimitResult`: W/(m^2*sr) for a large source, W/m^2 for a small one. Under
+        ``"fixed_eye"`` a small source's Exempt limit is `mpe_blue_light(10000 s)`'s own result,
+        0.01 W/m^2, its notes saying so.
+
+    Raises:
+        ValueError: If `group` is not one of the three above, `alpha_rad` is negative, or
+            `viewing` is not one of `BLUE_LIGHT_VIEWINGS`.
+    """
+    if group not in _RISK_GROUP_DURATIONS_S:
+        raise ValueError(f"Unknown risk group: {group!r}")
+    check_blue_light_viewing(viewing)
+    limit = mpe_blue_light(_RISK_GROUP_DURATIONS_S[group]['blue'], alpha_rad)
+    if group == "Exempt" and alpha_rad < _ALPHA_BLUE_LIGHT_BOUNDARY_RAD and viewing == "fixed_eye":
+        return LimitResult(
+            value=limit.value, unit=limit.unit, wavelength_nm=limit.wavelength_nm,
+            duration_s=limit.duration_s, alpha_rad=limit.alpha_rad, region=limit.region,
+            time_regime="Exempt classification, eye held still (t = 10 000 s)",
+            equation="IEC 62471 Note 2 to 4.3.4; Directive 2006/25/EC Annex I (e)/(f)",
+            factors=dict(limit.factors),
+            notes="B(lambda)-weighted, 300-700 nm. small source (alpha < 11 mrad): irradiance limit E_B. "
+                  "Fixed-eye viewing, asked for by the caller: the dose 100 J/m^2 held on one 11 mrad "
+                  "patch for 10 000 s, not Table 6.1's 1.0 W/m^2 (C-EYE-07).",
+        )
+    if group == "Exempt" and alpha_rad < _ALPHA_BLUE_LIGHT_BOUNDARY_RAD:
+        return LimitResult(
+            value=_BLUE_LIGHT_SMALL_SOURCE_EXEMPT_W_M2,
+            unit="W/m^2",
+            wavelength_nm=limit.wavelength_nm,
+            duration_s=limit.duration_s,
+            alpha_rad=alpha_rad,
+            region="blue_light",
+            time_regime="Exempt classification (t > 100 s)",
+            equation="IEC 62471 Table 6.1 (Eq. 4.7b)",
+            factors={},
+            notes="B(lambda)-weighted, 300-700 nm. small source (alpha < 11 mrad): irradiance limit E_B. "
+                  "Table 6.1's Exempt value, not mpe_blue_light(10000 s)'s 0.01 W/m^2, which is the "
+                  "Directive's and IEC 62471 Note 2's limit for a stabilised eye (C-EYE-07).",
+        )
+    return limit
+
+
+def blue_light_field_of_view_rad(group: str) -> float:
+    """The field of view a large source's blue-light radiance is averaged over for a risk group (`C-EYE-07`).
+
+    IEC 62471 Sec. 4.2.2: for the blue-light hazard alpha_eff is 0.011 rad for times up to 100 s, grows as
+    0.011 * sqrt(t / 100) to 0.1 rad at 10 000 s, and the footnote to Table 6.1 gives 0.1 rad for the
+    Exempt group (10 000 s). So: Exempt 0.1 rad, RG1 (100 s) and RG2 (0.25 s) 0.011 rad. Not
+    `alpha_eff_iec62471`'s value at 0.25 s (1.7 mrad), which is the retinal-thermal field.
+
+    Raises:
+        ValueError: An unknown group.
+    """
+    if group not in _RISK_GROUP_DURATIONS_S:
+        raise ValueError(f"Unknown risk group: {group!r}")
+    t = _RISK_GROUP_DURATIONS_S[group]['blue']
+    if t >= 10000.0:
+        return ALPHA_MAX_RAD
+    return max(0.011, 0.011 * math.sqrt(t / 100.0))
+
+
+def blue_light_value_for_group(value: Any, group: str, alpha_rad: float) -> float:
+    """The blue-light value a risk group is checked with: ``value`` itself, or, for a large source given
+    per field of view (``{field_rad: radiance}``), the radiance over that group's field
+    (`blue_light_field_of_view_rad`).
+
+    A single radiance is checked against every group, as measured: one taken over 11 mrad is then
+    conservative for Exempt, one taken over 100 mrad is not for RG1 and RG2.
+
+    Raises:
+        ValueError: Per field of view for a small source (its blue light is one irradiance), or without
+            the group's field.
+    """
+    if not isinstance(value, Mapping):
+        return float(value)
+    if alpha_rad < _ALPHA_BLUE_LIGHT_BOUNDARY_RAD:
+        raise ValueError("a small source's blue light is one irradiance E_B, not a radiance per field of view")
+    want = blue_light_field_of_view_rad(group)
+    for k, v in value.items():
+        if math.isclose(float(k), want, rel_tol=1e-6):
+            return float(v)
+    raise ValueError(f"blue light given per field of view needs the {want * 1e3:g} mrad field for {group}; "
+                     f"given: {sorted(round(float(k) * 1e3, 3) for k in value)} mrad")
+
+
 def risk_group_reference_duration_s(group: str, hazard: str) -> float:
     """Public read access to `_RISK_GROUP_DURATIONS_S`, for the
     per-group comparison-explanation states in `eye_safety_classification_
@@ -399,6 +545,11 @@ def mpe_blue_light(duration_s: float, alpha_rad: float) -> LimitResult:
     - `alpha_rad < 0.011` (small source, index e/f): irradiance limit
       `E_B = 100/duration_s` W/m^2 for `duration_s <= 10000 s`, else
       `0.01` W/m^2.
+
+    That small-source branch is the Directive's. IEC 62471's Eq. 4.7 differs above 100 s
+    (E_B <= 1 W/m^2 for t > 100 s, Eq. 4.7b); it keeps 0.01 W/m^2 only for an eye held still
+    (Note 2 to 4.3.4). Risk-group classification uses Table 6.1 through
+    `blue_light_classification_limit` (`C-EYE-07`), not this function at a group's duration.
 
     Args:
         duration_s: Exposure duration, in seconds. Must be positive.
@@ -659,9 +810,10 @@ def classify_measurement(
     *,
     e_eff_w_m2: Optional[float] = None,
     e_uva_w_m2: Optional[float] = None,
-    blue_light_value: Optional[float] = None,
+    blue_light_value: Optional[Any] = None,
     l_r_w_m2_sr: Optional[float] = None,
     e_ir_w_m2: Optional[float] = None,
+    blue_light_viewing: str = "table_6_1",
 ) -> str:
     """Risk-group classification: Exempt, RG1, RG2, or RG3.
 
@@ -691,6 +843,10 @@ def classify_measurement(
     against IEC 62471's own Table 6.1): Exempt and RG1 share the *same* limit, and all three
     groups' limits are radiance-typed (W/(m^2*sr)), never a dose.
 
+    **Blue light is read from Table 6.1 too** (`blue_light_classification_limit`,
+    `C-EYE-07`): for a small source, Exempt's limit is 1.0 W/m^2, not the
+    0.01 W/m^2 that `mpe_blue_light` gives at Exempt's 10 000 s.
+
     Args:
         alpha_rad: Angular subtense of the apparent source, in radians --
             needed to evaluate `blue_light_value`/`l_r_w_m2_sr` against
@@ -701,15 +857,25 @@ def classify_measurement(
         blue_light_value: Measured blue-light quantity -- radiance in
             W/(m^2*sr) if `alpha_rad >= 0.011`, irradiance in W/m^2
             otherwise (matching `mpe_blue_light`'s own dispatch) -- or
-            `None`.
+            `None`. For a large source it may be given per field of view,
+            ``{0.1: L_100, 0.011: L_11}`` (radians): each group is then
+            checked with the radiance over its own field
+            (`blue_light_field_of_view_rad`, `blue_light_value_for_group`).
         l_r_w_m2_sr: Measured R(lambda)-weighted retinal radiance, in
             W/(m^2*sr), or `None`.
         e_ir_w_m2: Measured IR (cornea/lens) irradiance, in W/m^2, or
             `None`.
+        blue_light_viewing: One of `BLUE_LIGHT_VIEWINGS`, passed to
+            `blue_light_classification_limit`. ``"fixed_eye"`` changes only a
+            small source's Exempt limit (0.01 instead of 1.0 W/m^2).
 
     Returns:
         One of `"Exempt"`, `"RG1"`, `"RG2"`, `"RG3"`.
+
+    Raises:
+        ValueError: If `blue_light_viewing` is not one of `BLUE_LIGHT_VIEWINGS`.
     """
+    check_blue_light_viewing(blue_light_viewing)
     for group in ("Exempt", "RG1", "RG2"):
         durations = _RISK_GROUP_DURATIONS_S[group]
         ok = True
@@ -718,7 +884,8 @@ def classify_measurement(
         if e_uva_w_m2 is not None:
             ok = ok and e_uva_w_m2 <= mpe_near_uv(durations["near_uv"]).value
         if blue_light_value is not None:
-            ok = ok and blue_light_value <= mpe_blue_light(durations["blue"], alpha_rad).value
+            ok = ok and blue_light_value_for_group(blue_light_value, group, alpha_rad) <= \
+                blue_light_classification_limit(group, alpha_rad, blue_light_viewing).value
         if l_r_w_m2_sr is not None:
             ok = ok and l_r_w_m2_sr <= _retinal_thermal_classification_limit_w_m2_sr(group, alpha_rad)
         if e_ir_w_m2 is not None:

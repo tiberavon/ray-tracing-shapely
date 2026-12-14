@@ -60,6 +60,28 @@ digest it had when written, and how its 2D section is sliced (the limit on
 h, and the share and number of rays it keeps). The file itself is not in
 the profile; a relative path is relative to the profile's folder.
 
+Schema 1.6: a span may say how its face scatters, as ``scatter``: None (a
+polished face) or ``{"model": "lambertian", "fraction", "transmissive_fraction"}``,
+``{"model": "harvey", "sigma_angstrom", "l", "s"}`` or ``{"model": "tabulated",
+"path", "fraction", "transmissive_fraction"}`` (a measured BSDF's table; a relative
+path is relative to the profile's folder). It is the edge's finish
+(``BasePrism.set_finish``) when the finish says what it is (``profile_scatter``:
+``manufacturing.finishes``); a named finish (``"ground"``, ``"black"``, ``"ar"``) is
+2D only and leaves ``scatter`` None. Every span has the key from 1.6 on. A
+solid's profile also names its spans with no mechanism, ``unset_mechanisms``
+(each builds in 3D as an absorbing face). From 1.6 the element need not be a
+BasePrism: a ``Glass``, a ``CurvedGlass`` or any object with a path exports,
+its labels and mechanisms given by the caller where it has none.
+Also from 1.6, ``symmetry.kind = "sweep"``: a round pipe, its circular
+section (``"section": "circle"``, ``diameter``, the last run's
+``end_diameter`` or None) swept along a centre line of straight runs and
+circular arcs (``centre_line = {"start", "direction", "segments"}``, each
+segment ``["line", length]`` or ``["arc", radius, angle_deg]``, positive
+angles turning left), its tip revolved about the last run's axis. ``walls``
+names the span label of each segment's wall in order, ``input`` the input
+face's, ``tip`` the tip's. The points and spans are the whole outline, as for
+``"free"`` (`light_pipe.LightPipe.sweep_symmetry`).
+
 ``fit`` (reserved until 1.5): for spans built from a measurement, a record
 per span label, ``{"spans": {label: record}}`` (lenses.profile_scan:
 the scan and its digest, the model the span holds, the fitted surface, the
@@ -118,7 +140,7 @@ from ..roles import Role, Mechanism
 if TYPE_CHECKING:
     from .base_prism import BasePrism
 
-PROFILE_SCHEMA_VERSION = "1.5"
+PROFILE_SCHEMA_VERSION = "1.6"
 
 #: Samples per curved span unless the caller says otherwise. Descriptor and
 #: samples come from the same formula, so a fixed count and fixed tolerances
@@ -377,8 +399,102 @@ def _declared_symmetry(objs: Sequence[Any], what: str) -> Dict[str, Any]:
     return gens[0].to_profile()
 
 
+def _span_label(element: Any, index: int, labels: Any = None) -> Tuple[Optional[str], Optional[str]]:
+    """A span's (short, long) label: the caller's ``labels``, else the element's functional label, else, for an
+    element that has none (a plain ``Glass``), ``("S<i>", "edge <i>")``."""
+    if labels is not None:
+        try:
+            given = labels[index]
+        except (IndexError, KeyError):
+            raise ValueError(f"labels has no entry for span {index}") from None
+        return (given, given) if isinstance(given, str) else (given[0], given[1])
+    get = getattr(element, "get_functional_label", None)
+    if get is None:
+        return (f"S{index}", f"edge {index}")
+    return get(index) or (None, None)
+
+
+def span_scatters(element: Any, labels: Any = None) -> Dict[str, Dict[str, Any]]:
+    """Each labelled edge's ``scatter`` entry, from its finish: {short label: entry}.
+
+    An edge whose finish says what it is (``profile_scatter``) gives that; a polished edge or a named
+    finish gives nothing. Edges sharing a label must agree.
+
+    Raises:
+        ValueError: Two edges with one label and different entries.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    finish_of = getattr(element, "edge_finish", None)
+    if finish_of is None:
+        return out
+    for sp in glass_spans(getattr(element, "path", None) or []):
+        label = _span_label(element, sp.index, labels)[0]
+        finish = finish_of(sp.path_indices[0])
+        entry = finish.profile_scatter() if hasattr(finish, "profile_scatter") else None
+        if label is None or entry is None:
+            continue
+        if label in out and out[label] != entry:
+            raise ValueError(f"edges labelled {label!r} have different finishes: {out[label]} and {entry}")
+        out[label] = entry
+    return out
+
+
+def _checked_mechanisms(mechanisms: Any) -> Any:
+    """``mechanisms`` as a Mechanism (one for all) or {label: Mechanism}; None stays None."""
+    if mechanisms is None:
+        return None
+    allowed = {m.value: m for m in Mechanism}
+
+    def one(value: Any, where: str) -> Mechanism:
+        if isinstance(value, Mechanism):
+            return value
+        if value not in allowed:
+            raise ValueError(f"mechanisms{where}: {value!r} is not one of {sorted(allowed)}")
+        return allowed[value]
+
+    if isinstance(mechanisms, (str, Mechanism)):
+        return one(mechanisms, "")
+    return {label: one(v, f"[{label!r}]") for label, v in dict(mechanisms).items()}
+
+
+def _checked_sweep(symmetry: Dict[str, Any], prism: Any, labels: Any) -> Dict[str, Any]:
+    """A ``"sweep"`` symmetry checked and normalised: its circle, its centre line (walked, so a bend not wider
+    than the pipe is refused here), and its labels, each one of the outline's."""
+    from ..light_pipe import walk_centre_line  # noqa: PLC0415
+
+    missing = [k for k in ("section", "diameter", "centre_line", "walls", "input", "tip") if k not in symmetry]
+    if missing:
+        raise ValueError(f"symmetry kind='sweep' is missing required key(s): {missing}")
+    if symmetry["section"] != "circle":
+        raise ValueError(f"a sweep's section is 'circle', got {symmetry['section']!r}")
+    diameter = float(symmetry["diameter"])
+    end = symmetry.get("end_diameter")
+    line = symmetry["centre_line"]
+    try:
+        segments = [[str(sg[0]), *map(float, sg[1:])] for sg in line["segments"]]
+        start, direction = [float(v) for v in line["start"]], [float(v) for v in line["direction"]]
+    except (TypeError, KeyError, IndexError, ValueError):
+        raise ValueError("a sweep's centre_line is {'start': [a, b], 'direction': [ux, uy], 'segments': "
+                         f"[['line', L] | ['arc', R, deg], ...]}}, got {line!r}") from None
+    walk_centre_line(start, direction, segments, diameter / 2.0)
+    if end is not None and (float(end) <= 0.0 or segments[-1][0] != "line"):
+        raise ValueError(f"a sweep's end_diameter is positive and on a straight last segment, got {end!r}")
+    walls, tip = [str(w) for w in symmetry["walls"]], [str(t) for t in symmetry["tip"]]
+    if len(walls) != len(segments):
+        raise ValueError(f"a sweep names one wall per segment: {len(segments)} segments, walls {walls}")
+    known = {_span_label(prism, sp.index, labels)[0] for sp in glass_spans(prism.path)}
+    unknown = [lab for lab in [*walls, str(symmetry["input"]), *tip] if lab not in known]
+    if unknown or not tip:
+        raise ValueError(f"a sweep's labels must be the outline's, and name a tip: {unknown or 'no tip'} "
+                         f"(the outline has {sorted(known)})")
+    return {"kind": "sweep", "section": "circle", "diameter": diameter,
+            "end_diameter": None if end is None else float(end),
+            "centre_line": {"start": start, "direction": direction, "segments": segments},
+            "walls": walls, "input": str(symmetry["input"]), "tip": tip}
+
+
 def export_profile(
-    prism: "BasePrism",
+    prism: "Any",
     *,
     symmetry: Optional[Dict[str, Any]] = None,
     physical_params: Dict[str, Any],
@@ -387,27 +503,38 @@ def export_profile(
     symmetry_tol: float = DEFAULT_SYMMETRY_TOL,
     sources: Optional[Sequence[Dict[str, Any]]] = None,
     fit: Optional[Dict[str, Dict[str, Any]]] = None,
+    labels: Optional[Any] = None,
+    mechanisms: Optional[Any] = None,
 ) -> Dict[str, Any]:
-    """Export a BasePrism as a profile.json-shaped dict (schema ``PROFILE_SCHEMA_VERSION``).
+    """Export a glass outline as a profile.json-shaped dict (schema ``PROFILE_SCHEMA_VERSION``).
 
     Args:
-        prism: A BasePrism instance with a populated ``path`` (i.e. one
-            that has already been constructed -- ``_compute_path()`` has
-            run) and Role-tagged ``_edge_roles`` (3-tuples; a 2-tuple edge
-            role has no Role and is exported with ``role: null``, loud
-            rather than guessed). Its outline is walked by span
-            (``BasePrism.spans``): a straight edge or a whole arc.
+        prism: The element: a BasePrism, a plain ``Glass`` or ``CurvedGlass``, or any
+            object with a counter-clockwise ``path`` (the glass path format: points,
+            ``arc`` marking an arc's through-point). A BasePrism brings its
+            functional labels, Role-tagged ``_edge_roles`` (3-tuples; a 2-tuple
+            edge role has no Role and is exported with ``role: null``, loud
+            rather than guessed) and mechanisms; an object without
+            ``get_functional_label`` gets the labels ``S0, S1, ...`` (or
+            ``labels``), and one without ``get_edge_role`` the role null. It must
+            be constructed (its path populated). Its outline is walked by span
+            (``core.glass_spans``): a straight edge or a whole arc. An edge's
+            finish (``edge_finish``) gives its span's ``scatter``.
         symmetry: The C-PROFILE-01 symmetry declaration, or None for the
             generator declared on the element (`generators.declare`; refused,
             naming what it offers, when none is). Given, it overrides the
-            declared one. Must have ``"kind"`` in ``{"extrude", "revolve", "free"}``. For
+            declared one. Must have ``"kind"`` in ``{"extrude", "revolve", "sweep", "free"}``. For
             ``"extrude"``, the kind alone is under-specified, so also
             required: ``"plane_axes"`` (which two
             world axes realise the 2D (x, y) plane, e.g. ``["x", "z"]``),
             ``"extrude_axis"`` (the third world axis), and ``"length"``.
             For ``"revolve"``, required: ``"axis"`` as
             ``{"point": [a, b], "direction": [ux, uy]}``; only the
-            half-section left of the axis direction is exported.
+            half-section left of the axis direction is exported. For
+            ``"sweep"``, required: ``"section"`` ("circle"), ``"diameter"``,
+            ``"centre_line"``, ``"walls"`` (one label per segment, each a label
+            of the outline), ``"input"`` and ``"tip"``; the whole outline is
+            exported.
         physical_params: Design-physical parameters (indices, angles,
             etendue, ...) -- the ``physical_params`` half of the
             physical/numerical split ``persist_run_artifacts`` already
@@ -430,11 +557,19 @@ def export_profile(
             label (``lenses.profile_scan.fit_record``: the scan, the model,
             the fitted surface, the residual), written to ``fit`` as
             ``{"spans": {label: record}}``. None writes None.
+        labels: Each span's label, by span index (a list, or a dict): a short
+            label, or (short, long). Replaces the element's own.
+        mechanisms: The mechanism of spans that declare none: one of
+            ``"refract"``, ``"tir"``, ``"reflect"`` for all of them (``"refract"``:
+            bare glass, as the 2D engine traces an edge with no finish), or a
+            dict {short label: mechanism}. A span with no mechanism builds in 3D
+            as an absorbing face; the result's ``unset_mechanisms`` names them.
 
     Returns:
         A JSON-serializable dict matching C-PROFILE-01's target shape:
         ``schema_version``, ``points``, ``normals``, ``spans`` (each with a
-        ``curve``), ``symmetry``, ``body``, ``construction_params``, ``sources``, ``fit``
+        ``curve`` and a ``scatter``), ``symmetry``, ``body``, ``construction_params``,
+        ``sources``, ``unset_mechanisms`` (the labels of spans with no mechanism), ``fit``
         (always ``None`` from the 2D side -- filled in later by whatever 3D
         tool fits this profile, per C-PROFILE-01's own note).
 
@@ -456,9 +591,9 @@ def export_profile(
         symmetry = _declared_symmetry([prism], f"{type(prism).__name__} {getattr(prism, 'name', None)!r}")
 
     kind = symmetry.get("kind")
-    if kind not in ("extrude", "revolve", "free"):
+    if kind not in ("extrude", "revolve", "sweep", "free"):
         raise ValueError(
-            f"symmetry['kind'] must be 'extrude', 'revolve', or 'free', got {kind!r}."
+            f"symmetry['kind'] must be 'extrude', 'revolve', 'sweep' or 'free', got {kind!r}."
         )
     if kind == "extrude":
         missing = [k for k in ("plane_axes", "extrude_axis", "length") if k not in symmetry]
@@ -491,7 +626,12 @@ def export_profile(
         pieces = _half_section(full, point, direction, symmetry_tol)
         symmetry_out["axis"] = {"point": list(point), "direction": list(direction)}
 
-    edge_mechanisms = getattr(prism, "_edge_mechanisms", {})
+    if kind == "sweep":
+        symmetry_out = _checked_sweep(symmetry, prism, labels)
+
+    edge_mechanisms = dict(getattr(prism, "_edge_mechanisms", {}) or {})
+    scatters = span_scatters(prism, labels)
+    fill = _checked_mechanisms(mechanisms)
 
     points: List[List[float]] = []
     normals: List[List[float]] = []
@@ -510,9 +650,11 @@ def export_profile(
         normals.extend([n[0], n[1]] for n in sample_normals)
         index_end = len(points)
 
-        short_label, long_label = prism.get_functional_label(piece.index) or (None, None)
-        role: Optional[Role] = prism.get_edge_role(piece.index)
+        short_label, long_label = _span_label(prism, piece.index, labels)
+        role: Optional[Role] = prism.get_edge_role(piece.index) if hasattr(prism, "get_edge_role") else None
         mechanism: Optional[Mechanism] = edge_mechanisms.get(short_label)
+        if mechanism is None and fill is not None:
+            mechanism = fill if isinstance(fill, Mechanism) else fill.get(short_label)
 
         spans.append(
             {
@@ -523,6 +665,7 @@ def export_profile(
                 "role": role.value if role is not None else None,
                 "mechanism": mechanism.value if mechanism is not None else None,
                 "curve": piece.curve,
+                "scatter": scatters.get(short_label),
             }
         )
 
@@ -542,6 +685,7 @@ def export_profile(
             "numerical_params": numerical_out,
         },
         "sources": _validated_sources(sources),
+        "unset_mechanisms": [sp["short_label"] for sp in spans if sp["mechanism"] is None],
         "fit": _validated_fit(fit, spans),
     }
 

@@ -22,11 +22,17 @@ hemisphere about an axis, and what a lighting designer reads from it.
 
 `FarFieldTally` holds the sums of one trace or of many: the flux in each bin
 (W), the flux launched, the flux lost by cause, the rays. Its bins are fixed
-(theta by ``bin_deg`` from the axis, 0-90 deg; phi in ``phi_bins`` equal
-sectors from -180 deg), so two tallies of the same bins merge by addition:
-a configuration traced in chunks, anywhere, is the sum of its chunks. Light
-leaving at 90 deg or more from the axis is not binned: it is booked as lost
-(``losses["backward"]``), never folded onto the edge of the histogram.
+(theta by ``bin_deg`` from the axis, 0-90 deg, or 0-180 deg with
+``max_deg=180``; phi in ``phi_bins`` equal sectors from -180 deg), so two
+tallies of the same bins merge by addition: a configuration traced in chunks,
+anywhere, is the sum of its chunks. Over 0-90 deg, light leaving at 90 deg or
+more from the axis is not binned: it is booked as lost
+(``losses["backward"]``), never folded onto the edge of the histogram. Over
+0-180 deg (a light pipe's tip, a lamp that lights behind itself) it is binned
+like the rest; ``forward_w`` and ``backward_w`` read either kind the same way,
+and ``forward_half()`` gives the 0-90 deg tally the same rays would have made,
+so the beam's figures are read from the forward hemisphere in both. A stored
+tally without ``max_deg`` is a 0-90 deg one.
 
 Reading it:
 - ``intensity_w_sr()``: each bin's flux over its exact solid angle,
@@ -95,6 +101,7 @@ class FarFieldTally:
             90 deg or more from the axis; the tracer's own causes as it names them).
         rays: The rays launched.
         sim_s: The seconds spent tracing.
+        max_deg: The bins' reach from the axis: 90 (the forward hemisphere) or 180 (the whole sphere).
     """
 
     flux: np.ndarray
@@ -103,18 +110,24 @@ class FarFieldTally:
     losses: Dict[str, float] = field(default_factory=dict)
     rays: int = 0
     sim_s: float = 0.0
+    max_deg: float = 90.0
 
     def __post_init__(self) -> None:
         self.flux = np.asarray(self.flux, dtype=float)
-        n = 90.0 / self.bin_deg
+        self.max_deg = float(self.max_deg)
+        if self.max_deg not in (90.0, 180.0):
+            raise ValueError(f"max_deg is 90 or 180, got {self.max_deg}")
+        n = 90.0 / self.bin_deg if self.bin_deg > 0 else 0.5
         if self.bin_deg <= 0 or abs(n - round(n)) > 1e-9:
             raise ValueError(f"bin_deg must divide 90, got {self.bin_deg}")
-        if self.flux.ndim != 2 or self.flux.shape[0] != round(n) or self.flux.shape[1] < 1:
-            raise ValueError(f"flux must be ({round(n)}, phi_bins), got {self.flux.shape}")
+        rings = round(self.max_deg / self.bin_deg)
+        if self.flux.ndim != 2 or self.flux.shape[0] != rings or self.flux.shape[1] < 1:
+            raise ValueError(f"flux must be ({rings}, phi_bins), got {self.flux.shape}")
 
     @classmethod
-    def empty(cls, bin_deg: float = THETA_BIN_DEG, phi_bins: int = PHI_BINS) -> "FarFieldTally":
-        return cls(np.zeros((round(90.0 / bin_deg), int(phi_bins))), bin_deg)
+    def empty(cls, bin_deg: float = THETA_BIN_DEG, phi_bins: int = PHI_BINS,
+              max_deg: float = 90.0) -> "FarFieldTally":
+        return cls(np.zeros((round(max_deg / bin_deg), int(phi_bins))), bin_deg, max_deg=max_deg)
 
     # --- bins -------------------------------------------------------------------------------
 
@@ -150,9 +163,10 @@ class FarFieldTally:
     # --- filling and merging ----------------------------------------------------------------
 
     def add_rays(self, directions: Any, flux: Any, axis: Sequence[float] = (0.0, 0.0, 1.0)) -> None:
-        """Bin rays leaving the scene by their direction: forward ones in the histogram, the rest
-        as ``losses["backward"]``. phi is measured about ``axis`` from the world's x (or y,
-        if the axis is along x), as Optiland's far-field detector measures it for +z."""
+        """Bin rays leaving the scene by their direction: over 0-90 deg the forward ones in the histogram
+        and the rest as ``losses["backward"]``; over 0-180 deg all of them. phi is measured about ``axis``
+        from the world's x (or y, if the axis is along x), as Optiland's far-field detector measures it
+        for +z."""
         d = np.asarray(directions, dtype=float).reshape(-1, 3)
         f = np.asarray(flux, dtype=float).reshape(-1)
         a = np.asarray(axis, dtype=float)
@@ -162,18 +176,19 @@ class FarFieldTally:
         ex /= np.linalg.norm(ex)
         ey = np.cross(a, ex)
         cz = d @ a
-        fwd = cz > 0.0
-        self.losses["backward"] = self.losses.get("backward", 0.0) + float(f[~fwd].sum())
-        theta = np.degrees(np.arccos(np.clip(cz[fwd], 0.0, 1.0)))
+        fwd = cz > 0.0 if self.max_deg == 90.0 else np.ones(len(cz), dtype=bool)
+        if self.max_deg == 90.0:
+            self.losses["backward"] = self.losses.get("backward", 0.0) + float(f[~fwd].sum())
+        theta = np.degrees(np.arccos(np.clip(cz[fwd], -1.0, 1.0)))
         phi = np.degrees(np.arctan2(d[fwd] @ ey, d[fwd] @ ex))
         i = np.clip((theta / self.bin_deg).astype(int), 0, self.flux.shape[0] - 1)
         j = np.clip(((phi + 180.0) / (360.0 / self.phi_bins)).astype(int), 0, self.phi_bins - 1)
         np.add.at(self.flux, (i, j), f[fwd])
 
     def _check_same_bins(self, other: "FarFieldTally") -> None:
-        if other.bin_deg != self.bin_deg or other.flux.shape != self.flux.shape:
-            raise ValueError(f"the tallies' bins differ: {self.bin_deg} deg x {self.flux.shape} "
-                             f"against {other.bin_deg} deg x {other.flux.shape}")
+        if other.bin_deg != self.bin_deg or other.flux.shape != self.flux.shape or other.max_deg != self.max_deg:
+            raise ValueError(f"the tallies' bins differ: {self.bin_deg} deg x {self.flux.shape} to {self.max_deg} "
+                             f"against {other.bin_deg} deg x {other.flux.shape} to {other.max_deg}")
 
     def __add__(self, other: "FarFieldTally") -> "FarFieldTally":
         self._check_same_bins(other)
@@ -181,7 +196,7 @@ class FarFieldTally:
         for k, v in other.losses.items():
             losses[k] = losses.get(k, 0.0) + v
         return FarFieldTally(self.flux + other.flux, self.bin_deg, self.source_w + other.source_w, losses,
-                             self.rays + other.rays, self.sim_s + other.sim_s)
+                             self.rays + other.rays, self.sim_s + other.sim_s, self.max_deg)
 
     @classmethod
     def merge(cls, tallies: Sequence["FarFieldTally"]) -> "FarFieldTally":
@@ -196,18 +211,40 @@ class FarFieldTally:
     def to_dict(self) -> Dict[str, Any]:
         """Plain JSON: what a job returns."""
         return {"flux": self.flux.tolist(), "bin_deg": self.bin_deg, "source_w": self.source_w,
-                "losses": dict(self.losses), "rays": self.rays, "sim_s": self.sim_s}
+                "losses": dict(self.losses), "rays": self.rays, "sim_s": self.sim_s, "max_deg": self.max_deg}
 
     @classmethod
     def from_dict(cls, d: Mapping[str, Any]) -> "FarFieldTally":
+        """A tally from ``to_dict``'s JSON; one stored without ``max_deg`` is a 0-90 deg tally."""
         return cls(np.asarray(d["flux"], dtype=float), float(d["bin_deg"]), float(d.get("source_w", 0.0)),
                    {k: float(v) for k, v in (d.get("losses") or {}).items()}, int(d.get("rays", 0)),
-                   float(d.get("sim_s", 0.0)))
+                   float(d.get("sim_s", 0.0)), float(d.get("max_deg", 90.0)))
+
+    def forward_half(self) -> "FarFieldTally":
+        """The 0-90 deg tally the same rays make: a 0-180 deg tally's back half booked as
+        ``losses["backward"]``. A 0-90 deg tally is returned as it is."""
+        if self.max_deg == 90.0:
+            return self
+        k = round(90.0 / self.bin_deg)
+        losses = dict(self.losses)
+        losses["backward"] = losses.get("backward", 0.0) + float(self.flux[k:].sum())
+        return FarFieldTally(self.flux[:k].copy(), self.bin_deg, self.source_w, losses, self.rays, self.sim_s)
 
     # --- reading ----------------------------------------------------------------------------
 
     @property
     def forward_w(self) -> float:
+        """The flux leaving within 90 deg of the axis, W."""
+        return float(self.flux[:round(90.0 / self.bin_deg)].sum())
+
+    @property
+    def backward_w(self) -> float:
+        """The flux leaving at 90 deg or more from the axis, W: binned (0-180) or booked (0-90)."""
+        return float(self.flux[round(90.0 / self.bin_deg):].sum()) + float(self.losses.get("backward", 0.0))
+
+    @property
+    def binned_w(self) -> float:
+        """The flux in the histogram, W."""
         return float(self.flux.sum())
 
     def intensity_w_sr(self) -> np.ndarray:
@@ -249,7 +286,8 @@ def on_axis_w_sr(tally: FarFieldTally, deg: float = ON_AXIS_DEG) -> float:
 
 
 def beam_metrics(tally: FarFieldTally, within_deg: float = 40.0) -> Dict[str, Any]:
-    """The beam's figures from its phi-averaged cut (see the module's docstring).
+    """The beam's figures from its phi-averaged cut (see the module's docstring), over the forward
+    hemisphere whatever the tally's reach (a 0-180 deg tally's back half is ``lost_backward_w``).
 
     Returns:
         ``source_w``, ``forward_w``, ``within_w``, ``efficiency`` (forward over launched),
@@ -257,6 +295,7 @@ def beam_metrics(tally: FarFieldTally, within_deg: float = 40.0) -> Dict[str, An
         ``on_axis_mw_cm2_1m``, ``fwhm_deg``, ``fw10_deg``, ``uniformity_rms``, ``dark_centre``,
         ``ring``, and the losses as ``lost_<cause>_w``.
     """
+    tally = tally.forward_half()          # the beam is read from the forward hemisphere
     theta, cut = tally.cut_w_sr()
     src = tally.source_w
     k = int(np.argmax(cut))
@@ -295,7 +334,7 @@ def chunk_noise(tallies: Sequence[FarFieldTally]) -> Dict[str, float]:
     `NOISE_MIN_SHARE` of the peak, as a share of the peak. NaN for fewer than two chunks."""
     if len(tallies) < 2:
         return {"peak_rel_noise_pct": float("nan"), "curve_noise_pct_of_peak": float("nan")}
-    curves = np.array([t.cut_w_sr()[1] / t.source_w for t in tallies])
+    curves = np.array([t.forward_half().cut_w_sr()[1] / t.source_w for t in tallies])
     mean = curves.mean(axis=0)
     k = int(np.argmax(mean))
     se = curves.std(axis=0, ddof=1) / math.sqrt(len(tallies))

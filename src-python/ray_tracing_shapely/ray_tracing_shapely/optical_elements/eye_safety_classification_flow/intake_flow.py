@@ -64,6 +64,7 @@ mirroring `eval_class_2`'s own precedent exactly.
              -> awaiting_actinic_uv_applicable -> awaiting_actinic_uv_value
              -> awaiting_near_uv_applicable -> awaiting_near_uv_value
              -> awaiting_blue_light_applicable -> awaiting_blue_light_value
+             -> awaiting_blue_light_viewing
              -> awaiting_retinal_thermal_applicable -> awaiting_retinal_thermal_value
              -> awaiting_ir_applicable -> awaiting_ir_value
              -> ready -> done
@@ -80,6 +81,14 @@ omitted) -- modelled the same way as an IEC 62471 hazard: a
 `_provided`/`_value` state pair, so the diagram stays fixed whether or
 not a caller wants to override the default, rather than the field simply
 not existing in the graph.
+
+**`awaiting_blue_light_viewing` (`C-EYE-07`)** asks which viewing
+condition a small source's blue light is classified for: ``"table_6_1"``
+(IEC 62471 Table 6.1, Exempt 1.0 W/m^2) or ``"fixed_eye"`` (an eye held
+still, Exempt 0.01 W/m^2). It is asked only when blue light applies and
+alpha < 11 mrad, where the classification flow requires the answer; on
+every other run the state is still visited and auto-advances, saying why
+no choice is needed.
 
 **Per-field, incremental validation** -- each `provide_<field>` trigger's
 `before` callback routes through `checked_scalar`/`checked_hazard_value`
@@ -127,7 +136,8 @@ from .flow_base import ObservableFlow
 from .dimensional_checks import checked_scalar, checked_hazard_value, expected_dimensionality_for_hazard
 from .explanations import explain_field
 from ...flows.fields import FlowField
-from .iec62471_flow import IEC62471ClassificationFlow
+from .iec62471_flow import IEC62471ClassificationFlow, blue_light_rule_needed
+from ..eye_safety import iec62471
 from .iec60825_1_flow import IEC60825_1ClassificationFlow
 from ..units import ANGLE, POWER, TIME
 
@@ -171,6 +181,17 @@ _IEC62471_HAZARD_INFO: Dict[str, Dict[str, str]] = {
 }
 
 
+_BLUE_LIGHT_VIEWING_INFO: Dict[str, str] = {
+    "question": "The source is small (alpha < 11 mrad): is its blue light classified for normal "
+                "viewing (IEC 62471 Table 6.1) or for an eye held still on it?",
+    "citation": "IEC 62471 Table 6.1 and Eq. 4.7b (Exempt E_B <= 1.0 W/m^2: eye movements spread "
+                "the image past 100 s); Note 2 to 4.3.4 and Directive 2006/25/EC Annex I (e)/(f) "
+                "(0.01 W/m^2 for a fixed eye: ophthalmic instruments, surgery). Only the Exempt "
+                "limit differs (C-EYE-07)",
+    "example": '"table_6_1" for a lamp or LED product; "fixed_eye" for an instrument the eye is held to',
+}
+
+
 def _explain_hazard_applicable(hazard_key: str):
     info = _IEC62471_HAZARD_INFO[hazard_key]
     return explain_field(
@@ -201,6 +222,7 @@ IEC62471_INTAKE_STATES = [
     "awaiting_near_uv_value",
     "awaiting_blue_light_applicable",
     "awaiting_blue_light_value",
+    "awaiting_blue_light_viewing",
     "awaiting_retinal_thermal_applicable",
     "awaiting_retinal_thermal_value",
     "awaiting_ir_applicable",
@@ -229,8 +251,11 @@ IEC62471_INTAKE_TRANSITIONS = [
     {"trigger": "provide_blue_light_applicable", "source": "awaiting_blue_light_applicable",
      "dest": "awaiting_blue_light_value", "before": "_provide_blue_light_applicable"},
     {"trigger": "provide_blue_light_value", "source": "awaiting_blue_light_value",
-     "dest": "awaiting_retinal_thermal_applicable", "before": "_provide_blue_light_value"},
-    {"trigger": "_advance", "source": "awaiting_blue_light_value", "dest": "awaiting_retinal_thermal_applicable"},
+     "dest": "awaiting_blue_light_viewing", "before": "_provide_blue_light_value"},
+    {"trigger": "_advance", "source": "awaiting_blue_light_value", "dest": "awaiting_blue_light_viewing"},
+    {"trigger": "provide_blue_light_viewing", "source": "awaiting_blue_light_viewing",
+     "dest": "awaiting_retinal_thermal_applicable", "before": "_provide_blue_light_viewing"},
+    {"trigger": "_advance", "source": "awaiting_blue_light_viewing", "dest": "awaiting_retinal_thermal_applicable"},
 
     {"trigger": "provide_retinal_thermal_applicable", "source": "awaiting_retinal_thermal_applicable",
      "dest": "awaiting_retinal_thermal_value", "before": "_provide_retinal_thermal_applicable"},
@@ -266,6 +291,11 @@ def _iec62471_intake_fields() -> Dict[str, FlowField]:
         fields[f"awaiting_{key}_value"] = FlowField(
             f"{key}_value", "quantity", f"What is the measured {info['label']} value?", info["citation"],
             "a value with its unit; the unit follows from alpha_rad")
+        if key == "blue_light":
+            fields["awaiting_blue_light_viewing"] = FlowField(
+                "blue_light_viewing", "choice", _BLUE_LIGHT_VIEWING_INFO["question"],
+                _BLUE_LIGHT_VIEWING_INFO["citation"], _BLUE_LIGHT_VIEWING_INFO["example"],
+                choices=iec62471.BLUE_LIGHT_VIEWINGS)
     return fields
 
 
@@ -304,6 +334,7 @@ class IEC62471IntakeFlow(ObservableFlow):
         self._alpha_rad_raw: Any = None
         self._applicable: Dict[str, bool] = {}
         self._hazard_raw: Dict[str, Any] = {}
+        self._blue_light_viewing: Optional[str] = None
         self.launched_run_id: Optional[str] = None
         self.launched_result: Optional[str] = None
         self.begin()
@@ -409,6 +440,25 @@ class IEC62471IntakeFlow(ObservableFlow):
     def _provide_blue_light_value(self, value: Any) -> None:
         self._store_value("blue_light", value)
 
+    def on_enter_awaiting_blue_light_viewing(self, *_args, **_kwargs) -> None:
+        self._blue_light_viewing = None
+        if not blue_light_rule_needed(self._alpha_rad_float, self._applicable["blue_light"]):
+            why = ("blue light not applicable" if not self._applicable["blue_light"]
+                   else "a large source (alpha >= 11 mrad): both viewing conditions give the same limits")
+            self.emit_event(field="blue_light_viewing", message=f"blue_light_viewing: no choice needed, {why}")
+            self._advance()
+            return
+        explanation = explain_field(
+            "blue_light_viewing", _BLUE_LIGHT_VIEWING_INFO["question"],
+            _BLUE_LIGHT_VIEWING_INFO["citation"], _BLUE_LIGHT_VIEWING_INFO["example"],
+        )
+        self.set_explanation(explanation)
+        self.emit_event(field="blue_light_viewing", message=explanation.message)
+        self.update_detail(waiting_on="blue_light_viewing")
+
+    def _provide_blue_light_viewing(self, value: Any) -> None:
+        self._blue_light_viewing = iec62471.check_blue_light_viewing(value)
+
     # -- retinal_thermal ---------------------------------------------------
 
     def on_enter_awaiting_retinal_thermal_applicable(self, *_args, **_kwargs) -> None:
@@ -449,6 +499,8 @@ class IEC62471IntakeFlow(ObservableFlow):
             for key in IEC62471_HAZARD_ORDER
         }
         payload = {"alpha_rad": self._alpha_rad_raw, "hazards": hazards}
+        if self._blue_light_viewing is not None:
+            payload["blue_light_viewing"] = self._blue_light_viewing
         self.emit_event(message="payload assembled, launching IEC62471ClassificationFlow")
         classification_flow = IEC62471ClassificationFlow(
             base_dir=self.classification_base_dir, render_svg=self._render_svg_enabled,

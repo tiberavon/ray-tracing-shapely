@@ -49,10 +49,10 @@ VIEW_SHARE = 0.45
 
 #: Recipes the palette does not offer: made by another tool, not from a form. The Köhler lenses and the
 #: aplanatic optics are built in code for now (the channelled one is built on another element, which a
-#: form cannot give).
+#: form cannot give). A light pipe's centre line is a list of segments, which a form's example does not scale yet.
 NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
                   "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
-                  "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate", "SMSIrradianceLens")
+                  "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate", "SMSIrradianceLens", "LightPipe")
 
 #: Parameters whose value is dimensionless, though a float.
 _DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}
