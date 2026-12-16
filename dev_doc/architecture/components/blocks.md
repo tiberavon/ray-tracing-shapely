@@ -144,6 +144,11 @@ checked. The scene entry keeps the constructor's names.
 **A glass's curves are listed** (`blocks/curve_points.py`): `curve_points` gives each curve's points that a `SculptedGlass`
 edit can move, by face and index, where each is and which way is out, and numbers them on a picture.
 
+**A groove is milled into a glass** (`blocks/glass_working.py`): `mill_groove` takes a designed glass's entry, before it is
+placed, and gives a `MilledGlass` entry (`optical_elements/glass_working`): the face by its label, the groove's `width` and
+`depth` in mm, its `offset` along the face, its `finish`; a milled glass given again gets one groove more. A placed entry is
+refused: mill it where it was built, then place it.
+
 **Where an axis crosses a surface** (`blocks/crossing.py`): `axis_crossing` gives how far along the axis
 (`along`, from the axis's own point), the point and the normal where the axis crosses a surface of the elements
 wired to it (or of a scene). Its `surface` names which: a glass's face by the element's place on it (`lens: front`,

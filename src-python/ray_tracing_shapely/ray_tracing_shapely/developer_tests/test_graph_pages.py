@@ -116,3 +116,19 @@ def test_a_picture_of_two_pages_draws_them_one_below_the_other():
     page = _pages(e.state())
     assert max(boxes[n][1] + boxes[n][2] for n in page if page[n] == 1) < min(boxes[n][1] for n in page if page[n] == 2)
     assert svg.count('class="page"') == 1 and "page 2: Trace and read" in svg
+
+
+def test_a_picture_draws_no_line_between_pages_and_a_page_drops_a_column_emptied_onto_another():
+    import re
+    from ray_tracing_shapely.graph import draw_block_graph
+    e = _editor({"type": "add", "block": "sweep", "id": "sw"})
+    s = e.state()
+    across = {(w["from"], w["to"]) for w in s["wires"] if w["pages"][0] != w["pages"][1]}
+    drawn = set(re.findall(r'<path class="wire" data-from="([^"]+)" data-to="([^"]+)"', draw_block_graph(e).svg))
+    assert across and not across & drawn and len(drawn) == len(s["wires"]) - len(across)
+    columns = lambda: [[c["title"] for c in cols] for cols in e.state()["table"]["pages"]]  # noqa: E731
+    assert "readings, pictures" in columns()[1]
+    for nid in ("reading", "view"):                                       # the readings' column, all put on page 3
+        e.handle({"type": "page", "id": nid, "page": 3})
+    pages = columns()
+    assert "readings, pictures" not in pages[1] and "readings, pictures" in pages[2]

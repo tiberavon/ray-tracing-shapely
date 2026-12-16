@@ -80,6 +80,13 @@ def _every_recipe(scene):
         "RightAnglePrism": R("RightAnglePrism")(scene, leg_length=8.0, position=(60.0, 2.0)),
         "RefractometerPrism": R("RefractometerPrism")(scene, n_prism=1.72, n_sample_range=(1.30, 1.50),
                                                       measuring_surface_length=20.0),
+        "CriticalRayRefractometerPrism": R("CriticalRayRefractometerPrism")(scene, n_prism=1.72, n_target=1.33,
+                                                                            ray_path_length=20.0, position=(0.0, 40.0)),
+        "MilledGlass": R("MilledGlass")(
+            scene, {"recipe": "CriticalRayRefractometerPrism",
+                    "args": {"n_prism": 1.72, "n_target": 1.33, "ray_path_length": 20.0, "position": [40.0, 40.0]}},
+            [{"face": "B", "width": 2.0, "depth": 4.0}, {"face": "M", "width": 3.0, "depth": 1.0, "offset": 6.0,
+                                                         "finish": "black"}]),
         "LightPipe": R("LightPipe")(scene, centre_line=[("line", 30.0), ("arc", 20.0, 45.0), ("line", 10.0)],
                                     diameter=6.0, tip="concave", tip_params={"sag": 1.0}, position=(0.0, -60.0)),
         "SingletLens": R("SingletLens")(scene, radius_front=60.0, radius_back=-20.0, thickness=5.0,

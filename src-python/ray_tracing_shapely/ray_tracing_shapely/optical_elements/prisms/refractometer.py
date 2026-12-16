@@ -851,3 +851,65 @@ class RefractometerPrism(BasePrism):
 
         target.auto_label_cardinal()
         return target
+
+
+class CriticalRayRefractometerPrism(RefractometerPrism):
+    """
+    A refractometer prism built from its critical ray, as a recipe: the shape
+    ``RefractometerPrism.from_critical_ray_path`` builds, with its arguments
+    kept, so a scene file and a block can hold it.
+
+    The design ray enters square to the entrance face at its middle, meets the
+    measuring surface at its middle at the critical angle for ``n_target``, is
+    totally reflected, and leaves square to the exit face at its middle; the
+    height, the faces and the base all follow from the critical angle and the
+    ray's length inside, ``ray_path_length`` (`tir_utils.trapezoid_from_critical_ray_path`).
+    Its design path is E (refract), M (tir), X (refract).
+
+    Args:
+        scene: The scene it is built in.
+        n_prism: Refractive index of the prism material.
+        n_target: Refractive index of the sample the prism is designed for.
+        ray_path_length: The design ray's length inside the prism, entrance to exit (mm).
+        position: Where the middle of its base goes before it is turned.
+        rotation: Turned by this angle, counter-clockwise (degrees).
+
+    Raises:
+        ValueError: ``n_prism <= n_target`` (no total reflection), or a critical angle
+            of 45 degrees or less (the base would vanish).
+    """
+
+    _design_paths: ClassVar[Tuple[Tuple[Tuple[str, str], ...], ...]] = (
+        (("E", "refract"), ("M", "tir"), ("X", "refract")),
+    )
+
+    type = 'CriticalRayRefractometerPrism'
+
+    def __init__(
+        self,
+        scene: 'Scene',
+        n_prism: float,
+        n_target: float,
+        ray_path_length: float,
+        position: Tuple[float, float] = (0.0, 0.0),
+        rotation: float = 0.0,
+    ) -> None:
+        dims = tir_utils.trapezoid_from_critical_ray_path(n_target, n_prism, ray_path_length)
+        n_min = max(1.0, n_target - 0.10)
+        n_max = min(n_prism - 0.01, n_target + 0.10)
+        super().__init__(
+            scene=scene,
+            n_prism=n_prism,
+            n_sample_range=(n_min, n_max),
+            measuring_surface_length=dims['M'],
+            system_type='angular',
+            position=position,
+            rotation=rotation,
+        )
+        self.face_angle = dims['face_angle_deg']
+        half_B, half_M, H = dims['B'] / 2, dims['M'] / 2, dims['h']
+        vertices = [(-half_B, 0.0), (half_B, 0.0), (half_M, H), (-half_M, H)]
+        self.path = self._apply_rotation_and_translation(vertices)
+        self.auto_label_cardinal()
+        self.n_target = n_target
+        self.ray_path_length = ray_path_length

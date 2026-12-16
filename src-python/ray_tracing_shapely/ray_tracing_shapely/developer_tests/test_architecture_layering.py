@@ -64,6 +64,13 @@ crossing, not to relitigate these three:
   (not deferred) crossing found, by the module's own docstring's admission
   ("provides DESIGN utilities... Import existing critical_angle from
   fresnel_utils for consistency" rather than duplicating the formula).
+- `optical_elements/glass_working/milling.py`, `_base_object`: imports
+  `analysis.scene_file` *inside the function body*. A `MilledGlass` is a
+  recipe built on another recipe (the glass it is cut from, by its recipe
+  name), and the recipe registry and its argument decoding live in
+  `analysis/scene_file`. Resolving the base through that one registry keeps
+  a milled glass and a scene file in step; a copy of the registry here
+  would drift. Deferred to call time, as the simulator's two are.
 
 Run with:
     python src-python/ray_tracing_shapely/developer_tests/test_architecture_layering.py
@@ -88,6 +95,7 @@ _ALLOWED: Set[Tuple[str, str]] = {
     ('core/simulator.py', 'analysis'),
     ('core/svg_renderer.py', 'analysis'),
     ('optical_elements/prisms/tir_utils.py', 'analysis'),
+    ('optical_elements/glass_working/milling.py', 'analysis'),
 }
 
 

@@ -102,12 +102,14 @@ one page. Past that, page 1 "Design" holds the axes, optics, placed, lines acros
 "Trace and read" the scene, trace, readings and what uses them, up to 7 columns; each page after takes 7 more. A
 person may put a node on another page (`"page": n` in the document, the node's Page choice, or the node dropped
 on a tab) and rename a page (`"pages"`: the titles; a double click on a tab). A free graph's nodes go on the page
-shown when added. Pages are drawing only, as the layout is: a wire between two pages is the same wire, drawn as a
+shown when added. A page leaves out a column of its share whose nodes were all put on other pages (so a 3D
+layout's page 2 does not show empty 3D columns when the 3D nodes are put on page 3). Pages are drawing only, as the layout is: a wire between two pages is the same wire, drawn as a
 flag at each end (`▸ p2` at the output, `p1 ▸` at the input, beside the wire's number); a click on a flag opens
 the other page at the node there. Each tab says how many wires come in and go out. A wire to another page is drawn
 by dragging from an output over the page's tab, which opens it, or from the input's **wire from…** list, which
 names every output, on any page, that the input accepts. The preview, Run, choices and compile see the whole
-graph.
+graph. `draw_block_graph` draws the pages one below another, and a wire between two pages as its number
+at each end, with no line across.
 
 **A wire is marked at both ends**, as in a wiring diagram. The wires of one
 output are one net, with a number and a colour. The number stands in a small box

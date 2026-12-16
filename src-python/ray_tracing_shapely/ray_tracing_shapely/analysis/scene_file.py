@@ -181,6 +181,8 @@ _RECIPES: Dict[str, str] = {
     "RXIOpticDirect": "ray_tracing_shapely.optical_elements.prisms.rxi_direct:RXIOpticDirect",
     "SculptedGlass": "ray_tracing_shapely.analysis.sculpted_glass:SculptedGlass",
     "RefractometerPrism": "ray_tracing_shapely.optical_elements.prisms.refractometer:RefractometerPrism",
+    "CriticalRayRefractometerPrism": "ray_tracing_shapely.optical_elements.prisms.refractometer:CriticalRayRefractometerPrism",
+    "MilledGlass": "ray_tracing_shapely.optical_elements.glass_working.milling:MilledGlass",
     "RightAnglePrism": "ray_tracing_shapely.optical_elements.prisms.right_angle:RightAnglePrism",
     "SingletLens": "ray_tracing_shapely.optical_elements.lenses.singlet:SingletLens",
     "SplineMirror": "ray_tracing_shapely.optical_elements.mirrors.spline:SplineMirror",

@@ -53,7 +53,7 @@ from typing import Tuple, TYPE_CHECKING
 from .base_prism import BasePrism
 from .equilateral import EquilateralPrism
 from .right_angle import RightAnglePrism
-from .refractometer import RefractometerPrism
+from .refractometer import CriticalRayRefractometerPrism, RefractometerPrism
 from .dtirc import DTIRCPrism
 from .angle_transformer import build_angle_transformer
 from .dome_over_mirror import DomeOverMirror
@@ -276,6 +276,7 @@ __all__ = [
     'equilateral_prism',
     'right_angle_prism',
     'refractometer_prism',
+    'CriticalRayRefractometerPrism',
     'refractometer_prism_from_critical_ray_path',
     'dtirc_prism',
     'build_angle_transformer',

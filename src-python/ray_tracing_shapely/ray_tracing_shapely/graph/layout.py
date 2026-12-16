@@ -281,8 +281,13 @@ def arrange(doc: Dict[str, Any], height: Callable[[Dict[str, Any]], float]) -> T
     page = {n: given_page(nodes[n]) or page_of_column(0 if r == 0 else c, count) for n, (r, c) in cell.items()}
     last = max([page_of_column(count - 1, count), *page.values()])
     pages: List[List[Dict[str, Any]]] = []
-    for p in range(1, last + 1):                      # a page's own columns, from its left: its share, and any put on it
-        mine = sorted({c for c in range(count) if page_of_column(c, count) == p}
+    on: Dict[int, Set[int]] = {}                      # each column's pages, where its nodes stand
+    for n, (r, c) in cell.items():
+        if r > 0:
+            on.setdefault(c, set()).add(page[n])
+    for p in range(1, last + 1):                      # a page's own columns, from its left: its share, and any put on it;
+        mine = sorted({c for c in range(count)        # not a column of its share whose nodes were all put on others
+                       if page_of_column(c, count) == p and p in on.get(c, {p})}
                       | {c for n, (r, c) in cell.items() if page[n] == p and r > 0})
         pages.append([{"x": LEFT + k * (NODE_WIDTH + COLUMN_GAP), "width": NODE_WIDTH, "title": title(c), "column": c}
                       for k, c in enumerate(mine or [0])])

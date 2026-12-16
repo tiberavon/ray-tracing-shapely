@@ -39,6 +39,12 @@ can be queried, stored and compared with other runs.
   - stray light path by path in 2D and 3D: ghosts, flange TIR, finishes, Harvey scatter, bulk haze;
   - thinner parts (dead glass removed, split assemblies, periodic Köhler channels), and faces exported as even
     aspheres.
+- **Glass working** (`optical_elements.glass_working`): the steps that work a designed glass into a part. A groove
+  milled into a flat face (`MilledGlass`, and the `mill_groove` block): width, depth, offset along the face, and its
+  floor and walls left ground (they scatter), painted black (they absorb) or polished. The new faces are labelled,
+  and the milled glass is kept as a recipe, so a scene file and a graph rebuild it. A groove wider than the face, or
+  deep enough to reach another face, is refused. A refractometer prism built from its critical ray is a recipe too
+  (`CriticalRayRefractometerPrism`), with its design path declared.
 - **GRIN glasses** in the 2D scene, stepped by Euler or RK4, with optical paths read from the lineage; skew rays of a
   revolved GRIN part; the étendue of a sheet of rays; intensity laws for a uniformly lit plane.
 - **Fields without rays.** The vector flux and irradiance of a polygon, an elliptic disc, or a patch with a measured
@@ -161,8 +167,9 @@ the trace a reading.
   for each drag. A drag the inputs cannot express is refused, with the reason. The view zooms, pans and fits.
 - `axis_crossing` gives where an axis crosses a chosen surface (a lens's front or back face, a mirror, a detector);
   the surfaces offered are recomputed on each change.
-- A graph wider than 7 columns is drawn on pages. A wire between pages is shown as a flag at each end, which opens
-  the other page.
+- A graph wider than 7 columns is drawn on pages, and a node can be put on another page than its column's. A wire
+  between pages is shown as a flag at each end, which opens the other page; the drawing (`draw_block_graph`) shows
+  it as its number at each end. A page drops a column whose nodes were all put on others.
 - **Run** runs the blocks and keeps each result; after an edit only the blocks made stale run again. A trace
   estimated at over a minute goes to a worker process (`graph_editor(runner=GraphRunner(executor=...))`).
 - **Compile** writes the graph as a notebook, one cell per block.
@@ -265,8 +272,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 549 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **509
+Of this distribution's 553 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **513
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

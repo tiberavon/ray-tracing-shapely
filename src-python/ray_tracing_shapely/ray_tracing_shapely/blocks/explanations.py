@@ -142,6 +142,8 @@ BLOCKS: Dict[str, str] = {
     "FresnelLens": "A Fresnel lens: grooves that make the light of one point into a parallel beam.",
     "TIRCollimator": "A collimator for an LED: a lens in the middle, total internal reflection round it (US 7,762,697 B2).",
     "SculptedGlass": "A designed glass with its curves edited by hand.",
+    "MilledGlass": "A designed glass with grooves milled into its flat faces: its floor and walls new faces, left ground. mill_groove cuts one.",
+    "CriticalRayRefractometerPrism": "A refractometer prism built from its critical ray: the ray enters square to the entrance face, meets the measuring surface at the critical angle for the target sample, and leaves square to the exit face.",
     "SingletLens": "A lens with two round or flat faces, from their radii and its thickness.",
     "LightPipe": "A round light pipe: straight runs and bends, and a shaped tip. Every face is bare glass, its walls too, so it guides by total internal reflection in 2D and in 3D.",
     "DomeOverMirror": "A glass dome over a flat mirror, for trying meshes; no design is behind its shape."
@@ -353,6 +355,13 @@ INPUTS: Dict[str, Dict[str, str]] = {
                       'outwards, in mm; kind "normal" turns the face there instead, delta in degrees'},
     "DTIRCPrism": {**_LINE_PRISM, "size": "the radius of the round face the light enters by"},
     "RefractometerPrism": {**_LINE_PRISM, "n_sample_range": "the lowest and the highest index the samples may have"},
+    "CriticalRayRefractometerPrism": {"position": "where the middle of its corners goes", "rotation": "turned by this angle, counter-clockwise",
+                                      "n_prism": "the prism glass's refractive index",
+                                      "n_target": "the sample's index the prism is designed for: its light meets the measuring surface at the critical angle",
+                                      "ray_path_length": "how long the design ray is inside the prism, entrance to exit"},
+    "MilledGlass": {"base": "the glass the grooves are cut into",
+                    "grooves": 'the grooves, in order, each {"face": "B", "width": 2, "depth": 4} in mm, and optionally "offset" '
+                               '(mm, along the face from its middle), "label" (G1, G2, ...) and "finish" (ground, black or polished)'},
     "RightAnglePrism": {**_LINE_PRISM, "anchor": '"centroid": position is the middle of its corners; "apex": a corner, for '
                                                  "a prism that has one (this has none)"},
     "EquilateralPrism": {**_LINE_PRISM, "position": "where its anchor goes",
@@ -494,6 +503,8 @@ PLACES: Dict[str, Tuple[str, ...]] = {
     "PeriodicKohlerPlate": ("entrance", "exit"),
     "DomeOverMirror": ("front", "mirror"),
     "RefractometerPrism": ("entrance face", "base", "exit face", "measuring surface"),
+    "CriticalRayRefractometerPrism": ("entrance face", "base", "exit face", "measuring surface"),
+    "MilledGlass": ("its base's faces, less the face a groove was cut into", "each groove's floor and walls"),
     "RightAnglePrism": ("entrance face", "hypotenuse", "exit face"),
     "SMSIrradianceLens": ("source", "front", "back", "receiver"),
     "SingletLens": ("front", "back", "focus", "front_focus"),

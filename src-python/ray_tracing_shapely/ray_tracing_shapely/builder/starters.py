@@ -50,12 +50,12 @@ VIEW_SHARE = 0.45
 #: Recipes the palette does not offer: made by another tool, not from a form. The Köhler lenses and the
 #: aplanatic optics are built in code for now (the channelled one is built on another element, which a
 #: form cannot give). A light pipe's centre line is a list of segments, which a form's example does not scale yet.
-NOT_IN_PALETTE = ("SculptedGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
+NOT_IN_PALETTE = ("SculptedGlass", "MilledGlass", "FlowLinePair", "KohlerLens", "KohlerChannelledLens", "KohlerIrradianceLens",
                   "KohlerXX", "ShellMixer", "KohlerPlate", "AplanaticOptic",
                   "KohlerRX", "PeriodicKohlerLens", "PeriodicKohlerPlate", "SMSIrradianceLens", "LightPipe")
 
 #: Parameters whose value is dimensionless, though a float.
-_DIMENSIONLESS = {"n", "n_prism", "conic", "c_fraction", "n_sample_range"}
+_DIMENSIONLESS = {"n", "n_prism", "n_target", "conic", "c_fraction", "n_sample_range"}
 
 
 def _parabola(f: float, xs: Sequence[float]) -> Tuple[List[List[float]], List[List[float]]]:
@@ -196,6 +196,11 @@ EXAMPLES: Dict[str, Example] = {
         {"n_prism": 1.72, "n_sample_range": [1.33, 1.6], "measuring_surface_length": 20.0, "position": [0.0, 0.0]},
         (-10.0, -5.0, 10.0, 5.0),
         points=("position",), lengths=("measuring_surface_length",)),
+    "CriticalRayRefractometerPrism": Example(
+        "A refractometer prism built from its critical ray: square in, the critical angle at the measuring surface, square out.",
+        {"n_prism": 1.72, "n_target": 1.33, "ray_path_length": 20.0, "position": [0.0, 0.0]},
+        (-12.932331, -6.340942, 12.932331, 6.340942),
+        points=("position",), lengths=("ray_path_length",)),
     "RightAnglePrism": Example(
         "A right-angle prism.",
         {"leg_length": 30.0, "position": [0.0, 0.0]},

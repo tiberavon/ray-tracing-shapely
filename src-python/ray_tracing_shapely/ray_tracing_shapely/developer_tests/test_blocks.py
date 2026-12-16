@@ -192,6 +192,7 @@ UNTYPED = {
     ("KohlerIrradianceLens", "irradiance"): "samples [x, relative irradiance]",
     ("DomeOverMirror", "refinement_spans"): "spans (angle, angle, count)",
     ("SculptedGlass", "edits"): "a list of edits, as data",
+    ("MilledGlass", "grooves"): "a list of grooves, as data (mill_groove types one)",
     ("LightPipe", "centre_line"): "segments [\"line\", length] or [\"arc\", radius, angle]",
     ("LightPipe", "tip_params"): "the tip's sizes, by name",
     ("LightPipe", "entry_params"): "the entry's sizes, by name",
@@ -204,7 +205,7 @@ LENGTHS = {
     "d_extension", "depth", "diameter", "end_diameter", "etendue", "extent", "faces", "focal_distance", "gap", "guess", "height", "leg_length",
     "lens_distance", "max_length", "measuring_surface_length", "min_thickness", "mirror_depth", "mount_length",
     "mount_radius", "outer_radius", "p1_extension", "pitch", "primary_half_width", "q_depth", "radius",
-    "radius_back", "radius_front", "receiver_diameter", "receiver_distance", "receiver_half_width", "receiver_size", "receiver_width",
+    "radius_back", "radius_front", "ray_path_length", "receiver_diameter", "receiver_distance", "receiver_half_width", "receiver_size", "receiver_width",
     "rim", "rim_height", "s_cr1", "secondary_decenter", "semi_diameter", "separation", "side_length", "size", "source_distance",
     "source_width", "step", "target_width", "thickness", "tip_radius", "top_height", "wavefront_offset",
 }

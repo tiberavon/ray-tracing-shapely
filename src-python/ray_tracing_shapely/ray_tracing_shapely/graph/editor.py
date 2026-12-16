@@ -107,8 +107,9 @@ PALETTE_KINDS = ("function", "recipe", "primitive")
 PALETTE_GROUPS = (
     ("Axes", ("axis", "axis_at", "fold", "split", "axis_crossing", "across_axis")),
     ("Placing elements", ("on_axis", "layer_on", "array_of", "list_of", "KohlerPlatePair", "PeriodicKohlerPlatePair")),
+    ("Working the glass", ("mill_groove",)),
     ("What an element works out", ("places_of", "worked_out", "length_of", "angle_of", "number_of", "curve_points")),
-    ("Scene and trace", ("slice_rayfile", "source_from_slice", "assemble", "trace", "sweep", "to_3d", "trace_3d")),
+    ("Scene and trace", ("slice_rayfile", "source_from_slice", "assemble", "trace", "sweep", "to_3d", "trace_3d", "step_file")),
     ("Readings", ("detector_reading", "physical_reading", "evenness", "far_field", "beam_metrics", "which_way",
                   "seems_from", "probes", "flow_lines", "reading_3d", "light_by_face_3d")),
     ("Views", ("scene_view", "view_3d")),

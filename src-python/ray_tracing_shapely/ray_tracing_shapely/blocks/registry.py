@@ -284,7 +284,7 @@ def add_block(b: Block) -> Block:
 
 def _ensure() -> None:
     global _GENERATED
-    from . import chain, crossing, curve_points, economics, evenness, eye_safety, flow_lines, library, pairs, placing, probes, seems_from, sweep, view, which_way, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
+    from . import chain, crossing, curve_points, economics, evenness, eye_safety, flow_lines, glass_working, library, pairs, placing, probes, seems_from, sweep, view, which_way, worked_out  # noqa: F401, PLC0415 -- the declarations, and the constructors generated
     library.constructor_blocks(refresh=not _GENERATED)
     pairs.pair_blocks()
     _GENERATED = True

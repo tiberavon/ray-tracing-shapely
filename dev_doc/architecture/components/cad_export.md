@@ -49,6 +49,15 @@ It does not:
     `part.check.json` beside `part.step`.
   - `sketch_of(build)` writes the section's edges as plain data: each edge
     as OpenCascade built it.
+- **`blocks`**: the graph block `step_file`, found by the core through the
+  entry point `ray_tracing_shapely.blocks` (the core never names this
+  package, `C-DRW-08`). It takes a scene and a glass's name, extrudes the
+  glass by a length or revolves it about its axis, builds the solid with
+  `build_solid`, checks it with `check_solid` (`C-DRW-01`: a solid that
+  misses its section is refused, no file written) and writes the STEP. It
+  outputs the file, the volume and the worst distance. It needs no
+  drawing spec, so it also writes a glass whose material the spec does
+  not know yet (an optical glass, stream 43).
 - **`freeform`**: a free-form part (the core's `freeform_profile`).
   `build_freeform_solid` makes each face's NURBS net an exact B-spline
   surface, sweeps the outline along z and cuts it by both faces.

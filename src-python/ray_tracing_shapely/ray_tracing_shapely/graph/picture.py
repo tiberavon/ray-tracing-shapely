@@ -150,6 +150,8 @@ def draw_block_graph(graph: Union[Dict[str, Any], GraphEditor]) -> Picture:
 
     parts: List[str] = []
     for w, by_way in zip(state["wires"], via):
+        if table is not None and table.page.get(w["from"].split(".", 1)[0], 1) != table.page.get(w["to"].split(".", 1)[0], 1):
+            continue                                 # between pages: no line; the wire's number at each end says where
         (ax, ay), (bx, by) = port(w["from"], "out"), port(w["to"], "in", w["index"] or 0)
         if by_way is not None:
             x1, y, x2 = by_way
@@ -238,7 +240,7 @@ def draw_block_graph(graph: Union[Dict[str, Any], GraphEditor]) -> Picture:
                    f'height="{axes["height"] + 28:g}" rx="6" fill="#e4eaf2"/>'
                    f'<text x="{first[0]["x"]:g}" y="{axes["y"] - 8:g}" font-size="12" fill="#8a94a3">axes</text>')
     x0, y0 = min([*xs, *(v[2] for v in via if v)], default=0.0) - 12, min(ys, default=0.0) - 12
-    w = max((x + NODE_WIDTH for x in xs), default=100.0) + 22 - x0
+    w = max((x + NODE_WIDTH for x in xs), default=100.0) + 40 - x0   # room for an output's wire number
     h = max(ends, default=50.0) + 12 - y0
     return Picture(f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{x0:g} {y0:g} {w:g} {h:g}" width="{w:g}" '
                    f'height="{h:g}" style="max-width:100%;height:auto" font-family="system-ui, sans-serif">'
