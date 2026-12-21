@@ -736,6 +736,13 @@ PART_ESTIMATE = _Record("part_estimate", required={"band": _BAND}, optional={"pa
 #: € per piece and € per watt delivered, as bands (`CostOfLight.as_dict`).
 _BANDS = _Record("cost_bands", required={"low": NUMBER, "median": NUMBER, "high": NUMBER}, optional={})
 COST_OF_LIGHT = _Record("cost_of_light", required={"name": TEXT, "cost": _BANDS, "per_w": _BANDS}, optional={})
+#: Mäkinen's cost inputs (`CostInputs.as_dict` under ``values``): each input's value, unit, source and mark.
+COST_INPUTS = _Record("cost_inputs", required={"values": JSON}, optional={})
+#: A time as a band, s: ``low`` and ``high``, with what it spans and its parts (`thermal.Band.as_dict`).
+TIME_BAND = _Record("time_band", required={"low": NUMBER, "high": NUMBER},
+                    optional={"unit": TEXT, "over": TEXT, "parts": JSON, "sources": JSON, "describe": TEXT})
+#: A cost as a band, € per piece: ``low`` and ``high``, each with its breakdown where the block gives one.
+EURO_BAND = _Record("euro_band", required={"low": NUMBER, "high": NUMBER}, optional={"breakdown": JSON})
 
 
 class _Delivered(_Record):
@@ -870,7 +877,7 @@ PICTURE = _Picture()
 
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
     NUMBER, INTEGER, BOOL, TEXT, AMOUNT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
-    TRACE, DETECTOR_READING, CLASSIFICATION, LASER_CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, FAR_FIELD_TALLY,
+    TRACE, DETECTOR_READING, CLASSIFICATION, LASER_CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, COST_INPUTS, TIME_BAND, EURO_BAND, FAR_FIELD_TALLY,
     PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES)}
 
 
@@ -906,9 +913,9 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
 
 
 __all__ = [
-    "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_OF_LIGHT", "Choice", "DELIVERED", "Declared", "DETECTOR_READING", "DIRECTION",
+    "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_INPUTS", "COST_OF_LIGHT", "Choice", "DELIVERED", "Declared", "DETECTOR_READING", "DIRECTION", "EURO_BAND",
     "FAR_FIELD_TALLY", "GLASS_VERTEX", "INTEGER", "PART_ESTIMATE", "PICTURE", "Picture",
     "IRRADIANCE", "JSON", "LASER_CLASSIFICATION", "ListOf", "NOT_APPLICABLE", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
-    "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TRACE", "Trace", "ValueType", "from_description",
+    "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TIME_BAND", "TRACE", "Trace", "ValueType", "from_description",
     "register_type", "vocabulary",
 ]

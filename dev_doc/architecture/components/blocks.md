@@ -120,6 +120,20 @@ on its node.
   (`C-ECON-02`). A 2D detector's reading is refused: its power is brightness.
 - **`beam_metrics`** reads a far-field tally saved by a 3D trace (`C-FAR-01`).
 
+**The cost of a moulded optic, factor by factor** (`blocks/moulding_cost.py`,
+`C-MFG-21`), Mäkinen's model one block per factor:
+
+    cooling_time -> cycle_time --+--> moulding_cost -> coating_cost
+    (or cooling_fem)             |
+    cost_inputs -----------------+--> tooling_cost, part_cost -> module_cost
+                                 +--> capacity, drying, cost_sensitivity, cost_band
+    yield_from_samples -> yield_cost            cavity_choice
+
+- A time is a `TIME_BAND` (s) and a cost taken from it an `EURO_BAND` (€ per
+  piece), at the band's two ends. The cost inputs travel as `COST_INPUTS`,
+  each value with its source and mark; a value given with none is refused.
+- `cost_inputs` is declared by hand: one of its inputs is named `yield`.
+
 **What is placed takes the axis itself** (`blocks/standing.py`): a light, a
 detector, a flat mirror, and any designed element with places have the inputs
 `axis`, `along`, `from_element`, `from_place`, `off_axis` and `turn`; a line has
@@ -147,7 +161,15 @@ edit can move, by face and index, where each is and which way is out, and number
 **A groove is milled into a glass** (`blocks/glass_working.py`): `mill_groove` takes a designed glass's entry, before it is
 placed, and gives a `MilledGlass` entry (`optical_elements/glass_working`): the face by its label, the groove's `width` and
 `depth` in mm, its `offset` along the face, its `finish`; a milled glass given again gets one groove more. A placed entry is
-refused: mill it where it was built, then place it.
+refused: mill it where it was built, then place it. `glass_tolerance_cost` prices a glass part's tolerances, each a factor on its
+base cost (`optical_elements/glass_working/tolerance_cost.py`, Williamson's table): thickness and diameter in µm, wedge in
+arcmin, power and irregularity in fringes, scratch-dig, the material by the table's row, Willey and Durham's or Nelson's
+column; with a yield, the cost per good part. `edge_chip` gives the load that chips a glass edge per mm of distance from
+it and how far a given load's chip reaches (`edge_chipping.py`, Suratwala's edge toughness): a material from the book's
+table or a toughness with its source, the edge's angle, a chamfer. `prism_tolerance_cost` prices the refractometer
+prism's tolerance set and gives what holds and verifies each entry (`prism_tolerances.py`); `polishing_time` gives the hours
+to polish a glass's faces per part, by Preston's equation and the last grit (`polishing_time.py`). The Optiland bridge adds `catalogue_index`: a catalogue glass's index at a
+wavelength, for a prism's `n_prism`.
 
 **Where an axis crosses a surface** (`blocks/crossing.py`): `axis_crossing` gives how far along the axis
 (`along`, from the axis's own point), the point and the normal where the axis crosses a surface of the elements
@@ -257,13 +279,14 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 
 | File | What it holds |
 |---|---|
-| `blocks/types.py` | The vocabulary. Scalars; `Quantity(unit)`; `Choice`; `Position` and `Direction`; `Optional_`, `ListOf` and `Declared` (a quantity or "not applicable", never absent); `SceneEntry`, `SceneEntries`, `Scene`, `Rayfile`, `RayfileSlice`, `Profile`, `Trace`, `DetectorReading`, `Classification`, `LaserClassification`, `PartEstimate`, `Delivered`, `CostOfLight`, `FarFieldTally`, `GlassVertex`, `Axis`, `Picture`; `JSON` for what is not typed yet, shown as such. Each type has `parse`, `format`, `accepts` (the wire rule), and `describe` / `from_description`. Closed in the core; a satellite adds a type with `register_type`. |
+| `blocks/types.py` | The vocabulary. Scalars; `Quantity(unit)`; `Choice`; `Position` and `Direction`; `Optional_`, `ListOf` and `Declared` (a quantity or "not applicable", never absent); `SceneEntry`, `SceneEntries`, `Scene`, `Rayfile`, `RayfileSlice`, `Profile`, `Trace`, `DetectorReading`, `Classification`, `LaserClassification`, `PartEstimate`, `Delivered`, `CostOfLight`, `CostInputs`, `TimeBand`, `EuroBand`, `FarFieldTally`, `GlassVertex`, `Axis`, `Picture`; `JSON` for what is not typed yet, shown as such. Each type has `parse`, `format`, `accepts` (the wire rule), and `describe` / `from_description`. Closed in the core; a satellite adds a type with `register_type`. |
 | `blocks/explanations.py` | What each constructor's block and each of its inputs is, in plain words, where the constructor's own text is missing or not enough. |
 | `blocks/registry.py` | `@block` (declare a function), `Block` and `Port`, `run_block` (JSON in and out), `call_block` (live; `wired` for other blocks' live outputs, taken as they are, which a compiled graph uses), `catalogue()` (every block as JSON), `wire_accepts`. `Block.choices`: for an input, a function of the live inputs giving the values the canvas offers for it. A satellite's blocks come by its entry point in the group `ray_tracing_shapely.blocks` (`ENTRY_POINTS`): a module imported once, when the registry is first read, and left out with a warning if it cannot be. |
 | `blocks/chain.py` | The example chain's blocks: `slice_rayfile`, `source_from_slice`, `assemble`, `trace`, `detector_reading`, `physical_reading`, `hazard_weighted`, `classify_iec62471`. |
 | `blocks/eye_safety.py` | Eye safety beside the chain: the measurements `apparent_source` and `hazard_weighted_radiance`, and `classify_iec60825_1`, which runs the laser classification flow. `chain.flow_run_summary` reads a classification run's comparisons. |
 | `blocks/evenness.py` | `evenness`: a detector's length cut into equal parts and their light compared, as numbers and a picture. |
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
+| `blocks/moulding_cost.py` | The cost of a moulded optic factor by factor (`C-MFG-21`): `cooling_time` (a plate, a box or a cylinder), `cooling_fem` (a section by finite elements, with a share of the volume left hot and a contact at the wall, `C-MFG-22`), `cycle_time`, `cost_inputs`, `tooling_cost`, `moulding_cost`, `coating_cost`, `part_cost`, `capacity`, `drying`, `yield_from_samples`, `yield_cost`, `cavity_choice`, `cost_sensitivity`, `cost_band`, `module_cost`; `band_of` (a time band by hand). |
 | `blocks/pairs.py` | `KohlerPlatePair`, `PeriodicKohlerPlatePair`. |
 | `blocks/placing.py` | `axis`, `axis_at`, `on_axis`, `across_axis`, `fold`, `split`, `places_of`, `layer_on`; `array_of`, `list_of`. |
 | `blocks/crossing.py` | `axis_crossing`: where an axis crosses a chosen surface; `crossings`, `surfaces_of` (the choices offered). |
@@ -303,6 +326,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `C-UNITS-01` | **Relies on** it. `physical_reading` takes the symmetry, and makes only `extrude` physical. |
 | `C-EYE-03` | **Relies on** it. A revolved reading is refused until `RevolvedProjection` exists. |
 | `C-UNITS-02` | **Relies on** it. A quantity's JSON form is the unit-bearing text that contract fixes. |
+| `C-MFG-21` | **Owns** it. The moulding cost blocks give the cost model's numbers factor by factor: a time a band, a cost at its two ends, every input sourced. |
+| `C-MFG-22` | **Shares** it with `manufacturability`: `cooling_time` with a box or a cylinder, and `cooling_fem`, are the series and the finite elements that contract checks against each other. |
 | `C-EYE-09` | **Owns** it. Eye safety in a graph is a classification flow's run: the classification blocks run the flows, every hazard is stated, and the measurement blocks give no verdict. |
 
 ## How it is shipped

@@ -39,7 +39,7 @@ documentation notebooks with the outputs of the run that passed.
 :::{grid-item-card} Explanation
 :link: explanation/index
 :link-type: doc
-Why the code is shaped the way it is — thirty-eight concepts, each a screen
+Why the code is shaped the way it is — forty-one concepts, each a screen
 or two, each cited from the code that realises it.
 :::
 ::::

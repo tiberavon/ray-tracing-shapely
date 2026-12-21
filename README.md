@@ -39,12 +39,30 @@ can be queried, stored and compared with other runs.
   - stray light path by path in 2D and 3D: ghosts, flange TIR, finishes, Harvey scatter, bulk haze;
   - thinner parts (dead glass removed, split assemblies, periodic Köhler channels), and faces exported as even
     aspheres.
+- **The cost of a moulded optic** (`optical_elements.manufacturing.cost`, `thermal`, `thermal_fem`, and the blocks
+  of the graph editor's moulding-cost group). Mäkinen's model, checked against his worked examples and the cases of
+  his thesis:
+  - cooling and cycle time as a band, from the wall, the grade and the thermal data;
+  - tooling against volume, the number of cavities and where each starts to pay, the machine and its capacity;
+  - moulding, material, coating and drying costs; a module's cost from its parts and assembly;
+  - the cost of yield, from the process errors' Monte Carlo samples; the cost band and its sensitivities;
+  - a thick part's cooling beyond the plate: the box and the cylinder in closed form (Carslaw and Jaeger), and
+    the part's own section by finite elements, revolved or extruded (`thermal_fem`, with the `thermal` extra);
+  - when the part may leave the mould, set as the share of its volume still above the ejection temperature, and a
+    wall in imperfect contact with the steel, given as a contact coefficient with its source.
 - **Glass working** (`optical_elements.glass_working`): the steps that work a designed glass into a part. A groove
   milled into a flat face (`MilledGlass`, and the `mill_groove` block): width, depth, offset along the face, and its
   floor and walls left ground (they scatter), painted black (they absorb) or polished. The new faces are labelled,
   and the milled glass is kept as a recipe, so a scene file and a graph rebuild it. A groove wider than the face, or
   deep enough to reach another face, is refused. A refractometer prism built from its critical ray is a recipe too
-  (`CriticalRayRefractometerPrism`), with its design path declared.
+  (`CriticalRayRefractometerPrism`), with its design path declared. A glass part's tolerances are priced, each as a
+  factor on its base cost, from the table in Williamson's *Field Guide to Optical Fabrication* (`tolerance_cost`,
+  and the `glass_tolerance_cost` block), with what a precision saw, wax blocking and optical contacting can hold.
+  The load that chips a glass edge, and how far a knock's chip reaches into the face, comes from the edge's
+  measured toughness, its angle and a chamfer, after Suratwala's *Materials Science and Technology of Optical
+  Fabrication* (`edge_chipping`, and the `edge_chip` block). A prism's tolerance set
+  is priced and given the process that holds each angle (`prism_tolerances`, `prism_tolerance_cost`), and the hours
+  to polish a face come from Preston's equation and the last grit (`polishing_time`, and its block).
 - **GRIN glasses** in the 2D scene, stepped by Euler or RK4, with optical paths read from the lineage; skew rays of a
   revolved GRIN part; the étendue of a sheet of rays; intensity laws for a uniformly lit plane.
 - **Fields without rays.** The vector flux and irradiance of a polygon, an elliptic disc, or a patch with a measured
@@ -101,6 +119,7 @@ pip install "ray-tracing-shapely[modal]"         # flow jobs on Modal
 pip install "ray-tracing-shapely[widgets]"       # flow form, scene builder and graph editor in a notebook (anywidget)
 pip install "ray-tracing-shapely[web]"           # the same three as web pages (solveit)
 pip install "ray-tracing-shapely[notebook]"      # running the example notebooks (jupyterlab, papermill)
+pip install "ray-tracing-shapely[thermal]"       # a moulded part's cooling by finite elements (scikit-fem)
 pip install "ray-tracing-shapely[all]"           # everything
 ```
 
@@ -239,6 +258,16 @@ them by chapter, section, equation and figure.
 - Stefan Bäumer (ed.), *Handbook of Plastic Optics*, 2nd ed. Wiley-VCH, 2010.
   [doi:10.1002/9783527635443](https://doi.org/10.1002/9783527635443). Mäkinen's chapter 8 (the cost model of
   injection-moulded optics) and Minami's chapter 5 (optical plastics).
+- Jukka-Tapani Mäkinen, *Concurrent Engineering Approach to Plastic Optics Design*. Doctoral thesis, University of
+  Oulu; VTT Publications 753, 2010. ISBN 978-951-38-7424-7. The cost cases the handbook's chapter does not have: a
+  macrolens's moulds over the volume, and hybrid glass-plastic lenses.
+- H. S. Carslaw and J. C. Jaeger, *Conduction of Heat in Solids*, 2nd ed. Oxford University Press, 1959. The
+  cooling of a plate, a cylinder, a box and a finite cylinder held at the mould's temperature.
+- Ray Williamson, *Field Guide to Optical Fabrication*. SPIE Field Guides FG20, SPIE Press, 2011.
+  ISBN 978-0-8194-8676-9. The cost factor of each tolerance of a glass part (after Willey and Durham, SPIE CR43,
+  1992, and Nelson, Youngworth and Aikens, Proc. SPIE 7433, 2009), process capabilities and polishing depth.
+- Tayyab I. Suratwala, *Materials Science and Technology of Optical Fabrication*. Wiley and The American Ceramic
+  Society, 2018. ISBN 978-1-119-42368-3. Preston's equation and its coefficients; edge chipping.
 
 Standards and patents:
 
@@ -247,6 +276,7 @@ Standards and patents:
 - Directive 2006/25/EC, and the European Commission's *Non-binding guide to good practice for implementing Directive
   2006/25/EC*, 2011, [doi:10.2767/74218](https://doi.org/10.2767/74218).
 - ANSI/IES TM-25-13, the ray file format.
+- ISO 10110 (drawings of optical elements), ISO 5457 (drawing sheets) and ISO 5455 (scales), for part drawings.
 - US 7,762,697 B2 (TIR collimator), US 8,075,162 B2 (nested zoom reflector), US 7,255,467 B2 (headlamp projector
   unit, a test case of the 3D bridge).
 
@@ -272,8 +302,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 553 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **513
+Of this distribution's 564 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **524
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

@@ -14,11 +14,15 @@ witness: src-python/ray_tracing_shapely_optiland/tests/test_sweep.py::test_c_bri
 tracked_by: null
 conflicts_with: null
 refines: null
-rationale: The light-pipe study could not trace a bent pipe in 3D (a torus refused), and a faceted bend would break the invariant its diagnosis rests on.
+rationale: KB7
 since: 0.5
 ---
 
 # C-BRIDGE-25 — A bent pipe, exact and closed
+
+**Why it exists.** The light-pipe study could not trace a bent pipe in 3D (a
+torus was refused), and a faceted bend would break the invariant its
+diagnosis rests on.
 
 **Assumptions.** A sweep profile: a circle of the pipe's diameter swept
 along a centre line of straight runs and circular arcs, each bend wider than

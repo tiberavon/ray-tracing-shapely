@@ -14,11 +14,15 @@ witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test
 tracked_by: null
 conflicts_with: null
 refines: null
-rationale: A 2D study placed detector rings, wall strips and blockers by hand to find where a light pipe's light went, and still lost 1-2 % it could not name. The trace already holds the answer.
+rationale: KB4
 since: 0.5
 ---
 
 # C-FLUX-01 — The books of a 2D trace close
+
+**Why it exists.** A 2D study placed detector rings, wall strips and
+blockers by hand to find where a light pipe's light went, and still lost
+1-2 % it could not name. The trace already holds the answer.
 
 **Assumptions.** A 2D trace made with surface hits recorded
 (`Simulator(..., record_surface_hits=True)`, which `trace_boundary_flux`

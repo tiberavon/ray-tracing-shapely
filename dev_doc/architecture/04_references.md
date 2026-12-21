@@ -102,6 +102,87 @@ their inputs, so the library's cost estimate can be checked against them.
 
 The chapters are transcribed in the private repository only (`KD9`).
 
+### Mäkinen 2010
+
+Jukka-Tapani Mäkinen, *Concurrent engineering approach to plastic optics
+design*. Doctoral thesis, University of Oulu; VTT Publications 753, VTT
+Technical Research Centre of Finland, Espoo, 2010. ISBN 978-951-38-7424-7 (online).
+
+Cited as **Mäkinen 2010** with its section, table or figure: "Mäkinen 2010
+§5.3", "Mäkinen 2010 Fig. 19". The same author and cost tool as the handbook's
+Ch. 8 (its Table 2 is Mäkinen Table 8.1), with two cases the chapter does not
+have: an add-on macrolens's four moulds over the volume (§5.3, Figs. 18-19),
+kept as `MACROLENS_2010`, and five hybrid glass-plastic lenses costed per lens
+(§5.5, Table 4, Fig. 24), kept as `HYBRID_LENSES_2010`. Transcribed in the
+private repository only (`KD9`).
+
+### Carslaw and Jaeger
+
+H. S. Carslaw and J. C. Jaeger, *Conduction of Heat in Solids*, 2nd edition.
+Oxford University Press, Oxford, 1959.
+
+Cited as **Carslaw and Jaeger** in `thermal.CARSLAW_JAEGER`: the temperature at
+the centre of a plate and on the axis of a long cylinder whose surfaces are
+held at a fixed temperature, as series, and the products of those series for a
+box and a finite cylinder. Used by `thermal.series_cooling` and
+`thermal.shape_factor`; Mäkinen's eq. 8.2 is the plate's first term.
+
+### Williamson
+
+Ray Williamson, *Field Guide to Optical Fabrication*. SPIE Field Guides
+FG20, SPIE Press, Bellingham, 2011. ISBN 978-0-8194-8676-9.
+
+Cited as **Williamson** with the guide's section title, since it numbers no
+figures: "Williamson, *Realistic Tolerances*". The book behind
+`optical_elements.glass_working`:
+
+| Section | What the library takes from it |
+|---|---|
+| Realistic Tolerances | The relative cost factor of each tolerance of a ground and polished part, in two columns (`tolerance_cost`): one after Willey and Durham (below), one after Nelson, Youngworth and Aikens (below); the factor by material; the blocking discontinuity |
+| Specifications Checklist | What a part's drawing must specify, the list a prism's tolerance set is built from (`prism_tolerances`) |
+| Sawing; Wedge Tools; Blocking Methods | What a precision saw, wax blocking and optical contacting hold, as process capabilities (`tolerance_cost.CAPABILITIES`) |
+| Dimensional and Geometric Measurement; Angle Testing with an Autocollimator | What each gauge can verify, the gauge a tolerance needs |
+| Free-Abrasive Grinding | The depth of subsurface damage a grit leaves, and the depth polishing must remove (`polishing_time.removal_depth`) |
+
+Two papers reach the library only through Williamson's table, each column
+cited as "after" them:
+
+- R. Willey and M. Durham, "Maximizing production yield and performance in
+  optical instruments through effective design and tolerancing", in
+  *Optomechanical Design*, SPIE Critical Reviews CR43, 1992.
+- E. Nelson, R. Youngworth and D. Aikens, "The cost of tolerancing", Proc.
+  SPIE 7433, 2009.
+
+Transcribed in the private repository only (`KD9`).
+
+### Suratwala
+
+Tayyab I. Suratwala, *Materials Science and Technology of Optical
+Fabrication*. John Wiley & Sons and The American Ceramic Society, Hoboken,
+2018. ISBN 978-1-119-42368-3.
+
+Cited as **Suratwala** with an equation, table, figure or section:
+"Suratwala eq. 3.7", "Suratwala Table 3.1".
+
+| Chapters | What the library takes from them |
+|---|---|
+| 1–2 | Preston's equation (eq. 1.3) and the Preston coefficients of ceria slurries on pitch and on polyurethane (§2.2); the removal rates of grinding and polishing (Fig. 1.3); a common polishing pressure (§4.1); the mean relative velocity of one study (§3.1.3), as an assumption (`polishing_time`) |
+| 3 | Edge chipping (§3.1.1.2): the chip load P = T_e d (eq. 3.7), the edge toughness of four glasses (Table 3.1), its estimate from K_Ic and E (eq. 3.8, after Morrell and Gant, marked fitted), and its rise with the edge's angle (Fig. 3.7b, after Hangl 1996 and Almond 1990) (`edge_chipping`) |
+
+Transcribed in the private repository only (`KD9`).
+
+### Shini drying guide
+
+Shini Plastics Technologies, *Dehumidifying & Drying* selection guide, with
+its Material Properties Guideline (a table of 28 resins). A manufacturer's
+guide for choosing equipment; it states its values are references only, and
+that the resin supplier's datasheet takes precedence.
+
+Cited as **Shini** in `cost.DRYING_TABLE`: the rows for PC and PMMA (drying
+temperature, bulk density, drying time, moisture before and after, dry air
+per kg·h) and the hopper rule (kg/h × drying time × 1.2 / bulk density),
+used by `cost.drying`.
+
 ## Standards and regulation
 
 ### IEC 60825-1
@@ -148,6 +229,25 @@ Cited as **IES TM-25** (`sources/rayfile.py`). The reader was written from a
 rayfile, not from the standard's text, so it reads only the binary layout
 (version 2013) it has been checked against and refuses any other.
 
+### ISO 10110, ISO 5457 and ISO 5455
+
+ISO 10110, *Optics and photonics -- Preparation of drawings for optical
+elements and systems*, in parts. ISO 5457, *Technical product documentation
+-- Sizes and layout of drawing sheets*. ISO 5455, *Technical drawings --
+Scales*. International Organization for Standardization, Geneva.
+
+None of the three has been read here; each is cited as the source it reaches
+the library through names it. **ISO 10110** is the notation of a part's
+drawing: the CAD satellite's drawing notes its optical surfaces by it
+(`drawing.py`), and draws a singlet by Optiland's `iso10110` module
+(`iso10110.py`). Its parts 3 (bubbles and inclusions) and 6 are cited as
+Pfeffer's Table 2.3 prints them (`manufacturing.tolerances`). That table
+labels its surface-imperfection row "ISO 10110-6"; in the standard's current
+numbering, part 6 is centring tolerances and part 7 surface imperfections.
+The row is kept as printed. **ISO 5457** gives the drawing sheets (A3 and A4
+landscape, the templates FreeCAD ships) and **ISO 5455** the scales a view
+is drawn at (`drawing.py`).
+
 ## Patents
 
 ### US 7,762,697 B2
@@ -188,3 +288,15 @@ the library: its sections are given by whoever uses it.
 The ray-tracing engine began as a translation of Ray Optics Simulation. How to
 cite it, and which files are translated, is in `CITATION.cff` and
 `NOTICE.txt`, which are generated from the code.
+
+### Optiland and its glass catalogue
+
+The Optiland bridge, the Optiland SMS plugin and the CAD satellite depend on
+[Optiland](https://github.com/HarrisonKramer/optiland) (MIT licence), which
+traces the 3D scenes and draws the ISO 10110 singlet. A catalogue glass
+(`ray_tracing_shapely_optiland.catalogue`) is read from Optiland's materials
+database, its copy of the [refractiveindex.info](https://refractiveindex.info)
+database (CC0): a glass's dispersion formula and coefficients, its spectral
+range and, where the file has it, its thermal expansion. The Schott glasses
+there come from Schott's catalogue in Zemax AGF form. Each record names the
+data file it was read from.

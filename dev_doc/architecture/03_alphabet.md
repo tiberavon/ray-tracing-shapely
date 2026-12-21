@@ -184,8 +184,8 @@ format for nested lists and records. By convention the file is named
 | Field | Meaning | Type |
 |---|---|---|
 | `schema` | Always `"ray_tracing_shapely.scene"`. A file saying anything else is refused. | text |
-| `version` | Currently `"1.0"`. A file whose first number differs from the reader's is refused rather than misread. | text |
-| `settings` | The scene's settings by name: `mode`, `color_mode`, `ray_mode_density`, `image_mode_density`, `min_brightness_exp` (null: the colour mode's default), `length_scale`, `simulate_colors`, `show_ray_arrows`, the three grazing thresholds, and the scene's `name`. | record |
+| `version` | Currently `"1.3"`. A file whose first number differs from the reader's is refused rather than misread; an older 1.x file reads, its missing fields as absent (a 1.0 file's old key names load with a deprecation warning). | text |
+| `settings` | The scene's settings by name: `mode`, `color_mode`, `ray_mode_density`, `image_mode_density`, `min_brightness_exp` (null: the colour mode's default), `length_scale`, `simulate_colors`, `show_ray_arrows`, the three grazing thresholds, `max_ray_depth` (since 1.1), and the scene's `name`. | record |
 | `objects` | Every object, in the scene's order: one entry each, of the three kinds below. | list of records |
 | `objects[i].name` | The object's name, where it has one. Names are unique within a file (`C-LABEL-01`). | text, optional |
 | `objects[i].object` | **A primitive** — an object the engine builds from a record of its own fields: its `serialize()` record, with `type` the JavaScript simulator's type name (`"Mirror"`, `"Glass"`, `"Beam"`, `"PointSource"`, `"Detector"`, …). | record |
@@ -193,9 +193,22 @@ format for nested lists and records. By convention the file is named
 | `objects[i].part_of`, `.attribute`, `.index` | **A part** — an object an element's constructor made: the entry of the element that made it, and where the element keeps it (`primary`, entry 0). It is taken from the rebuilt element, not built again. | whole number, text, whole number (optional) |
 | `objects[i].in_scene` | `false` for an element written only because the scene holds its parts, or for a part the scene does not hold; it is built and not added. Absent means true. An element's entry that no part entry names opens with all of its parts (its `objects()`), each named after it. | true or false, optional |
 | `objects[i].role`, `.edge_labels` | The object's role, and its edges' labels (`{"0": ["B", "Base"]}`), where they were set by hand. | text, record, optional |
+| `objects[i].args` holding `{"$recipe": ...}` | **A designed element built on another** (since 1.3): an argument that is itself a designed element, written as its own recipe — the optic a Köhler channelled lens is built on. Only constructors registered to take one accept it. A milled glass (`MilledGlass`) keeps the glass it was cut from differently: as a plain `{"recipe": ..., "args": ...}` argument beside its grooves, so the file holds the steps, not the cut outline. | record |
+| `objects[i].generator` | How the object's section becomes a solid, as the user declared it: an extrusion, a revolution or a free-form part, each with its own fields (since 1.2). | record, optional |
+| `objects[i].placement` | Where a designed element was moved, turned or scaled to after it was built; replayed when the file opens, so the recipe still builds the element and the placement puts it where it was (since 1.3). | record, optional |
+| `objects[i].attachment` | The symmetry axis the element is attached to, and its offsets from it (since 1.3). | record, optional |
+| `symmetry` | The mirror lines and constraints the user declared; may hold `coaxial` constraints binding elements to an axis. A designed element's own symmetry is not saved: it comes back with its recipe (since 1.2). | record, optional |
+| `symmetry_axes` | The scene's symmetry axes, which are drawn and not traced; an axis may name the axis a fold turned it from (`after`) (since 1.3). | list of records, optional |
+| `across_lines` | Construction lines across the axes, drawn and not traced (since 1.3). | list of records, optional |
+| `p3_slice` | Marks the scene as the slice of an extruded optic at that depth: each glass's index is read through the apparent ratio (since 1.2). | number, optional |
 
 Lengths are in the scene's own length unit, and angles in degrees where an
 argument's name ends `_deg`; the file adds no unit of its own.
+
+**Each object is checked where it is written** (`KD3`): it is rebuilt from
+what the file will hold and compared with the original, and one that does
+not come back the same is refused by name rather than saved as it was
+before an edit.
 
 ## `P-PROFILE` — a designed outline, ready to become 3D
 

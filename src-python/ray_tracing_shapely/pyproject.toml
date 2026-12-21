@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ray-tracing-shapely"
-version = "0.6.2"
+version = "0.6.3"
 description = "Python ray tracing library using Shapely for computational geometry"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -112,12 +112,20 @@ notebook = [
     "matplotlib",
 ]
 
+# A moulded part's cooling by finite elements (optical_elements.manufacturing.thermal_fem):
+# the transient heat equation on the part's own section. scikit-fem is pure Python on
+# numpy and scipy; scipy is named too, because the mesher and the time steps use it.
+thermal = [
+    "scikit-fem>=10",
+    "scipy>=1.10",
+]
+
 # Repeating a release's validation (python -m ray_tracing_shapely.validate): the tests marked
 # validation, with what they import (the extras below, httpx for the web views), through pytest;
 # the documentation notebooks through nbclient, the Jupyter project's executor, on an ipykernel;
 # matplotlib draws their figures.
 validation = [
-    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web]",
+    "ray-tracing-shapely[radiometry,flows,eye-safety,agentic,widgets,web,thermal]",
     "pytest>=7.0.0",
     "httpx>=0.24",
     "nbclient>=0.10",

@@ -81,9 +81,10 @@ Modules:
 from .materials import (MATERIALS, MOLDED_GLASS_SHIFT, TABLE_4_1, MoldingMaterial, Range, ThermalBlock,
                         as_molded_glass, list_materials, material, parse_glass_code)
 from .compat import DEMO_CASES, NumbersAssessment, assess_from_numbers
-from .cost import (INPUTS, MATERIAL_PRICE, CostBand, CostInputs, Moulding, PartCost, capacity, coating_cost, compare,
-                   cost_band, cost_inputs, cost_sensitivity, material_price, module_cost, moulding_cost, part_cost,
-                   tooling_cost, YieldCost, yield_costs)
+from .cost import (HYBRID_LENSES_2010, INPUTS, MACROLENS_2010, MATERIAL_PRICE, TABLE_8_2, TABLE_8_3, CostBand, CostInputs, Moulding, PartCost, capacity,
+                   cavity_crossovers, coating_cost, compare, cost_band, DRYING_TABLE, Drying, drying, cost_inputs, cost_sensitivity, machines_for,
+                   makinen_part, material_price, module_cost, moulding_cost, part_cost, tooling_breakdown,
+                   tooling_cost, YieldCost, yield_costs, yield_from_samples)
 from .drawing_spec import (DRAWING_SCHEMA, DrawingError, MaterialCallout, PartDrawingSpec, PartInfo, Prescription,
                            Sourced, SurfaceCallout, freeform_profile, optical_spans, read_drawing,
                            validate_drawing)
@@ -102,7 +103,7 @@ from .scale import (AGREEMENT, DesignLength, PhysicalScale, ScaleOrigin, charact
                     scale_from_source, scale_from_target, supported_elements)
 from .sourced import Constant, ManufacturingError, Override
 from .thermal import (CYCLE_DATA, FITTED_THERMAL, FIXED_TIME_S, PROCESS_BANDS, Band, CycleEstimate, ProcessBand,
-                      cooling_estimate, cycle_estimate, fit_diffusivity, layered_cooling, process_band, slab_cooling,
+                      cooling_band, cooling_estimate, cycle_estimate, cycle_from_cooling, fit_diffusivity, layered_cooling, process_band, slab_cooling,
                       thermal_blocks)
 from .scatter import (AR_TRANSMISSION, HARVEY_L_TYPICAL, ROUGHNESS_RANGE_A, UNCOATED_TRANSMISSION, AbgConversion,
                       abg_bsdf, abg_from_harvey, harvey_b0, harvey_bsdf, harvey_tis, tis)
@@ -124,9 +125,11 @@ __all__ = ["DRAWING_SCHEMA", "DrawingError", "MaterialCallout", "PartDrawingSpec
            "manufacturability_report", "measure",
            "CYCLE_DATA", "FITTED_THERMAL", "FIXED_TIME_S", "INPUTS", "MATERIAL_PRICE", "PROCESS_BANDS", "Band",
            "CostBand", "CostInputs", "CycleEstimate", "Moulding", "PartCost", "PartEstimate", "ProcessBand", "capacity",
-           "coating_cost", "compare", "cooling_estimate", "cost_band", "cost_inputs", "cost_sensitivity",
-           "cycle_estimate", "estimate_part", "fit_diffusivity", "layered_cooling", "material_price", "module_cost",
+           "coating_cost", "compare", "cooling_band", "cooling_estimate", "cost_band", "cost_inputs", "cost_sensitivity",
+           "cycle_estimate", "cycle_from_cooling", "estimate_part", "fit_diffusivity", "layered_cooling", "material_price", "module_cost",
            "moulding_cost", "part_cost", "process_band", "slab_cooling", "thermal_blocks", "tooling_cost",
+           "TABLE_8_2", "TABLE_8_3", "MACROLENS_2010", "HYBRID_LENSES_2010", "DRYING_TABLE", "Drying", "drying", "cavity_crossovers", "machines_for", "makinen_part", "tooling_breakdown",
+           "yield_from_samples",
            "AGREEMENT", "CoolingWall", "Demould", "DesignLength", "FaceDraft", "FacePlanarity", "FlowPath",
            "GateEdge", "PhysicalScale", "ScaleOrigin", "VolumeMass", "WallMap", "characteristic_lengths",
            "cooling_wall", "demould", "flow_path_min_wall", "gate_edge", "outline_polygon", "physical_mm",

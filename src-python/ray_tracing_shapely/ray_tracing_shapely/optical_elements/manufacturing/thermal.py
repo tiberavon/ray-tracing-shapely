@@ -33,6 +33,11 @@ Cooling, cycle and process (`manufacturability`, `C-MFG-02`, `C-MFG-07`)
   ratio.
 - `layered_cooling`: each layer's cooling when a thick part is moulded in
   layers.
+- `shape_cooling_band`: a box's or a cylinder's cooling, eq. 8.2 at its
+  smallest dimension times the shape factor (`shape_factor`), the ratio of
+  the shape's series time to the plate's (Carslaw and Jaeger). A compact
+  thick part loses heat through its sides too: a cube cools in about 0.4 of
+  the plate's time. Any other shape: `thermal_fem`.
 - `CYCLE_DATA`: the published cycle times the band is checked against, each
   with its source (`C-MFG-07`).
 ===============================================================================
@@ -42,6 +47,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from .materials import ASSUMED_THERMAL, MoldingMaterial, ThermalBlock, material as lookup
@@ -155,16 +161,146 @@ def _wall(wall: Any) -> float:
     return w
 
 
-def cooling_estimate(wall: Any, mat: Any) -> Band:
-    """The cooling time of ``wall`` (mm, or a `CoolingWall`) in ``mat``, by eq. 8.2, over the material's
-    thermal blocks."""
+def cooling_band(wall: Any, blocks: Dict[str, ThermalBlock]) -> Band:
+    """The cooling time of ``wall`` (mm, or a `CoolingWall`) by eq. 8.2, over the thermal ``blocks`` given
+    by name: the band `cooling_estimate` gives for a material's own blocks, for any blocks.
+
+    Raises:
+        ManufacturingError: No blocks, or a wall that is not positive.
+    """
     w = _wall(wall)
-    blocks = thermal_blocks(mat)
+    if not blocks:
+        raise ManufacturingError("cooling_band: no thermal blocks")
     parts = {name: slab_cooling(w, b) for name, b in blocks.items()}
     sources = {f"block {name}": f"[{b.mark}] {b.source}" for name, b in blocks.items()}
     sources["formula"] = f"[cited] {EQ_8_2}; on a cooling wall, not a plate: [assumed]"
     return Band(min(parts.values()), max(parts.values()), "s", "the thermal blocks: " + ", ".join(parts), parts,
                 sources)
+
+
+def cooling_estimate(wall: Any, mat: Any) -> Band:
+    """The cooling time of ``wall`` (mm, or a `CoolingWall`) in ``mat``, by eq. 8.2, over the material's
+    thermal blocks."""
+    return cooling_band(wall, thermal_blocks(mat))
+
+
+# --- the cooling of a box and a cylinder ------------------------------------------------------
+
+#: The shapes `shape_factor` knows, with the dimensions each takes (mm; None for a side that does not end).
+SHAPES: Dict[str, Tuple[str, ...]] = {"slab": ("thickness",), "box": ("a", "b", "c"),
+                                      "cylinder": ("diameter", "length")}
+CARSLAW_JAEGER = ("Carslaw and Jaeger, Conduction of Heat in Solids (1959): the centre of a slab, a long cylinder "
+                  "and their products (a box, a finite cylinder), surfaces held at the mould temperature")
+_TERMS = 60
+
+
+@lru_cache(maxsize=1)
+def _bessel_terms() -> Tuple[Tuple[float, float], ...]:
+    """The first zeros λ of J0, with the centre coefficient 2 / (λ J1(λ)) of a long cylinder's series."""
+    import mpmath  # noqa: PLC0415 -- sympy's own dependency; only the cylinder needs it
+
+    out = []
+    for n in range(1, _TERMS + 1):
+        lam = float(mpmath.besseljzero(0, n))
+        out.append((lam, 2.0 / (lam * float(mpmath.besselj(1, lam)))))
+    return tuple(out)
+
+
+def _slab_centre(h: float, alpha: float, t: float) -> float:
+    """The centre of a plate ``h`` thick: the share of its starting excess temperature left after ``t`` s."""
+    fo = alpha * t / (h * h)
+    return sum(4.0 / math.pi * (-1) ** k / (2 * k + 1) * math.exp(-((2 * k + 1) * math.pi) ** 2 * fo)
+               for k in range(_TERMS))
+
+
+def _cylinder_centre(d: float, alpha: float, t: float) -> float:
+    """The axis of a long cylinder ``d`` across: the share of its starting excess temperature left."""
+    fo = alpha * t / (d * d / 4.0)
+    return sum(c * math.exp(-lam * lam * fo) for lam, c in _bessel_terms())
+
+
+def _dims(shape: str, dims: Sequence[Optional[float]]) -> List[Optional[float]]:
+    if shape not in SHAPES:
+        raise ManufacturingError(f"a shape is one of {', '.join(SHAPES)}, got {shape!r}")
+    names = SHAPES[shape]
+    if len(dims) != len(names):
+        raise ManufacturingError(f"a {shape} takes {len(names)} dimensions ({', '.join(names)}), got {len(dims)}")
+    out = [None if d is None else float(d) for d in dims]
+    if any(d is not None and not (math.isfinite(d) and d > 0) for d in out):
+        raise ManufacturingError(f"a {shape}'s dimensions are positive mm or None, got {list(dims)!r}")
+    if shape == "cylinder" and out[0] is None:
+        raise ManufacturingError("a cylinder needs its diameter (only the length may be None)")
+    if all(d is None for d in out):
+        raise ManufacturingError(f"a {shape} needs at least one dimension that ends")
+    return out
+
+
+def centre_share(shape: str, dims: Sequence[Optional[float]], alpha_mm2_s: float, t_s: float) -> float:
+    """The share of the starting excess temperature (melt over mould) left at the hottest point, the centre,
+    after ``t_s`` s: the slab's series, the long cylinder's, and their products (`CARSLAW_JAEGER`)."""
+    d = _dims(shape, dims)
+    if t_s <= 0:
+        return 1.0
+    share = 1.0
+    if shape == "cylinder":
+        share = _cylinder_centre(d[0], alpha_mm2_s, t_s)
+        d = d[1:]
+    for h in d:
+        if h is not None:
+            share *= _slab_centre(h, alpha_mm2_s, t_s)
+    return share
+
+
+def series_cooling(shape: str, dims: Sequence[Optional[float]], block: ThermalBlock) -> float:
+    """Seconds for the centre of the shape to reach the ejection temperature, by the full series (not eq.
+    8.2's first term): the root of `centre_share` = (T_eject − T_mould) / (T_melt − T_mould)."""
+    target = (block.eject_C - block.mould_C) / (block.melt_C - block.mould_C)
+    if not 0 < target < 1:
+        raise ManufacturingError(f"the ejection temperature must lie between the mould's and the melt's, got "
+                                 f"{block.mould_C}/{block.eject_C}/{block.melt_C} °C")
+    d = _dims(shape, dims)
+    wall = min(x for x in d if x is not None)
+    hi = wall * wall / block.alpha_mm2_s
+    while centre_share(shape, d, block.alpha_mm2_s, hi) > target:
+        hi *= 2.0
+    lo = 0.0
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if centre_share(shape, d, block.alpha_mm2_s, mid) > target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def shape_wall(shape: str, dims: Sequence[Optional[float]]) -> float:
+    """The cooling wall eq. 8.2 would take for the shape: its smallest dimension that ends (mm)."""
+    return min(x for x in _dims(shape, dims) if x is not None)
+
+
+def shape_factor(shape: str, dims: Sequence[Optional[float]], block: ThermalBlock) -> float:
+    """How much shorter the shape cools than a plate as thick as its smallest dimension: the series time
+    of the shape over the series time of that plate. 1 for a plate; about 0.4 for a cube; it depends on
+    the block's temperatures only, not on its diffusivity."""
+    return series_cooling(shape, dims, block) / series_cooling("slab", [shape_wall(shape, dims)], block)
+
+
+def shape_cooling_band(shape: str, dims: Sequence[Optional[float]], blocks: Dict[str, ThermalBlock]) -> Band:
+    """The cooling time of a box or a cylinder: eq. 8.2 at the shape's smallest dimension, times the shape
+    factor, over the thermal ``blocks``. The factor keeps eq. 8.2 (to which the fitted blocks are fitted)
+    and changes only what the shape changes."""
+    if not blocks:
+        raise ManufacturingError("shape_cooling_band: no thermal blocks")
+    wall = shape_wall(shape, dims)
+    factors = {name: shape_factor(shape, dims, b) for name, b in blocks.items()}
+    parts = {name: slab_cooling(wall, b) * factors[name] for name, b in blocks.items()}
+    sources = {f"block {name}": f"[{b.mark}] {b.source}" for name, b in blocks.items()}
+    dims_text = " × ".join("∞" if x is None else f"{x:g}" for x in _dims(shape, dims))
+    sources["formula"] = (f"[cited] {EQ_8_2} at the {wall:g} mm wall, times the shape factor of a {shape} "
+                          f"{dims_text} mm ({', '.join(f'{k} {v:.3f}' for k, v in factors.items())}) from "
+                          f"{CARSLAW_JAEGER}; the part as that {shape}: [assumed]")
+    return Band(min(parts.values()), max(parts.values()), "s",
+                f"the thermal blocks: {', '.join(parts)}; a {shape} {dims_text} mm", parts, sources)
 
 
 # --- the cycle --------------------------------------------------------------------------------
@@ -236,13 +372,28 @@ def cycle_estimate(wall: Any, mat: Any, grade: str = "commercial", *,
             longer).
         fixed_s: The fixed time's range, s; by default fitted to Mäkinen's PC lens (`FIXED_TIME_S`).
     """
-    if grade not in GRADES:
-        raise ManufacturingError(f"grade is one of {', '.join(GRADES)}, got {grade!r}")
     w = _wall(wall)
     m = mat if isinstance(mat, MoldingMaterial) else lookup(mat)
     cooling = cooling_estimate(w, m)
+    cycle, fixed = cycle_from_cooling(cooling, grade, fixed_s=fixed_s)
+    return CycleEstimate(cycle, cooling, fixed, grade, w, m.key)
+
+
+def cycle_from_cooling(cooling: Band, grade: str = "commercial", *,
+                       fixed_s: Optional[Tuple[float, float]] = None) -> Tuple[Band, Tuple[float, float]]:
+    """The cycle band from a cooling band: fixed time + cooling, and for a precision part a hold up to
+    Schaub's floor (`cycle_estimate`'s rule, for a cooling band computed any way).
+
+    Returns:
+        The cycle band, and the fixed time's (low, high) it used.
+
+    Raises:
+        ManufacturingError: An unknown grade, or a fixed time that is not (low, high) with 0 <= low <= high.
+    """
+    if grade not in GRADES:
+        raise ManufacturingError(f"grade is one of {', '.join(GRADES)}, got {grade!r}")
     fixed = tuple(fixed_s) if fixed_s is not None else FIXED_TIME_S
-    if not (0 <= fixed[0] <= fixed[1]):
+    if not (len(fixed) == 2 and 0 <= fixed[0] <= fixed[1]):
         raise ManufacturingError(f"fixed_s is (low, high) with 0 <= low <= high, got {fixed_s!r}")
     low, high = fixed[0] + cooling.low, fixed[1] + cooling.high
     parts = {"commercial low": low, "commercial high": high}
@@ -254,7 +405,7 @@ def cycle_estimate(wall: Any, mat: Any, grade: str = "commercial", *,
         parts.update({"precision low": low, "precision high": high})
         sources["precision floor"] = f"[fitted] {SCHAUB_CYCLE}"
         over += ", and Schaub's precision floor"
-    return CycleEstimate(Band(low, high, "s", over, parts, sources), cooling, (fixed[0], fixed[1]), grade, w, m.key)
+    return Band(low, high, "s", over, parts, sources), (float(fixed[0]), float(fixed[1]))
 
 
 #: Published cycle and cooling times the band is checked against (`C-MFG-07`): what, wall (mm),
@@ -358,5 +509,5 @@ def layered_cooling(wall: Any, mat: Any, fractions: Sequence[float] = LAYERS) ->
 
 __all__ = ["CYCLE_DATA", "EQ_8_2", "FITTED_THERMAL", "FIXED_TIME_S", "GRADES", "LAYERS", "MAKINEN_FIG_8_4",
            "MAKINEN_LENS_1", "PRECISION_FLOOR_S", "PROCESS_BANDS", "WALL_RATIO_STEPS", "Band", "CycleEstimate",
-           "ProcessBand", "cooling_estimate", "cycle_estimate", "fit_diffusivity", "layered_cooling",
-           "process_band", "slab_cooling", "thermal_blocks"]
+           "ProcessBand", "cooling_band", "cooling_estimate", "cycle_estimate", "cycle_from_cooling",
+           "fit_diffusivity", "layered_cooling", "process_band", "slab_cooling", "thermal_blocks"]

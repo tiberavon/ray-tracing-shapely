@@ -257,7 +257,9 @@ def _grade(name: str, label: str, cell: str, unit: str, modes: Tuple[str, ...] =
 _RADIUS = ("each_face_scale", "both_faces_scale")
 
 #: Pfeffer's Table 2.3, by grade; an empty cell is no entry. The diameter/thickness ratio is a rule
-#: (``ASPECT_RATIO``), not a tolerance.
+#: (``ASPECT_RATIO``), not a tolerance. The table labels surface imperfections "ISO 10110-6", kept here as
+#: printed; in the standard's current numbering surface imperfections are part 7 (drawing code 5/) and
+#: part 6 is centring tolerances (code 4/).
 _TABLE_2_3: Dict[str, Tuple[Tolerance, ...]] = {
     "low_cost": (
         _span("focal_length", "focal length (%)", 3, 5, "%", ("derived",)),

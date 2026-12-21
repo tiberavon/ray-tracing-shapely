@@ -1,23 +1,31 @@
 ---
 key: KB5
 title: Why the 2D geometry comes from Shapely
-one_line: Containment, intersection, interpolation and centroid come from a geometry library rather than from hand-written vector code, and the library's polygon model is the scene's model.
+one_line: The analysis layer's containment, interpolation, centroids and intersections between glasses come from a geometry library; the tracer's own ray-edge intersections are the project's code, in plain numbers.
 status: active
-informs: [core_simulator, core_scene_objects, nonimaging_design, analysis_lineage]
+informs: [analysis_lineage, analysis_run_registry, core_simulator, nonimaging_design]
 since: 0.1
 ---
 
 The shapes in a scene — the outline of a prism, the line of a mirror — are
-represented using Shapely, a library for two-dimensional geometry. When
-the program needs to know whether a point is inside a glass, where a ray
-meets an edge, or what lies three-quarters of the way along a surface, it
-asks the library.
+questioned in two places, and only one of them uses Shapely, a library for
+two-dimensional geometry.
+
+- **The analysis layer** asks Shapely. Whether a point or a ray segment
+  lies inside a glass, what lies three-quarters of the way along a surface,
+  where a glass's centroid is, where two glasses' boundaries meet: these come
+  from the library, and the run database finds each segment's glass through
+  its prepared geometries.
+- **The tracer** does not. Where a ray meets an edge, for every ray and
+  every surface, is the project's own code: straight edges in the geometry
+  translated from the JavaScript original, curves in their own modules. It
+  converts to Shapely only in helpers the trace never calls.
 
 **This is one of the less well-argued choices here, and it is worth saying
-so plainly.** It was made against the program this one replaced — a
-JavaScript ray tracer with its own hand-written geometry — and not by
-comparing Shapely with other geometry libraries. No such comparison was
-recorded, and none is claimed now.
+so plainly.** For the analysis layer it was made against hand-written
+geometry, not by comparing Shapely with other geometry libraries, and no
+such comparison is claimed. For the tracer it was once believed to hold and
+did not: a profile of a large trace found no call into Shapely at all.
 
 ## What hand-written geometry costs
 
@@ -39,8 +47,18 @@ entirely, and is the reason a separate 3D tool exists at all.
 
 It is also not the physics. Bending light at a surface, splitting it into
 reflected and transmitted parts, total internal reflection: those are this
-project's own code. The library answers where the surfaces are and where a
-ray meets them, and nothing more.
+project's own code, and so is finding where a ray meets a surface.
+
+## What was measured for the tracer
+
+For the tracer's commonest step — one ray against many straight edges,
+giving the nearest hit — Shapely was measured against the current code, the
+same formulas in plain Python numbers, numpy and a compiled version, on the
+edges and rays of a real trace. Every method found the same nearest edge.
+Shapely was the slowest of the alternatives, and the only one whose hit
+points differ from the current code's, in the last bits (about 10⁻¹² mm).
+The tracer's speed is limited by the cost of building small objects in
+Python for every test, not by any library.
 
 ## The fast path stays plain
 
@@ -51,11 +69,11 @@ validation. Physical units begin in the layer above.
 
 ## What this does not claim
 
-That Shapely was compared with anything and won. It replaced hand-written
-code, which is a low bar it clears easily, and it has not been re-examined
-since. If a reason to reconsider ever appears — a 3D requirement reaching
-back into the 2D model, a speed limit — there is no recorded argument here
-that would have to be overturned first.
+That Shapely is the best library for the analysis layer. It replaced
+hand-written code there, which is a low bar it clears easily, and nothing
+measured there says it is slow. If a reason to reconsider ever appears — a
+3D requirement reaching back into the 2D model — there is no recorded
+argument here that would have to be overturned first.
 
 ## Read also
 

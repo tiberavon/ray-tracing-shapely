@@ -14,7 +14,7 @@ witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test
 tracked_by: null
 conflicts_with: null
 refines: C-FLOW-01
-rationale: null
+rationale: KB9
 since: 0.4
 ---
 

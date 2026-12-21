@@ -56,6 +56,12 @@ with the domain they belong to:
   it. Reading a run's folder, the jobs behind it, the run list and the
   dashboard need only the standard library. Only the machine needs the
   state-machine library.
+- **`KB9`:** a long run is known from its record, never from the process
+  list. The record outlives the process, so a run whose process died is
+  still read, flagged by `list_runs`, and recovered by `recover_all`: what
+  finished is stored, finished chunks kept, the rest rerun. A job is judged
+  by its progress, not by being alive, and each executor says whether its
+  jobs outlive the session that starts them (`C-FLOW-04`).
 
 ## Modules
 

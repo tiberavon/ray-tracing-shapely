@@ -30,7 +30,7 @@ Quick start:
     from ray_tracing_shapely.core.simulator import Simulator
 """
 
-__version__ = "0.6.2"
+__version__ = "0.6.3"
 
 # Convenience imports for common usage
 from .core.scene import Scene

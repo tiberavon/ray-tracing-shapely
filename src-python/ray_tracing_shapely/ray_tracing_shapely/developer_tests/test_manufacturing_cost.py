@@ -302,3 +302,28 @@ def test_estimate_of_a_revolved_pmma_rxi():
     assert with_runner.weight_g == pytest.approx(1.5 * e.weight_g)
     precise = mfg.estimate_part(mfg.MoldedPart(r, pm), mfg.scale_from_source(r, "1 mm"), grade="precision", n=50)
     assert precise.cycle.cycle.low >= 45.0
+
+
+# --- the drying step --------------------------------------------------------------------------
+
+def test_drying_sizes_the_hopper_and_costs_the_dryer_per_hour():
+    d = mfg.drying("PC", 1.0, 30.0, dryer_kw=Override(2.0, "kW", "a datasheet"),
+                 electricity_price=Override(0.25, "€/kWh", "a tariff"))
+    assert d.throughput_kg_h == pytest.approx(0.48)                  # 1 g × 4 cavities × 120 shots an hour
+    assert d.hopper_l == pytest.approx(0.48 * 3 * 1.2 / 0.7)         # Shini: kg/h × hours × 1.2 / bulk density
+    assert d.air_m3_h == pytest.approx(0.48 * 1.8)
+    run = 30 / 3600 / 4 / (0.90 * 0.85)                              # eq. 8.5's hours per good part
+    assert d.per_hour == 0.5 and d.per_part == pytest.approx(0.5 * run + 0.5 * 3 / 50000)
+    assert d.kwh_per_kg == pytest.approx(2 / 0.48) and d.waiting == pytest.approx(18 * 3 / 50000)
+    assert d.sources["dryer_kw"] == "a datasheet" and "Shini" in d.sources["drying"]
+    bare = mfg.drying("PMMA", 1.0, 30.0)
+    assert bare.per_part is None and bare.hours == (3.0, 3.0)
+
+
+def test_drying_refuses_cop_and_an_unsourced_power():
+    with pytest.raises(ManufacturingError, match="supplier's datasheet"):
+        mfg.drying("COP", 1.0, 30.0)
+    with pytest.raises(ManufacturingError, match="needs its source"):
+        mfg.drying("PC", 1.0, 30.0, dryer_kw=2.0, electricity_price=Override(0.25, "€/kWh", "t"))
+    with pytest.raises(ManufacturingError, match="together"):
+        mfg.drying("PC", 1.0, 30.0, dryer_kw=Override(2.0, "kW", "t"))

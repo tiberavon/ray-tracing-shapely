@@ -73,10 +73,11 @@ way round.
 | **KB2** | [tracing_runs_forward_from_sources_and_backward_from_the_detector](KB2_tracing_runs_forward_from_sources_and_backward_from_the_detector.md) | For systems where only a tiny fraction of source rays ever arrive. |
 | **KB3** | [runs_are_compared_by_ordered_interaction_lists](KB3_runs_are_compared_by_ordered_interaction_lists.md) | A path becomes a tuple of `(surface, edge, interaction)`; a run, a distribution over those. |
 | **KB4** | [quantities_computed_while_tracing_are_recorded_not_discarded](KB4_quantities_computed_while_tracing_are_recorded_not_discarded.md) | With the identity of the path that produced them — opt-in where it costs. |
-| **KB5** | [shapely_provides_the_2d_geometry_predicates](KB5_shapely_provides_the_2d_geometry_predicates.md) | Containment, intersection and interpolation come from a library. |
+| **KB5** | [shapely_provides_the_2d_geometry_predicates](KB5_shapely_provides_the_2d_geometry_predicates.md) | The analysis layer's geometry comes from a library; the tracer's intersections are its own code. |
 | **KB6** | [rendered_svg_elements_carry_their_simulation_identity](KB6_rendered_svg_elements_carry_their_simulation_identity.md) | One artefact serves an editor, a highlight query, and an agent's answer. |
 | **KB7** | [optiland_verifies_2d_designs_in_3d_and_hands_them_back](KB7_optiland_verifies_2d_designs_in_3d_and_hands_them_back.md) | Three named reasons, and a bridge that runs both ways. |
 | **KB8** | [a_run_bundle_records_its_schema_version_and_parameter_split](KB8_a_run_bundle_records_its_schema_version_and_parameter_split.md) | Schema version, physical/numerical parameter split, name-topology fingerprint. |
+| **KB9** | [a_long_runs_record_outlives_its_process_and_nothing_finished_is_lost](KB9_a_long_runs_record_outlives_its_process_and_nothing_finished_is_lost.md) | A run is read from its record, not the process list; what finished is kept, and a rerun sends only the rest. |
 
 ### Modelling, layering and units
 
@@ -107,9 +108,11 @@ way round.
 | **KD11** | [component_boundaries_carry_assume_guarantee_contracts](KD11_component_boundaries_carry_assume_guarantee_contracts.md) | An obligation needs a named holder; a violation needs a named failure. |
 | **KD12** | [the_tool_list_is_audited_before_it_is_extended](KD12_the_tool_list_is_audited_before_it_is_extended.md) | Inventory the surface before extending it; deprecate rather than remove. |
 | **KD13** | [a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix](KD13_a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix.md) | A stable id for what we know is wrong; a dependency's defect written as the pull request that fixes it. |
+| **KD14** | [a_speed_up_is_judged_by_identity_with_the_code_it_replaces](KD14_a_speed_up_is_judged_by_identity_with_the_code_it_replaces.md) | A fast filter in front of the unchanged exact code, checked against the old code's full output with no tolerance. |
+| **KD15** | [an_outside_proposal_is_checked_against_the_code_before_anything_is_built](KD15_an_outside_proposal_is_checked_against_the_code_before_anything_is_built.md) | Claim by claim, against the code and its sources; where proposal and plan differ, the plan wins. |
 
 ## Status
 
-**All 38 written.** Every link resolves. Each file carries its key, a
+**All 41 written.** Every link resolves. Each file carries its key, a
 `one_line`, an `informs:` list, and a `Read also` section pointing at close
 siblings.
