@@ -70,6 +70,7 @@ import enum
 import importlib
 import inspect
 import json
+import math
 import os
 import tempfile
 from pathlib import Path
@@ -106,7 +107,14 @@ VERSION = "1.3"
 # (``$recipe``); only recipes registered since take one. Within 1.3 too, an
 # optional top-level ``across_lines``: construction lines across the axes
 # (`symmetry.AcrossLine`, its ``as_dict``), drawn and not traced; and an axis's
-# optional ``after``, the axis a fold turned it from.
+# optional ``after``, the axis a fold turned it from. Within 1.3 too, a flat
+# light's entry (a beam, a flat lamp) may hold ``depth_3d``: its width out of the
+# scene's plane, in mm, which the 2D trace does not read and a 3D one does
+# (revolved, an ellipse of its width by its depth); not a field of the
+# translated object.
+
+#: The lights that may carry a ``depth_3d``: their width out of the scene's plane, for a 3D trace.
+FLAT_LIGHTS: Tuple[str, ...] = ("Beam", "FlatLamp")
 
 #: The scene settings the file keeps: `Scene` attribute names.
 SETTINGS: Tuple[str, ...] = (
@@ -414,6 +422,17 @@ def _apply_meta(obj: Any, entry: Dict[str, Any]) -> None:
         obj.role = _resolve(_ENUMS["Role"])(entry["role"])
     if entry.get("edge_labels") is not None:
         obj.edge_labels = {int(k): (v[0], v[1]) for k, v in entry["edge_labels"].items()}
+    if entry.get("depth_3d") is not None:
+        if type(obj).__name__ not in FLAT_LIGHTS:
+            raise SceneFileError(f"{_named(entry)}a depth_3d is a flat light's ({', '.join(FLAT_LIGHTS)}), not a "
+                                 f"{type(obj).__name__}'s")
+        try:
+            depth = float(entry["depth_3d"])
+        except (TypeError, ValueError):
+            depth = math.nan
+        if not (math.isfinite(depth) and depth > 0.0):
+            raise SceneFileError(f"{_named(entry)}a depth_3d is a positive number of mm, got {entry['depth_3d']!r}")
+        obj.depth_3d = depth
     if entry.get("generator") is not None:
         from ..optical_elements.generators import GeneratorError, declare  # noqa: PLC0415
         try:
@@ -513,6 +532,8 @@ def _describe(obj: Any, label: str) -> Dict[str, Any]:
     gen = getattr(obj, "generator", None)
     if gen is not None and callable(getattr(gen, "as_dict", None)):
         entry["generator"] = gen.as_dict()
+    if type(obj).__name__ in FLAT_LIGHTS and getattr(obj, "depth_3d", None) is not None:
+        entry["depth_3d"] = float(obj.depth_3d)
     if recipe is not None:
         from ..optical_elements.placement import placement_of  # noqa: PLC0415
         from ..optical_elements.symmetry import attachment_of  # noqa: PLC0415
@@ -1034,7 +1055,7 @@ def save_web_scene(scene: Any, path: Union[str, Path]) -> Dict[str, Any]:
 
 
 __all__ = [
-    "SCHEMA", "SETTINGS", "VERSION", "SceneFileError",
+    "FLAT_LIGHTS", "SCHEMA", "SETTINGS", "VERSION", "SceneFileError",
     "WEB_SETTINGS", "WEB_TYPES", "WEB_VERSION",
     "assemble", "is_web_scene", "list_primitives", "list_recipes", "load_scene", "load_web_scene",
     "recipe_class", "recipe_parameters", "register_recipe", "save_scene", "save_web_scene",

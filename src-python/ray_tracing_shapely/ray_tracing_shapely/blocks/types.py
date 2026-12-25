@@ -873,12 +873,85 @@ class _Picture(ValueType):
 PICTURE = _Picture()
 
 
+class _LensPrescription(ValueType):
+    """A lens's record (`P-LENS-PRESCRIPTION`): its JSON form is `LensPrescription.to_dict`'s."""
+
+    name = "lens_prescription"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.imaging.prescription import LensPrescription, PrescriptionError  # noqa: PLC0415
+        if isinstance(value, LensPrescription):
+            return value
+        if isinstance(value, dict) and "format" in value:
+            try:
+                return LensPrescription.from_dict(value)
+            except PrescriptionError as exc:
+                raise BlockTypeError(f"{where}: {exc}") from None
+        raise _refuse(where, "a lens prescription (LensPrescription.to_dict)", value)
+
+    def format(self, live):
+        return live.to_dict()
+
+
+LENS_PRESCRIPTION = _LensPrescription()
+
+
+class _LensBrick(ValueType):
+    """A lens fragment with the property it guarantees (`P-LENS-BRICK`): its JSON form is `Brick.to_dict`'s, made
+    again from its kind and arguments when read."""
+
+    name = "lens_brick"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.imaging.bricks import Brick, BrickError  # noqa: PLC0415
+        if isinstance(value, Brick):
+            return value
+        if isinstance(value, dict) and "format" in value:
+            try:
+                return Brick.from_dict(value)
+            except BrickError as exc:
+                raise BlockTypeError(f"{where}: {exc}") from None
+        raise _refuse(where, "a lens brick (Brick.to_dict)", value)
+
+    def format(self, live):
+        return live.to_dict()
+
+
+LENS_BRICK = _LensBrick()
+
+
+class _LensPart(ValueType):
+    """A part of a lens to be joined: a lens brick or a lens record. A wire from either feeds it."""
+
+    name = "lens_part"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.imaging.bricks import Brick  # noqa: PLC0415
+        from ..optical_elements.imaging.prescription import LensPrescription  # noqa: PLC0415
+        if isinstance(value, (Brick, LensPrescription)):
+            return value
+        if isinstance(value, dict) and str(value.get("format", "")).startswith("lens_brick"):
+            return LENS_BRICK.parse(value, where)
+        if isinstance(value, dict) and str(value.get("format", "")).startswith("lens_prescription"):
+            return LENS_PRESCRIPTION.parse(value, where)
+        raise _refuse(where, "a lens brick or a lens prescription", value)
+
+    def format(self, live):
+        return live.to_dict()
+
+    def accepts(self, source):
+        return source.describe()["type"] in ("lens_part", "lens_brick", "lens_prescription")
+
+
+LENS_PART = _LensPart()
+
+
 # --- the vocabulary, by name ---------------------------------------------------------
 
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
     NUMBER, INTEGER, BOOL, TEXT, AMOUNT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
     TRACE, DETECTOR_READING, CLASSIFICATION, LASER_CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, COST_INPUTS, TIME_BAND, EURO_BAND, FAR_FIELD_TALLY,
-    PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES)}
+    PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES, LENS_PRESCRIPTION, LENS_BRICK, LENS_PART)}
 
 
 def register_type(value_type: ValueType) -> None:
@@ -915,7 +988,7 @@ def vocabulary() -> Dict[str, Dict[str, Any]]:
 __all__ = [
     "ACROSS_LINE", "AMOUNT", "AXIS", "BOOL", "BlockTypeError", "CLASSIFICATION", "COST_INPUTS", "COST_OF_LIGHT", "Choice", "DELIVERED", "Declared", "DETECTOR_READING", "DIRECTION", "EURO_BAND",
     "FAR_FIELD_TALLY", "GLASS_VERTEX", "INTEGER", "PART_ESTIMATE", "PICTURE", "Picture",
-    "IRRADIANCE", "JSON", "LASER_CLASSIFICATION", "ListOf", "NOT_APPLICABLE", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
+    "IRRADIANCE", "JSON", "LASER_CLASSIFICATION", "LENS_PRESCRIPTION", "ListOf", "NOT_APPLICABLE", "NUMBER", "Optional_", "POSITION", "PROFILE", "Quantity", "RAYFILE",
     "RADIANCE", "RAYFILE_SLICE", "SCENE", "SCENE_ENTRIES", "SCENE_ENTRY", "SCENE_UNIT", "TEXT", "TIME_BAND", "TRACE", "Trace", "ValueType", "from_description",
     "register_type", "vocabulary",
 ]

@@ -206,7 +206,7 @@ LENGTHS = {
     "lens_distance", "max_length", "measuring_surface_length", "min_thickness", "mirror_depth", "mount_length",
     "mount_radius", "outer_radius", "p1_extension", "pitch", "primary_half_width", "q_depth", "radius",
     "radius_back", "radius_front", "ray_path_length", "receiver_diameter", "receiver_distance", "receiver_half_width", "receiver_size", "receiver_width",
-    "rim", "rim_height", "s_cr1", "secondary_decenter", "semi_diameter", "separation", "side_length", "size", "source_distance",
+    "rim", "rim_height", "s_cr1", "secondary_decenter", "semi_diameter", "semi_diameter_back", "separation", "side_length", "size", "source_distance",
     "source_width", "step", "target_width", "thickness", "tip_radius", "top_height", "wavefront_offset",
 }
 

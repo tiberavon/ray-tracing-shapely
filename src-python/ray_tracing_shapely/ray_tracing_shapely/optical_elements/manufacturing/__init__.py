@@ -112,7 +112,7 @@ from .process import (EXPANSION_COEFFICIENT, PROCESS_MODES, SHRINK_TYPICAL, SWEL
                       shrink, sink, sink_at_cooling_wall, temperature_change, water_uptake)
 from .perturb import (NOT_TRACED, TRACED_MODES, Face, Perturbation, ToleranceAxis, faces_of, perturb, profile_of,
                       tolerance_axes)
-from .tolerances import (DISTRIBUTIONS, MODES, MOLDED_GLASS, MOLDED_STANDARD, MOULDED_PRISM_SETS, PLASTIC_GRADES,
+from .tolerances import (DISTRIBUTIONS, FABRICATION_GRADES, GLASS_LENS_GRADES, MODES, MOLDED_GLASS, MOLDED_STANDARD, MOULDED_PRISM_SETS, PLASTIC_GRADES,
                          RECOMMENDED_DISTRIBUTIONS, Tolerance, ToleranceSet, draw, tolerance_set, tolerance_set_names)
 
 __all__ = ["DRAWING_SCHEMA", "DrawingError", "MaterialCallout", "PartDrawingSpec", "PartInfo", "Prescription",
@@ -136,7 +136,7 @@ __all__ = ["DRAWING_SCHEMA", "DrawingError", "MaterialCallout", "PartDrawingSpec
            "planarity", "require_scale", "scale_from", "scale_from_distance", "scale_from_length",
            "scale_from_scene", "scale_from_source", "scale_from_target", "supported_elements", "volume_mass",
            "wall_map",
-           "MATERIALS", "MODES", "MOLDED_GLASS", "MOLDED_GLASS_SHIFT", "MOLDED_STANDARD",
+           "FABRICATION_GRADES", "GLASS_LENS_GRADES", "MATERIALS", "MODES", "MOLDED_GLASS", "MOLDED_GLASS_SHIFT", "MOLDED_STANDARD",
            "RECOMMENDED_DISTRIBUTIONS", "TABLE_4_1", "Constant", "ManufacturingError", "MoldedPart",
            "MoldingMaterial", "Override", "Range", "ThermalBlock", "Tolerance", "ToleranceSet", "as_molded_glass",
            "index_at_d", "list_materials", "material", "parse_glass_code", "tolerance_set", "tolerance_set_names",

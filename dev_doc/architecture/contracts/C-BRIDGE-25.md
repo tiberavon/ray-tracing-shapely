@@ -54,6 +54,7 @@ each labelled once a side.
 
 **Not covered.** A section other than a circle, a centre line out of its
 plane, a tip that is not a solid of revolution about the last run (facets, sectors, textures: scoped, not built).
-Rays that meet a straight wall at grazing incidence can re-hit it at the same
-point, an upstream defect of Optiland's frustum (`KW-OPTILAND-05`): the
-bent-pipe notebook counts them apart.
+Rays that meet a straight wall at grazing incidence could re-hit it at the same
+point on Optiland 0.7.0, an upstream defect of its frustum (`KW-OPTILAND-05`,
+solved in 0.7.1, the bridge's least version): the bent-pipe notebook counts
+them apart.

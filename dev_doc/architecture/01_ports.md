@@ -31,7 +31,7 @@ The **Concept** column names the reasoning behind the port's shape. The
 | `P-BEAM-CTOR` | in-memory type | The settings that build a beam — in particular its spread angle. | `core_scene_objects` | whoever builds a scene | — | `C-BEAM-01` |
 | `P-SIGNATURE` | in-memory type | A route through the optic, reduced to a list of *(surface, edge, what happened)*. | `analysis_signature` | `analysis_run_registry`, `analysis_bidirectional`, `agentic_layer` | `KB3` | `C-SIG-01` |
 | `P-SIGNATURE-SPECTRUM` | persisted artefact | The saved table of every route in a run and the energy each carried. | `analysis_signature` | `analysis_run_registry` | `KB3` | `C-SIG-02` |
-| `P-RUN-BUNDLE` | persisted artefact | A saved run's folder: settings, every segment as a database, the headline numbers, and the manifest line. | `analysis_run_registry` | `analysis_run_registry`, `agentic_layer`, future models trained on many runs | `KB8`, `KC3` | `C-RUN-01`, `C-RUN-02`, `C-CONV-01`, `C-LABEL-01` |
+| `P-RUN-BUNDLE` | persisted artefact | A saved run's folder: settings, every segment as a database, the headline numbers, and the manifest line. | `analysis_run_registry` | `analysis_run_registry`, `agentic_layer`, future models trained on many runs | `KB8`, `KC3` | `C-RUN-01`, `C-RUN-02`, `C-CONV-01`, `C-LABEL-01`, `C-IMG-49` |
 | `P-SCENE-FILE` | persisted artefact | A whole 2D scene as a file: its settings, then every object in order, a primitive as its own serialized form, a designed element as the constructor and arguments that build it, a part of one as a reference to it. | `analysis_run_registry` (`save_scene`) | `analysis_run_registry` (`load_scene`), whoever opens a scene again | `KC2`, `KD3` | `C-SCENE-01`, `C-LABEL-01` |
 | `P-PROFILE` | persisted artefact | A designed element's outline, span by span, with exact normals and roles, ready to become a 3D solid — or read back from one. | `nonimaging_design`; `optiland_scene_bridge`, reading a solid back | `optiland_scene_bridge`, `optiland_sms_plugin`; `nonimaging_design`, rebuilding the element in 2D | `KB7`, `KC2` | `C-PROFILE-01`, `C-BRIDGE-06` to `C-BRIDGE-08`, `C-SOURCE-01` (its `sources`, `P-SOURCE-SPEC`) |
 | `P-RAYFILE` | persisted artefact | A measured LED's rays as its supplier ships them (IES TM-25): start, direction and flux per ray, one spectrum, in the LED's own frame. | the LED's supplier; `write_tm25` for synthetic files | `nonimaging_design` (`read_rayfile`, `slice_rayfile`, `radiation_pattern`); `optiland_scene_bridge` (`RayfileSource`, `compare_slice_3d`) | `KD5` | `C-SOURCE-02`, `C-SOURCE-03`, `C-PLANE-01` |
@@ -39,7 +39,7 @@ The **Concept** column names the reasoning behind the port's shape. The
 | `P-PHYSICAL-SCENE` | in-memory type | A scene that knows its length unit and how brightness becomes power, plus the projection models that turn 2D into 3D quantities. | `optical_elements_physics` | `eye_safety`, `nonimaging_design` | `KC1`, `KC4` | `C-UNITS-01` |
 | `P-QUANTITY-PARSING` | in-memory type | The one registry of units, and the two functions that turn text or a value into a checked number-with-unit. | `optical_elements_units` | `optical_elements_physics`, `eye_safety_classification_flow`, `agentic_layer` | `KC4`, `KA9` | `C-UNITS-02` |
 | `P-HAZARD-ROUTINES` | in-memory type | The two standards' exposure limits and classification, each returning a limit that says where it came from. | `eye_safety` | `eye_safety_classification_flow`, `agentic_layer` (planned) | `KC5`, `KC6` | `C-EYE-01` to `C-EYE-08` |
-| `P-FLOW-RUN` | persisted artefact | One folder per run of a flow: the inputs, every step as an event, the result, and a live picture of the current state; beside the folders, a run log and every run's heartbeat. | `flows` | the dashboard, the run list, whoever reads the record | `KD10`, `KC7` | `C-FLOW-01` |
+| `P-FLOW-RUN` | persisted artefact | One folder per run of a flow: the inputs, every step as an event, the result, and a live picture of the current state; beside the folders, a run log and every run's heartbeat. | `flows` | the dashboard, the run list, whoever reads the record | `KD10`, `KC7` | `C-FLOW-01`, `C-IMG-57` |
 | `P-CLASSIFICATION-RUN` | persisted artefact | A `P-FLOW-RUN` of a classification: the result is the classification. | `eye_safety_classification_flow` | the dashboard, whoever reads the record, the classification blocks | `KD10` | `C-EYE-05`, `C-EYE-09` |
 | `P-INTAKE-RUN` | persisted artefact | A `P-FLOW-RUN` of a session that gathered the inputs field by field, with a link to the classification it launched. | `eye_safety_classification_flow` | the dashboard | `KD10` | — |
 | `P-SLICING-RUN` | persisted artefact | A `P-FLOW-RUN` of a session choosing a rayfile slice's limit on h: the questions and answers as events, the table as the result. | `nonimaging_design` (`RayfileSlicingFlow`) | whoever chooses the limit | `KD10` | `C-SOURCE-03` |
@@ -50,6 +50,13 @@ The **Concept** column names the reasoning behind the port's shape. The
 | `P-OPTILAND-PLUGIN` | extension point | A profile's spline span registered with Optiland's sequential engine as the surface type `sms_spline`, found by entry point, differentiable under torch. | `optiland_sms_plugin` | Optiland's sequential engine | `KB7`, `KC2` | `C-PLUGIN-01`, `C-3D-01` |
 | `P-NSQ-SCENE` | in-memory type | The 3D surfaces built from a profile, placed and ready for Optiland to trace. | `optiland_scene_bridge` | `optiland_nsq_viewer`, `optiland_nsq_run_registry` | `KB7`, `KC7` | `C-BRIDGE-01` to `C-BRIDGE-05`, `C-BRIDGE-09` to `C-BRIDGE-13`, `C-VIEWER-01` |
 | `P-NSQ-RUN-BUNDLE` | persisted artefact | A saved 3D trace: every event as a database row, plus the settings. | `optiland_nsq_run_registry` | anything querying a 3D run | `KB8`, `KA6` | `C-NSQ-RUN-01` to `C-NSQ-RUN-03` |
+| `P-LENS-PRESCRIPTION` | type | An imaging lens's record: its surfaces in order (radius, conic, aspheric terms, thickness, medium, mirror, semi-diameter, a paraxial surface, a placement) and its system (stop, aperture, fields, wavelengths, object, positions); a JSON form and the row tuples a book prints. | `imaging_algebra` (`prescription.LensPrescription` and its adapters); `imaging_measures` (`lens_prescription.prescription_of`, any builder's `Optic` read back) | `imaging_algebra` (`operations`), `imaging_measures` (`lens_prescription.optic_of`), `imaging_agentic` (`Lens`, `prescription_of_lens`, `lens_from_prescription`) | `KC8` | `C-IMG-04`, `C-IMG-20`, `C-IMG-42`, `C-IMG-43`, `C-IMG-46`, `C-IMG-47`, `C-IMG-54`, `C-VOCAB-02` |
+| `P-LENS-DATABASE` | in-memory type | An imaging lens as thirteen SQL tables (the lens, surfaces, paraxial rays, aberrations, real rays, field metrics, MTF, foci, stress, merit items, tolerances, ghosts, configurations), each filled from its record by an existing function the first time a query names it; read-only, capped queries. | `imaging_measures` (`lens_db.LensDatabase`) | `imaging_agentic` (`query_lens`, `describe_lens_schema`, `lens_stop_shift`, `lens_sensitivity`, `lens_limit`), AI assistants | `KC8`, `KA6` | `C-IMG-48` |
+| `P-LENS-BRICK` | type | A lens fragment with the property it guarantees: its kind and arguments, its surfaces, the property in words and each check of it (quantity, value, target, tolerance), the beam a surface rule was made for, and the brick as a lens of its own. | `imaging_algebra` (`bricks.brick`, sixteen kinds) | `blocks` (the `brick` block), the design steps that join, glass and thicken bricks | `KC9` | `C-IMG-50`, `C-IMG-51`, `C-IMG-52`, `C-IMG-53` |
+| `P-LENS-MERIT` | type | An optimiser's merit function as stages, each `optimise_lens`'s settings (iterations, distortion weight, field and wavelength weights, method, edges) and a label, run in turn. | `imaging_agentic` (`lens_general.merit_function`) | `imaging_agentic` (`optimise_lens`'s `merit`) | `KC9` | `C-IMG-55` |
+| `P-LENS-SPEC` | in-memory type | What an imaging lens must do: its name, focal length, F-number, half-field, wavelengths and primary, total track and image-quality targets. | `imaging_measures` (`lens_design.Specification`) | `imaging_agentic` (the `lens_specification` value type), `starting_points` | `KC2`, `KC9` | `C-IMG-09` |
+| `P-LENS` | in-memory type | An imaging lens on a wire: its specification, its Optiland lens and the steps that made it. Its JSON form holds the prescription's rows, the stop, the fields' vignetting, the steps and the construction. | `imaging_agentic` (`lens_blocks.Lens`) | the graph, the lens tools, the 3D blocks | `KA10`, `KC9` | `C-IMG-03`, `C-IMG-18` |
+| `P-LENS-SECTION` | in-memory type | An imaging lens drawn in the 2D scene: radii, thicknesses, indices, semi-diameters, stop, conics, aspheric terms, mirrors and their holes, a group's decentre and tilt; built as `SingletLens`es and the stop's two blockers. | `imaging_algebra` (`LensSection`) | `imaging_measures` (`lens_section`), `optiland_scene_bridge` (`to_3d`) | `KB7`, `KC8` | `C-IMG-05`, `C-IMG-08`, `C-IMG-19`, `C-IMG-37` |
 
 ## Reading the register
 
@@ -64,5 +71,26 @@ states what the faces must satisfy.
 
 **One port is not yet real.** `P-RUN-BUNDLE`'s schema-version field, required by
 `C-RUN-01`, is not yet written into the files.
+
+**Every imaging builder writes one record.** `P-LENS-PRESCRIPTION` is the
+core's `LensPrescription`. The builders of the bridge stay as they are, and
+each `Optic` they make reads back as a record and is rebuilt from it exactly
+(`C-IMG-47`). A decentred, zoom or mirror listing also has a core adapter that
+makes the record without Optiland. The row tuples are the same record as a
+book prints it. `C-VOCAB-02` keeps the words the same across them.
+
+**A lens is asked by SQL.** `P-LENS-DATABASE` holds no number of its own: each
+table is the output of a function the bridge already has, read from the lens's
+`P-LENS-PRESCRIPTION`, and filled only when a query names it (`C-IMG-48`). A
+table it cannot fill for a lens (the paraxial tables of a lens off its axis)
+is answered empty, with the reason.
+
+**A brick keeps its promise.** `P-LENS-BRICK` carries the property a fragment guarantees and its
+checks, made when it is made by the paraxial trace and the Seidel sums, never by the formula that made it
+(`C-IMG-50`). The block passes on only a brick whose checks all hold. Bricks and records join as parts
+(the wire type `lens_part` takes either, `C-IMG-54`).
+
+**A merit function is staged.** `P-LENS-MERIT` is a list of stages, each the optimiser's settings; a stage is
+added after those before it, and `optimise_lens` runs them in order, one step each (`C-IMG-55`).
 
 **The field-by-field detail** of every port is in `03_alphabet.md`.

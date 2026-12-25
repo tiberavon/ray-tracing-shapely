@@ -106,9 +106,9 @@ It does not:
 - **OCP 8** (`cadquery-ocp-novtk`).
 - **FreeCAD 1.1.4** for the document (D1), found at run time; not a
   dependency.
-- **Optiland's `iso10110`** for route A (D6, amended): on Optiland's master
-  branch, not yet released; installed by hand at the pinned commit
-  (`OPTILAND_PIN`), not a dependency.
+- **Optiland's `iso10110`** for route A (D6, amended): in Optiland's
+  releases from 0.7.0, tested on `OPTILAND_RELEASE` (0.7.1) and later;
+  optional, not a dependency.
 
 ## Promises this component makes and relies on
 

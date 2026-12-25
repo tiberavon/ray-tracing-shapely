@@ -8,7 +8,7 @@ port: P-AGENTIC-ENVELOPE
 viewpoint: agentic
 status: enforced
 failure_mode: loud
-checked_by: src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_describe_scene_names_faces_as_the_log_does; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_path_spectrum_matches_a_direct_count; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_query_is_read_only_and_capped; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_a_persisted_log_is_read_only; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_register_adds_the_five_tools_once
+checked_by: src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_describe_scene_names_faces_as_the_log_does; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_path_spectrum_matches_a_direct_count; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_query_is_read_only_and_capped; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_a_persisted_log_is_read_only; src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_register_adds_the_seventeen_tools_once
 witness: src-python/ray_tracing_shapely_optiland/tests/test_agentic_3d.py::test_without_a_context_every_tool_says_what_to_call; src-python/ray_tracing_shapely_optiland/tests/test_compare_2d_3d.py::test_the_summary_tool
 tracked_by: null
 conflicts_with: null
@@ -25,7 +25,8 @@ were built by the bridge, so each keeps its `profile`.
 
 **Guarantees.**
 - **Registered on request.** `ray_tracing_shapely_optiland.agentic.register()`
-  adds five tools through `register_tool`, so they are in all three lists
+  adds seventeen tools through `register_tool` (five on the 3D scene, twelve
+  on imaging lenses), so they are in all three lists
   at once (`C-AGENT-02`). It is never called at import, and a second call
   adds nothing. One server publishes the 2D and 3D tools together.
 - **One registry.** `set_nsq_context(scene, result)` keeps the scene, the
@@ -78,7 +79,7 @@ micrometres: the event log's own.
     that missed the lens is reported as escaped.
 - **Read only.** `DELETE` is refused, row output is capped, and a
   persisted log is opened read-only.
-- **Registration.** `register()` adds five tools once, and the three
+- **Registration.** `register()` adds seventeen tools once, and the three
   lists still agree.
 - **The comparison's summary.** Without a comparison it names
   `set_comparison_context`; with one it lists at most `max_listed`

@@ -90,8 +90,9 @@ Optiland; the bridge flips it when the two point opposite ways.
   F1, skew rays included, reflects through F2 to 1e-9 and only off the kept
   half.
 
-**Placement caveat.** Near the world origin, or after a long path, Optiland's
-engine lets a ray re-hit a surface at the point it just left
-(`KW-OPTILAND-05`): a conic near the origin, or a cone wall lit
-from 570 mm away. The tests place their mirrors 100 mm or more from the
-origin, with sources close to them.
+**Placement caveat.** Near the world origin, or after a long path, Optiland
+0.7.0's engine let a ray re-hit a surface at the point it just left
+(`KW-OPTILAND-05`, solved): a conic near the origin, or a cone wall lit
+from 570 mm away. Optiland 0.7.1, the bridge's least version, fixes it, and
+two regression tests keep both cases clean. The tests still place their
+mirrors 100 mm or more from the origin, with sources close to them.

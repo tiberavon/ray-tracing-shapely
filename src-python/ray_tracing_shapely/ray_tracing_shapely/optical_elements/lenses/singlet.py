@@ -33,6 +33,12 @@ Conventions are the light's, not the 2D UI's:
   ``(R1 > 0, R2 < 0)``. The same numbers go into an Optiland ``LensConfig``
   or a sequential prescription.
 - ``position`` is the front vertex (where the axis meets ``S1``).
+- A face may be a conic (``conic_front``, ``conic_back``: K, Optiland's) or an
+  even asphere (``aspheric_front``, ``aspheric_back``: the coefficients of
+  s², s⁴, ... in Optiland's ``even_asphere`` order, on the conic). Such a face
+  is an exact curve edge (`core.glass_curves`: a `ConicCurve`, or an
+  `AsphereCurve`), intersected exactly, and revolves into Optiland's conic or
+  even asphere; a sphere stays an arc. ``face_sag`` is the sag of any of them.
 
 Edges, in counter-clockwise path order (one per physical surface):
 
@@ -56,15 +62,18 @@ converts one.
 from __future__ import annotations
 
 import math
-from typing import Any, ClassVar, Dict, List, Optional, Tuple, Union, TYPE_CHECKING
+from typing import Any, ClassVar, Dict, List, Optional, Sequence, Tuple, Union, TYPE_CHECKING
 
 from ...core.glass_spans import glass_spans
 from ..prisms.base_prism import BasePrism
 from ..roles import Mechanism, Role
 
+XY_ = Tuple[float, float]
+
 if TYPE_CHECKING:
     from ...core.scene import Scene
     from ...core.scene_objs.glass.spherical_lens import SphericalLens
+    from ..symmetry import SymmetrySet
 
 
 def _radius(value: Optional[float]) -> float:
@@ -74,6 +83,28 @@ def _radius(value: Optional[float]) -> float:
     if value == 0.0:
         raise ValueError("a radius of 0 is not a surface; use math.inf (or None) for a flat face")
     return value
+
+
+def face_sag(height: float, radius: float, conic: float = 0.0, coefficients: Sequence[float] = ()) -> float:
+    """Axial distance from a face's vertex to the face at ``height`` (Optiland's even asphere: the conic's sag
+    plus Σ Aᵢ h²ⁱ, the coefficients from h²), signed along the light as `surface_sag`. NaN where the conic does
+    not reach ``height``."""
+    z = 0.0
+    if math.isfinite(radius):
+        c = 1.0 / radius
+        root = 1.0 - (1.0 + conic) * c * c * height * height
+        if root < 0.0:
+            return math.nan
+        z = c * height * height / (1.0 + math.sqrt(root))
+    h2 = height * height
+    return z + sum(a * h2 ** (i + 1) for i, a in enumerate(coefficients))
+
+
+def reaches(height: float, radius: float, conic: float = 0.0) -> bool:
+    """Whether a face of that radius and conic reaches ``height`` from its axis (a sphere: below its radius)."""
+    if math.isinf(radius):
+        return True
+    return (1.0 + conic) * height * height / (radius * radius) < 1.0
 
 
 def surface_sag(height: float, radius: float) -> float:
@@ -96,11 +127,17 @@ class SingletLens(BasePrism):
             (``math.inf`` or None: flat).
         radius_back: Radius of ``S2``, the same convention.
         thickness: Centre thickness, vertex to vertex along the axis.
-        semi_diameter: Half the clear aperture: the rim's distance from the axis.
+        semi_diameter: Half the clear aperture: the rim's distance from the axis (the front face's, when
+            ``semi_diameter_back`` is given).
         n: Refractive index.
         position: The front vertex.
         rotation: Direction of the optical axis (of the light), degrees
             counter-clockwise from +x.
+        conic_front, conic_back: Each face's conic constant K (0: a sphere).
+        aspheric_front, aspheric_back: Each face's even-asphere coefficients, from s² (empty: none).
+        semi_diameter_back: The back face's own clear semi-aperture, where it differs from the front's (a lens
+            listing's clear apertures face by face); the rim then runs straight from the front face's edge to
+            the back face's. None: the front's.
 
     Raises:
         ValueError: For a non-positive thickness or semi-diameter, a face
@@ -141,37 +178,85 @@ class SingletLens(BasePrism):
         n: float = 1.5,
         position: Tuple[float, float] = (0.0, 0.0),
         rotation: float = 0.0,
+        conic_front: float = 0.0,
+        conic_back: float = 0.0,
+        aspheric_front: Sequence[float] = (),
+        aspheric_back: Sequence[float] = (),
+        semi_diameter_back: Optional[float] = None,
     ) -> None:
         self.radius_front = _radius(radius_front)
         self.radius_back = _radius(radius_back)
+        self.conic_front, self.conic_back = float(conic_front), float(conic_back)
+        self.aspheric_front = tuple(float(a) for a in aspheric_front)
+        self.aspheric_back = tuple(float(a) for a in aspheric_back)
+        for name, r, k, a in (("front", self.radius_front, self.conic_front, self.aspheric_front),
+                              ("back", self.radius_back, self.conic_back, self.aspheric_back)):
+            if not all(math.isfinite(x) for x in (k, *a)):
+                raise ValueError(f"the {name} face's conic and coefficients must be finite")
+            if math.isinf(r) and k != 0.0:
+                raise ValueError(f"the {name} face is flat: a conic needs a vertex radius")
         self.thickness = float(thickness)
         self.semi_diameter = float(semi_diameter)
+        self.semi_diameter_back = None if semi_diameter_back is None else float(semi_diameter_back)
         if self.thickness <= 0.0:
             raise ValueError(f"thickness must be positive, got {thickness}")
         if self.semi_diameter <= 0.0:
             raise ValueError(f"semi_diameter must be positive, got {semi_diameter}")
-        for name, r in (("radius_front", self.radius_front), ("radius_back", self.radius_back)):
-            if abs(r) <= self.semi_diameter:
+        if self.semi_diameter_back is not None and not (math.isfinite(self.semi_diameter_back)
+                                                        and self.semi_diameter_back > 0.0):
+            raise ValueError(f"semi_diameter_back must be positive, got {semi_diameter_back}")
+        for name, r, k, h in (("radius_front", self.radius_front, self.conic_front, self.semi_diameter),
+                              ("radius_back", self.radius_back, self.conic_back, self.back_semi_diameter)):
+            if k != 0.0:
+                if not reaches(h, r, k):
+                    raise ValueError(f"{name} = {r} with conic {k} does not reach the semi-diameter "
+                                     f"{h}: the conic turns back before it.")
+                continue
+            if abs(r) <= h:
                 raise ValueError(
-                    f"|{name}| = {abs(r)} must exceed the semi-diameter {self.semi_diameter}: "
+                    f"|{name}| = {abs(r)} must exceed the semi-diameter {h}: "
                     "a spherical face cannot reach further from its axis than its radius."
                 )
-        edge = self.edge_thickness
+        edge = min(self.edge_thickness, self._gap(min(self.semi_diameter, self.back_semi_diameter)))
         if edge <= 0.0:
             raise ValueError(
                 f"edge thickness {edge:.4g} is not positive: the faces cross before the rim. "
                 "Increase the thickness or reduce the semi-diameter."
             )
-        super().__init__(scene, size=2.0 * self.semi_diameter, position=position,
+        super().__init__(scene, size=2.0 * max(self.semi_diameter, self.back_semi_diameter), position=position,
                          rotation=rotation, n=n)
 
     # --- geometry ------------------------------------------------------------
 
     @property
+    def back_semi_diameter(self) -> float:
+        """The back face's clear semi-aperture: ``semi_diameter_back``, or the front's."""
+        return self.semi_diameter if self.semi_diameter_back is None else self.semi_diameter_back
+
+    def _gap(self, h: float) -> float:
+        """Axial thickness at ``h`` from the axis, both faces taken there."""
+        return (self.thickness + face_sag(h, self.radius_back, self.conic_back, self.aspheric_back)
+                - face_sag(h, self.radius_front, self.conic_front, self.aspheric_front))
+
+    @property
     def edge_thickness(self) -> float:
-        """Axial thickness at the rim."""
-        h = self.semi_diameter
-        return self.thickness + surface_sag(h, self.radius_back) - surface_sag(h, self.radius_front)
+        """Axial thickness at the rim: from the front face's edge to the back face's."""
+        return (self.thickness
+                + face_sag(self.back_semi_diameter, self.radius_back, self.conic_back, self.aspheric_back)
+                - face_sag(self.semi_diameter, self.radius_front, self.conic_front, self.aspheric_front))
+
+    def _exact(self, face: str) -> bool:
+        """Whether a face is drawn as an exact curve (a conic or an asphere), not an arc."""
+        k, a = (self.conic_front, self.aspheric_front) if face == "front" else (self.conic_back, self.aspheric_back)
+        return k != 0.0 or any(a)
+
+    def _face_curve(self, face: str, vertex: XY_, s_start: float, s_end: float) -> Any:
+        from ...core.glass_curves import AsphereCurve, ConicCurve  # noqa: PLC0415
+        r, k, a = ((self.radius_front, self.conic_front, self.aspheric_front) if face == "front"
+                   else (self.radius_back, self.conic_back, self.aspheric_back))
+        if any(a):
+            return AsphereCurve(vertex, self.axis_direction, None if math.isinf(r) else r, k, a, s_start, s_end)
+        return ConicCurve(vertex, self.axis_direction, r, k, s_start, s_end)
 
     @property
     def axis_direction(self) -> Tuple[float, float]:
@@ -195,18 +280,21 @@ class SingletLens(BasePrism):
     def _compute_path(self) -> List[Dict[str, Union[float, bool]]]:
         """Counter-clockwise: S1 top to bottom, bottom rim, S2 bottom to top, top rim.
 
-        A curved face is an arc through its vertex; a flat one a straight edge.
+        A curved face is an arc through its vertex; a flat one a straight edge; a conic or an asphere an exact
+        curve edge.
         """
-        h, t = self.semi_diameter, self.thickness
+        h, hb, t = self.semi_diameter, self.back_semi_diameter, self.thickness
+        if self._exact("front") or self._exact("back"):
+            return self._exact_path()
         x1 = surface_sag(h, self.radius_front)
-        x2 = t + surface_sag(h, self.radius_back)
+        x2 = t + surface_sag(hb, self.radius_back)
         canonical: List[Tuple[float, float, bool]] = [(x1, h, False)]
         if not math.isinf(self.radius_front):
             canonical.append((0.0, 0.0, True))
-        canonical += [(x1, -h, False), (x2, -h, False)]
+        canonical += [(x1, -h, False), (x2, -hb, False)]
         if not math.isinf(self.radius_back):
             canonical.append((t, 0.0, True))
-        canonical.append((x2, h, False))
+        canonical.append((x2, hb, False))
 
         ux, uy = self.axis_direction
         px, py = self.front_vertex
@@ -214,6 +302,65 @@ class SingletLens(BasePrism):
             {'x': px + x * ux - y * uy, 'y': py + x * uy + y * ux, 'arc': arc}
             for x, y, arc in canonical
         ]
+
+    def _exact_path(self) -> List[Dict[str, Any]]:
+        """The outline with each conic or aspheric face an exact curve edge, each sphere an arc."""
+        h, hb, t = self.semi_diameter, self.back_semi_diameter, self.thickness
+        ux, uy = self.axis_direction
+        px, py = self.front_vertex
+
+        def to_scene(x: float, y: float) -> XY_:
+            return (px + x * ux - y * uy, py + x * uy + y * ux)
+
+        def entry(x: float, y: float, arc: bool = False, curve: Any = None) -> Dict[str, Any]:
+            X, Y = to_scene(x, y)
+            out: Dict[str, Any] = {'x': X, 'y': Y, 'arc': arc}
+            if curve is not None:
+                out['curve'] = curve.descriptor()
+            return out
+        x1 = face_sag(h, self.radius_front, self.conic_front, self.aspheric_front)
+        x2 = t + face_sag(hb, self.radius_back, self.conic_back, self.aspheric_back)
+        path: List[Dict[str, Any]] = []
+        # S1, top to bottom
+        if self._exact("front"):
+            path.append(entry(x1, h, curve=self._face_curve("front", to_scene(0.0, 0.0), h, -h)))
+        else:
+            path.append(entry(x1, h))
+            if not math.isinf(self.radius_front):
+                path.append(entry(0.0, 0.0, arc=True))
+        path.append(entry(x1, -h))
+        # S2, bottom to top
+        if self._exact("back"):
+            path.append(entry(x2, -hb, curve=self._face_curve("back", to_scene(t, 0.0), -hb, hb)))
+        else:
+            path.append(entry(x2, -hb))
+            if not math.isinf(self.radius_back):
+                path.append(entry(t, 0.0, arc=True))
+        path.append(entry(x2, hb))
+        return path
+
+    def symmetry(self) -> "SymmetrySet":
+        """Its own line, written down (`optical_elements.symmetry`): the optical axis ``axis``, through the
+        front vertex along the light, in the frame it was built in. The outline is its own mirror image there,
+        its vertices pairs (the two vertex points on the line). With it, `Coaxial` measures the lens against a
+        scene axis (``coaxial_offsets``) and ``to_3d`` revolves it about the line.
+
+        Raises:
+            SymmetryError: The lens has no name: constraints name the pieces they tie.
+        """
+        from ..symmetry import (  # noqa: PLC0415
+            MirrorLine, ObjectRef, OnLine, Symmetric, SymmetryError, SymmetrySet, VertexRef, placed_line,
+            vertex_pairs,
+        )
+        if not self.name:
+            raise SymmetryError("name the lens first: its symmetry's constraints name the pieces they tie")
+        name, line = self.name, MirrorLine("axis", self.front_vertex, self.axis_direction)
+        out = SymmetrySet().add_line(line)
+        for i, j in vertex_pairs(self, placed_line(self, line)):   # its vertices are where it is now
+            out.add(Symmetric(VertexRef(name, i), VertexRef(name, j), "axis") if i != j
+                    else OnLine(VertexRef(name, i), "axis"))
+        out.add(Symmetric(ObjectRef(name), ObjectRef(name), "axis"))
+        return out
 
     # --- paraxial optics -------------------------------------------------------
 
@@ -240,7 +387,7 @@ class SingletLens(BasePrism):
         from ..places import Place  # noqa: PLC0415
         u, n, d = self.axis_direction, self.refIndex, 2.0 * self.semi_diameter
         (fx, fy), (bx, by) = self.front_vertex, self.back_vertex
-        out = {"front": Place((fx, fy), u, d), "back": Place((bx, by), u, d)}
+        out = {"front": Place((fx, fy), u, d), "back": Place((bx, by), u, 2.0 * self.back_semi_diameter)}
         f = self.effective_focal_length()
         behind = self.back_focal_length()
         before = f * (1.0 + (n - 1.0) * self.thickness / (n * self.radius_back))
@@ -317,4 +464,4 @@ class SingletLens(BasePrism):
                 f"t={self.thickness:g}, h={self.semi_diameter:g}, n={self.refIndex:g})")
 
 
-__all__ = ["SingletLens", "surface_sag"]
+__all__ = ["SingletLens", "face_sag", "reaches", "surface_sag"]

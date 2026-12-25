@@ -30,6 +30,10 @@ Schaub warns that the values are guidance, gathered from several sites,
 that vary with manufacturer and grade: a design is finalised with the
 moulder's values, given here as overrides.
 
+**A grade of a family** (`MoldingMaterial.with_index`): a vendor's grade
+(Zeon's E48R, a COP) keeps its family's constants and takes its own glass
+code, with the code's source in ``index_source``.
+
 **n_d and V_d come only from the glass code.** The code is six digits:
 1000 (n_d - 1) and 10 V_d, so 491.572 is n_d = 1.491, V_d = 57.2. They are
 never typed a second time. Figure 4.1 of the same chapter, a chart, does not
@@ -227,6 +231,7 @@ class MoldingMaterial:
     specific_gravity: Optional[float]
     colour: str
     thermal: Optional[ThermalBlock] = None
+    index_source: str = TABLE_4_1_SOURCE
 
     @property
     def n_d(self) -> float:
@@ -260,6 +265,8 @@ class MoldingMaterial:
         if name not in CONSTANTS:
             raise ManufacturingError(f"{self.key}: no constant {name!r}; the constants: {', '.join(CONSTANTS)}")
         attr, unit, row = CONSTANTS[name]
+        if name in ("n_d", "V_d"):
+            return resolve(name, getattr(self, attr), unit, self.index_source, "cited", override, owner=self.key)
         if row is not None:
             return resolve(name, getattr(self, attr), unit, TABLE_4_1_SOURCE, "cited", override, owner=self.key)
         block = self.thermal
@@ -272,9 +279,20 @@ class MoldingMaterial:
         """This material with ``block`` as its thermal properties (a grade's or a calibrated set)."""
         return replace(self, thermal=block)
 
+    def with_index(self, glass_code: str, source: str, name: Optional[str] = None) -> "MoldingMaterial":
+        """This material (a family of Table 4.1) with a grade's own n_d and V_d, as a glass code, and their source;
+        the family's other constants are kept, and ``key`` stays the family's.
+
+        Raises:
+            ManufacturingError: a glass code that is not six digits.
+        """
+        parse_glass_code(glass_code)
+        return replace(self, glass_code=glass_code, index_source=source, name=name or self.name)
+
     def as_dict(self) -> Dict[str, Any]:
         out: Dict[str, Any] = {"key": self.key, "name": self.name, "glass_code": self.glass_code,
-                               "n_d": self.n_d, "V_d": self.V_d, "colour": self.colour, "source": TABLE_4_1_SOURCE}
+                               "n_d": self.n_d, "V_d": self.V_d, "colour": self.colour, "source": TABLE_4_1_SOURCE,
+                               "index_source": self.index_source}
         for name, (attr, unit, row) in CONSTANTS.items():
             if row is not None and name not in ("n_d", "V_d"):
                 value = getattr(self, attr)

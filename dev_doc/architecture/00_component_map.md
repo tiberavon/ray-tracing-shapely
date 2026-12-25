@@ -1,6 +1,6 @@
 # Component map
 
-Twenty-seven components in five groups, and what each one is an instance of.
+Thirty components in five groups, and what each one is an instance of.
 
 ## Reading this map
 
@@ -57,6 +57,9 @@ Above the simulator. Turns dimensionless brightness into physical quantity.
 | `manufacturability` | `KD1` `KD5` `KC2` `KC3` `KC4` | Whether a design can be moulded, measured on it: the moulded plastics and the moulding tolerances as the book's tables, every constant with its source and mark, a designed element paired with its material at one index; its physical scale from a length of its scene; its cooling wall, walls, volume and mass, flat faces, demoulding, gate and flow, measured on its outline; its cooling and cycle as a band, its process, and its cost from Mäkinen's model, checked against his worked examples; the design rules, each with its source, judged on those measures and on the traced clear aperture; a what-if from numbers. |
 | `eye_safety_classification_flow` | `KD10` `KD4` `KA9` | The classification and intake flows over both standards. |
 | `nonimaging_design` | `KC2` `KD5` `KD9` | CPC, DTIRC, RXI, RR, RX, XR construction from design methods; Köhler integrator lenses, free or on an existing lens, and on a lens for a prescribed irradiance; Köhler channels on an XX's two mirrors and on an aplanatic RX, the sun at infinity; the shell mixer (Köhler channels around the emitter, its light appearing to come from all of it); Köhler channels split across two plates, one movable against the other; aplanatic optics (RX, RR, XR, XX), the SMS optic's small-receiver limit; labelled lenses, LED collimators, aspheres and exact curved mirrors, exportable as profiles; light sources described once for both engines; measured LEDs (rayfiles: reading, slicing, radiation plot); scanned lens faces, fitted; the SMS 3D lenses with a thin edge and grown from a seed curve, their faces height fields fitted to their points and normals; the XR Köhler concentrator, its sectored faces as folded B-splines; Köhler channels cut into an SMS 3D lens, a one-directional integrator, its faces stepped B-splines; a free-form face as a NURBS, exactly. |
+| `imaging_algebra` | `KC1` `KC2` `KC8` `KC9` `KD5` `KD9` | Imaging lenses by hand, as the books compute them, with no tracer: thin-element coefficients and the constructions solved from them, first-order layouts, Seidel tables per surface, colour and temperature, image quality in closed form, tolerance arithmetic, and the lens drawn in the 2D scene (`LensSection`). |
+| `imaging_measures` | `KC1` `KC8` `KC9` `KD5` `KD15` | Imaging lenses traced with Optiland and measured as the books measure them: wave coefficients, aimed Seidel and Buchdahl tables, fans, colour foci, MTF through focus, illumination, ghosts, stress, tolerances; and the design steps that need real rays (thicken, re-solve, optimise in stages). |
+| `imaging_agentic` | `KA9` `KA4` `KA5` `KA10` `KC8` `KC9` | An imaging lens on a wire (the `lens` value type and the lens blocks, for the graph) and in front of an agent (the read-only lens tools). |
 
 ## Rendering and 3D
 

@@ -30,7 +30,7 @@ rules below, written out so a wrong one can be seen and corrected;
 
 | Argument | Type |
 |---|---|
-| ``n``, ``n_*``, ``conic``, ``*_fraction``, ``*_share``, ``truncation`` (a float) | a number (refractive index, conic constant, share) |
+| ``n``, ``n_*``, ``conic``, ``conic_*``, ``*_fraction``, ``*_share``, ``truncation`` (a float) | a number (refractive index, conic constant, share) |
 | ``*_deg``, ``rotation`` (a float) | `Quantity("deg")` |
 | any other float | `Quantity("mm")`: a length in the scene unit (2D étendue too) |
 | ``position``, ``start`` (a pair however annotated), ``vertex``, and a ``Point`` named in ``placement_points`` | a position |
@@ -91,11 +91,13 @@ RECIPE_ARGUMENTS: Dict[Tuple[str, str], ValueType] = {
     ("PeriodicKohlerPlate", "which"): Choice(["entrance", "exit"]),
     ("LightPipe", "tip"): Choice(["flat", "concave", "convex", "notch", "cone"]),     # light_pipe.TIPS
     ("LightPipe", "entry"): Choice(["flat", "concave", "convex", "notch", "cone"]),   # light_pipe.TIPS, mirrored
+    ("SingletLens", "aspheric_front"): ListOf(NUMBER),      # even-asphere coefficients, each in its own power of mm
+    ("SingletLens", "aspheric_back"): ListOf(NUMBER),
 }
 
 
 def _scalar(name: str) -> ValueType:
-    if name in ("n", "conic", "truncation") or name.startswith("n_") or name.endswith(("_fraction", "_share")):
+    if name in ("n", "conic", "truncation") or name.startswith(("n_", "conic_")) or name.endswith(("_fraction", "_share")):
         return NUMBER
     if name.endswith("_deg") or name == "rotation":
         return DEGREES

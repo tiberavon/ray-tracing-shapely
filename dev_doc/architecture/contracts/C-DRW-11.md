@@ -3,7 +3,7 @@ id: C-DRW-11
 title: Route A's singlet is the drawing's; Optiland's sag of each face, the centre thickness and the diameter equal the design's before Optiland draws it, and nothing is written otherwise
 parties:
   provides: cad_export (iso10110.sequential_singlet, iso10110.check_singlet, iso10110.build_iso10110)
-  relies:   the optician reading an ISO 10110 element drawing; Optiland's optiland.iso10110 (optional, OPTILAND_PIN); C-DRW-02 (the prescriptions)
+  relies:   the optician reading an ISO 10110 element drawing; Optiland's optiland.iso10110 (optional, OPTILAND_RELEASE); C-DRW-02 (the prescriptions)
 binds: cad_export (iso10110.py)
 port: null
 viewpoint: behavioural
@@ -22,9 +22,9 @@ since: 0.1
 
 **Assumptions.** A revolved part with exactly one entrance and one exit
 face, each a plane, sphere, conic or even asphere crossing the axis; its
-material's glass code. Optiland's `iso10110`, which is on Optiland's master
-branch and not in a release (D6, amended): it is detected at import, and
-tested against the pinned commit `OPTILAND_PIN`.
+material's glass code. Optiland's `iso10110`, in Optiland's releases from
+0.7.0 (D6, amended): it is detected at import, and tested on the release
+`OPTILAND_RELEASE` and later.
 
 **Guarantees.**
 - **The singlet.** The faces in the order the light meets them, each

@@ -63,6 +63,47 @@ can be queried, stored and compared with other runs.
   Fabrication* (`edge_chipping`, and the `edge_chip` block). A prism's tolerance set
   is priced and given the process that holds each angle (`prism_tolerances`, `prism_tolerance_cost`), and the hours
   to polish a face come from Preston's equation and the last grit (`polishing_time`, and its block).
+- **Imaging lens design** (`optical_elements.imaging`), following Sasián, *Introduction to Lens Design*,
+  Shannon, *The Art and Science of Optical Design*, and Kidger, *Fundamental Optical Design* and *Intermediate
+  Optical Design*. The algebra is here; the lenses are traced through the
+  Optiland bridge.
+  - the thin lens's structural aberration coefficients, stop shifting, field curves, colour and temperature as
+    constructions, thin doublets and two-group layouts;
+  - first-order layout (the y-nu trace with its solves, clear apertures, the working F-number with the pupil
+    magnification) and the thin triplet from its marginal ray heights;
+  - image evaluation and Shannon's rules (the Airy pattern, Strehl, focus per wave, any pupil's OTF, the
+    empirical MTF, square-wave and three-bar targets);
+  - damped least squares with constraints, additive or multiplicative damping, a search for the damping and the
+    glass boundary; tolerancing (grades, the root-N rule, the error budget, sensitivities);
+  - pupils, ghosts, zoom motions, mirror systems, miniature and stock lenses;
+  - a lens's operating point (depth at a contrast, the diffraction-limited F-number, the best aperture) and its
+    image irradiance (cos⁴, the T-number, the image area per solid angle);
+  - Kidger's reading of a lens: the Seidel table surface by surface with the chief ray aimed at the real one,
+    the eccentricity and the stop and conjugate shifts, aberrations measured from ray fans, the coma-free
+    cemented doublet, two thin groups and the triplet's shapes, angular aberrations of an afocal image, and a
+    black body's photons over a band with the band's V;
+  - secondary spectrum: a glass from its n, V and partial dispersion, Abbe's normal line, the thin apochromatic
+    triplet and the quadratic colour term of two separated groups;
+  - Gaussian beams: the waist, radius, wavefront radius and divergence, q through a paraxial matrix, and the
+    power an aperture passes;
+  - a zoom listing as one prescription and a table of positions, each position's focal length, back focus,
+    principal planes and a group's magnification from the record; eq. 9.2's conjugate and the symmetric variator;
+  - decentred listings in SIGMA's convention (decentres, α, β about the new y′, γ; new-axis surfaces), each
+    surface's vertex and frame, and the closest approach of two rays;
+  - for manufacture, the nearest test plate to a surface, a glass's edging axis through its two centres of
+    curvature, and the wavefront a figure error makes at a lens and at a mirror;
+  - a lens as a section of the 2D scene, its faces spheres, conics, aspheres or mirrors, drawn and revolved;
+  - the lens record (`LensPrescription`): surfaces, media, stop, fields and wavelengths in one plain record with no
+    Optiland in it, read from a listing, a mirror system or a decentred listing, and written to and read from a dict;
+  - lens bricks (`bricks`): sixteen kinds of fragment, from a concentric or aplanatic surface placed in a beam to an
+    achromat, a Cooke triplet, a Schmidt camera or two mirrors, each with its property in words and its checks; and
+    the steps that work on a lens (`steps`: join, thicken, refocus, move the stop, replace or remove an element, a
+    chain of surface rules scaled to a focal length);
+  - Shafer's synthesis (`rule_lenses`): every layout of concentric and aplanatic surfaces up to five elements, each
+    one's curvatures solved by its rules, traced by real rays, optimised in its distances and indices, and ranked,
+    as a stored sweep (`rule_search`);
+  - in the graph editor, the bricks, steps and rule lenses as blocks, and a notebook's checks as blocks too
+    (`value_at`, `combine_numbers`, `table_difference`, `check_against`), so its claims rebuild as a graph.
 - **GRIN glasses** in the 2D scene, stepped by Euler or RK4, with optical paths read from the lineage; skew rays of a
   revolved GRIN part; the étendue of a sheet of rays; intensity laws for a uniformly lit plane.
 - **Fields without rays.** The vector flux and irradiance of a polygon, an elliptic disc, or a patch with a measured
@@ -268,6 +309,15 @@ them by chapter, section, equation and figure.
   1992, and Nelson, Youngworth and Aikens, Proc. SPIE 7433, 2009), process capabilities and polishing depth.
 - Tayyab I. Suratwala, *Materials Science and Technology of Optical Fabrication*. Wiley and The American Ceramic
   Society, 2018. ISBN 978-1-119-42368-3. Preston's equation and its coefficients; edge chipping.
+- José Sasián, *Introduction to Lens Design*. Cambridge University Press, 2019. The imaging-lens design method.
+- Robert R. Shannon, *The Art and Science of Optical Design*. Cambridge University Press, 1997. First-order
+  layout, image-quality rules, optimisation in stages, tolerancing, the triplet, the double Gauss.
+- Michael J. Kidger, *Fundamental Optical Design*. SPIE Press, 2002. Seidel tables with the chief ray aimed,
+  doublets, Petzval lenses, triplets, eyepieces, thermal infrared and catadioptric systems.
+- Michael J. Kidger, *Intermediate Optical Design*. SPIE Press, 2004. Damped least squares as a design program
+  takes it, secondary spectrum, Gaussian beams, zoom listings, decentred systems, test plates and centring.
+- David R. Shafer, "Simple method for designing lenses", Proc. SPIE 237, 1980 International Lens Design
+  Conference. Lenses whose every surface is concentric about the chief ray or aplanatic for the marginal ray.
 
 Standards and patents:
 
@@ -302,8 +352,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 564 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **524
+Of this distribution's 633 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **593
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

@@ -110,7 +110,7 @@ That single fact explains most of what is in here.
 | File | What it holds |
 |---|---|
 | `analysis/agentic_tools.py` | The tools themselves; the store of named contexts (`_CONTEXTS`, the active one's name, `list_contexts`, `set_active_context`, `drop_context` for an agent, `clear_context` of one or all from Python), with `set_extension_context` and `get_extension_context`, a namespaced slot in each context for a package outside the core; and the two helpers that build an `ok` or an `error` answer. |
-| `analysis/agentic_db.py` | Builds the seven-table database from a run, holds the column descriptions `describe_schema` returns, and refuses queries that would modify data. |
+| `analysis/agentic_db.py` | Builds the seven-table database from a run (and a lens's traced section's three optional tables, `populate_surface_tables`), holds the column descriptions `describe_schema` returns, and refuses queries that would modify data. |
 | `analysis/tool_registry.py` | The catalogue of the Python API (`_REGISTRY`), the agent tools with their descriptions and parameter schemas (`get_agentic_tools`), the withdrawn ones with their reasons (`withdrawn_tools`), the list to publish derived from those two (`get_exposed_tools`), `register_tool` for a package outside the core, `check_tool_lists`, and the generators that write the paragraph a person pastes into the assistant's chat, which name exactly the published tools. |
 | `analysis/mcp_server.py` | The background server the assistant connects to, publishing `get_exposed_tools()`; `expose` for a tool registered after it was imported and before it starts. Written for `mcp` 1.x (the `agentic` extra pins `mcp<2`). |
 
@@ -153,6 +153,7 @@ checks it.
 | `C-AGENT-04` | **Makes** it. The tools read the active context only; a context made under a name is not switched to; clearing one closes only its own databases. `blocks.agentic`'s six tools keep their outputs in the blocks' own store of handles, so building a scene switches no context. |
 | `C-AGENT-06` | **Makes** it, with `analysis_run_registry`. A targeted re-simulation goes into a new context, leaves the run it came from (and its detector hits) as it was, and is saved. |
 | `C-AGENT-05` | **Makes** it, with `analysis_run_registry`. A saved run loads by reference, read-only, into a new context; the tools that need the live scene say the run was loaded; a save never overwrites. |
+| `C-IMG-49` | **Shares** it with `imaging_algebra`, `imaging_measures`, `imaging_agentic`. A lens's traced section adds three optional tables to its run's database (`surface_map`, `surface_hits`, `image_paths`, `populate_surface_tables`): each segment named by the lens's surface it met. |
 | `C-FLOW-02` | **Hosts** it. `flows` adds ten generic tools through `register_tool`: one set drives every flow, by questions stated as data. `blocks` adds six the same way: one set runs every block. |
 | `C-NSQ-RUN-03` | **Relies** on it. The query machinery does not care what the tables are called, so the 2D and 3D databases share one implementation. |
 | `C-UNITS-02` | **Relies** on it. The unit checking is done by `optical_elements_units`; this component only calls it. |

@@ -83,6 +83,10 @@ NOT_TRACED: Dict[str, str] = {
     "groove_depth": "a diffractive groove's depth changes its efficiency, which a geometric trace does not have",
     "dispersion": "the trace is at one wavelength",
     "repeatability": "part-to-part variation, already what the Monte Carlo draws",
+    "element_decenter": "a whole element's move belongs to the lens it sits in (the Optiland bridge's lens "
+                        "tolerancing), not to one glass's section",
+    "element_tilt": "a whole element's tilt belongs to the lens it sits in (the Optiland bridge's lens tolerancing)",
+    "inhomogeneity": "an index varying through the blank needs a gradient model, not given",
 }
 
 #: The share of a face's half-width, about its vertex, its vertex radius is fitted on.

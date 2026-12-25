@@ -90,6 +90,8 @@ way round.
 | **KC5** | [every_exposure_limit_in_the_standard_is_implemented](KC5_every_exposure_limit_in_the_standard_is_implemented.md) | Every limit the standard defines, not the subset the examples exercise. |
 | **KC6** | [when_two_standards_coexist_neither_gets_the_bare_name](KC6_when_two_standards_coexist_neither_gets_the_bare_name.md) | The easiest-to-type name silently privileges whichever holds it. |
 | **KC7** | [headless_components_never_import_the_visualization_ones](KC7_headless_components_never_import_the_visualization_ones.md) | Batch assembly must stay usable without an interactive dependency. |
+| **KC8** | [a_lens_is_understood_surface_by_surface](KC8_a_lens_is_understood_surface_by_surface.md) | Aberrations reported where each surface makes them: a total near zero hides what makes it and what cancels it. |
+| **KC9** | [a_design_is_reasoned_before_it_is_optimised](KC9_a_design_is_reasoned_before_it_is_optimised.md) | First order, a Petzval budget and known parts first; the optimiser polishes and is one recorded step. |
 
 ### How this project works on itself
 
@@ -113,6 +115,6 @@ way round.
 
 ## Status
 
-**All 41 written.** Every link resolves. Each file carries its key, a
+**All 43 written.** Every link resolves. Each file carries its key, a
 `one_line`, an `informs:` list, and a `Read also` section pointing at close
 siblings.

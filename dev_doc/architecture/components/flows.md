@@ -36,7 +36,9 @@ with the domain they belong to:
   `analysis_run_registry` (`targeted_resimulation`, `parameter_study`);
 - the two comparison flows, in `optiland_scene_bridge`, registered as kinds
   by the satellite: 2D against 3D ray by ray (`compare_2d_3d`), and a
-  rayfile's slice against its records in 3D (`compare_slice_3d`).
+  rayfile's slice against its records in 3D (`compare_slice_3d`);
+- the lens recipe flow, in `imaging_agentic` (`lens_recipe`), registered the
+  same way: an imaging lens from its specification by the books' steps.
 
 ## Concepts this component realises
 

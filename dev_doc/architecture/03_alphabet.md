@@ -148,6 +148,9 @@ assistant can query:
 | `detectors` | detector | Name, endpoints, bin size. |
 | `detector_hits` | counted crossing | `P-HIT-RECORD`, as rows. |
 | `connections` | joined forward/backward pair | Only present after a bidirectional run: which two segments were matched, on which surface, how close, how nearly opposite. |
+| `surface_map` | (object, face) | Only present for a lens's traced section (`C-IMG-49`): each object and face of the section as the lens's surface it stands for, its element and its kind (`face`, `rim`, `mirror`, `stop`, `image`, `barrel`, `mount`). |
+| `surface_hits` | segment | Only present for a lens's traced section: the object and face the segment ended on, as a surface, and what came of it (`refract`, `reflect`, `tir`, comma-joined; `detected` at the image; empty when it stopped there). |
+| `image_paths` | ray at the image | Only present for a lens's traced section: its source ray and field, where it landed, its light, its reflections and the surfaces they were at (a ghost's pair, later first), its TIR count, the surfaces it met in order, and whether it met the lens at all. |
 
 A glass's edge may be an exact curve rather than a straight line or an arc:
 a point of its outline (`path[i]`) may carry a `curve` descriptor, a conic or
@@ -559,3 +562,312 @@ One record per tool:
 **`params.json`** — the same physical/numerical split as a 2D bundle, and
 `numerical_params.record_paths`, always present, holding the exact setting
 the trace ran with (`C-NSQ-RUN-02`).
+
+## `P-LENS-PRESCRIPTION` — an imaging lens's record
+
+The live form is the core's `LensPrescription` (`optical_elements/imaging/prescription.py`); the JSON form,
+`LensPrescription.to_dict()`, carries `"format": "lens_prescription/1"`. An infinite radius or object distance is
+the text `"inf"`. The bridge's `lens_prescription.optic_of` makes the Optiland `Optic`, and `prescription_of`
+reads any `Optic` back (`C-IMG-46`, `C-IMG-47`).
+
+**Each surface** (`surfaces`, from the first after the object):
+
+| Field | Meaning |
+|---|---|
+| `radius` | Radius of curvature, mm, Optiland's sign (positive when the centre is after the surface); `inf` for a plane. |
+| `thickness` | To the next vertex along the axis, mm; the last surface's is the distance to the image; negative after a mirror. For a placed surface, the nominal layout it was moved from. |
+| `medium` | What follows the surface: `null` (air) or a medium (below). For a mirror, the medium before it, in which the light turns back. |
+| `conic` | *Optional.* Optiland's conic constant k; 0 for a sphere. |
+| `aspheric` | *Optional.* Even-asphere coefficients from r²: A₂, A₄, A₆, …; a book's A₄ is the second. |
+| `mirror` | *Optional.* `true`: the surface reflects. |
+| `semi_diameter` | *Optional.* A clear semi-diameter, mm, that stops rays beyond it. |
+| `focal_length` | *Optional.* A paraxial surface, a thin lens of this focal length, mm (a first-order layout). |
+| `placement` | *Optional.* For a lens off its axis: `[x, y, z, rx, ry, rz]`, mm and degrees, global frame, Optiland's fixed axes. On every surface and the image, or on none. |
+
+**A medium** is one of: `{"glass", "catalogue"}` a catalogue glass, never a bare name (`C-IMG-04`);
+`{"glass", "reference"}` a named material from a data set (infrared, plastics); `{"glass", "indices",
+"source"}` indices a source prints (`C-IMG-20`); `{"n", "v"}` a model glass (Buchdahl's dispersion);
+`{"n"}` an index alone; `{"sweatt"}` Sweatt's model of a diffractive surface.
+
+**The system:**
+
+| Field | Meaning |
+|---|---|
+| `stop` | The stop's surface, counted from 1. |
+| `aperture` | `{"kind", "value"}`: `epd` (mm), `image_f_number`, `object_na`, or `stop_diameter` (mm). |
+| `field_angles_deg` or `field_heights` | Field angles for an object at infinity; object heights, mm, for one at a finite distance. Never both. |
+| `wavelengths_um`, `primary_um` | The wavelengths, µm, and the one the first-order data is read at. |
+| `object_distance` | From the object to the first surface, mm; `inf` for an object at infinity. |
+| `object_medium` | *Optional.* The medium before the first surface; air when absent. |
+| `image` | *Optional.* The image surface when it is curved, clipped or placed. |
+| `field_weights`, `vignetting`, `wavelength_weights` | *Optional.* One per field (vignetting `[vx, vy]`) or per wavelength; 1 and 0 when absent. |
+| `positions` | *Optional.* Zoom positions or configurations: `{"spaces": [[surface, thickness], …], "label"}`, surface 0 the object distance. |
+| `name` | *Optional.* The lens's name. |
+
+The row tuples `prescription_optic` reads, `(radius, thickness, medium[, conic])` with the system's numbers as its
+arguments, are the same record written as a book prints it: `LensPrescription.from_rows` and `rows()` convert.
+
+## `P-LENS-DATABASE` — an imaging lens as SQL tables
+
+The live form is the bridge's `lens_db.LensDatabase`, made from a `P-LENS-PRESCRIPTION` (and a `P-LENS-SPEC` for
+the merit table): an in-memory SQLite database of thirteen tables, each filled the first time a query names it.
+A query is read-only, one `SELECT`, and returns at most 200 rows (the core's `agentic_db.execute_query`): its
+`columns`, `rows`, `row_count`, `truncated` when cut, and `unfilled`, the reason for each table named that could
+not be filled (a placed lens has no paraxial table). Each table is filled by a function the bridge already has,
+and adds no number of its own (`C-IMG-48`). Lengths are mm, wavelengths µm, angles degrees; Seidel sums keep the
+book's sign and say so in `convention`.
+
+**`lens`**: one row. Filled by imaging.paraxial_summary, Optiland's EPD/EPL/XPD/XPL, seidel_table_of's invariant, lens_stress.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `name` | TEXT | The lens's name. |
+| `efl` | REAL | Effective focal length, mm. |
+| `bfd` | REAL | Last surface to paraxial focus, mm. |
+| `f_number` | REAL | Paraxial working F-number at infinite conjugates (Optiland's FNO). |
+| `epd` | REAL | Entrance-pupil diameter, mm. |
+| `entrance_pupil_z` | REAL | Entrance pupil from the first surface, mm. |
+| `exit_pupil_diameter` | REAL | Mm. |
+| `exit_pupil_z` | REAL | Exit pupil from the image surface, mm. |
+| `invariant` | REAL | Lagrange invariant, the core table's (book sign), mm. |
+| `total_track` | REAL | First surface to image, mm. |
+| `petzval_radius` | REAL | Thick-lens Petzval radius, mm (null: not read). |
+| `object_distance` | REAL | Object to first surface, mm (null: at infinity). |
+| `stop` | INTEGER | Stop surface, from 1. |
+| `surfaces` | INTEGER | Surfaces between object and image. |
+| `primary_um` | REAL | Primary wavelength, µm. |
+
+**`surfaces`**: one row per surface. Filled by the record, Optiland's materials and semi-apertures.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `surface` | INTEGER | From 1. |
+| `radius` | REAL | Mm (null: a plane). |
+| `curvature` | REAL | 1/mm. |
+| `conic` | REAL | Optiland's k. |
+| `a4` | REAL | The h⁴ aspheric term (0: none). |
+| `thickness` | REAL | To the next vertex, mm (the last: to the image). |
+| `medium` | TEXT | What follows the surface (air, a glass and its catalogue, n=..., mirror). |
+| `n` | REAL | Index after the surface at the primary wavelength (without sign). |
+| `v` | REAL | (n_d - 1)/(n_F - n_C) of the medium after (null: air or a mirror). |
+| `semi_diameter` | REAL | The record's clear semi-diameter, mm (null: unlimited). |
+| `ray_semi_diameter` | REAL | Optiland's semi-aperture from the marginal and chief rays, mm. |
+| `stop` | INTEGER | 1 at the stop. |
+| `mirror` | INTEGER | 1 for a mirror. |
+| `paraxial_focal_length` | REAL | A paraxial surface's focal length, mm (null otherwise). |
+
+**`paraxial`**: one row per surface × ray (marginal, chief) × wavelength. Filled by seidel_table_of (the core) at each wavelength, the paraxial chief ray through the stop's centre.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `surface` | INTEGER | From 1. |
+| `ray` | TEXT | Marginal or chief. |
+| `wavelength_um` | REAL | Μm. |
+| `y` | REAL | Height at the surface, mm. |
+| `u` | REAL | Slope before the surface (paraxial angle). |
+| `u_prime` | REAL | Slope after the surface. |
+| `i` | REAL | Paraxial angle of incidence, u + c·y. |
+| `n` | REAL | Index before, signed after a mirror. |
+| `n_prime` | REAL | Index after, signed after a mirror. |
+
+**`aberrations`**: one row per surface × term × order (× wavelength for colour). Filled by seidel_table_of (book sign, paraxial chief ray) and lens_buchdahl.buchdahl_table.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `surface` | INTEGER | From 1. |
+| `term` | TEXT | S_I..S_V, C_L, C_T; W040, W131, W222, W220, W311, dW020, dW111; Buchdahl's SA3, CMA3, AST3, PTZ3, DIS3, SA5, CMA5, ... SA7. |
+| `aberration_order` | INTEGER | 3, 5 or 7. |
+| `convention` | TEXT | Seidel_sum, wave_coefficient or buchdahl. |
+| `part` | TEXT | Sphere, aspheric or total (a Seidel sum's base sphere and its asphere, listed apart). |
+| `value` | REAL | The coefficient. |
+| `unit` | TEXT | Mm, waves or mm (Buchdahl, transverse at mu = 1). |
+| `wavelength_um` | REAL | The wavelength it is read at (waves are of it). |
+
+**`real_rays`**: one row per sampled ray × surface. Filled by Optiland's trace_generic of the pupil points (0, 0), (0, ±0.5), (0, ±1), (0.5, 0), (1, 0) at every field and wavelength.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `ray_id` | INTEGER | The ray. |
+| `field_index` | INTEGER | From 0. |
+| `field` | REAL | The record's field value. |
+| `hy` | REAL | Normalised field. |
+| `wavelength_um` | REAL | Μm. |
+| `px` | REAL | Normalised pupil x. |
+| `py` | REAL | Normalised pupil y. |
+| `surface` | INTEGER | From 1; the last is the image. |
+| `x` | REAL | Mm. |
+| `y` | REAL | Mm. |
+| `z` | REAL | Mm. |
+| `l` | REAL | Direction cosine on x after the surface. |
+| `m` | REAL | Direction cosine on y. |
+| `n` | REAL | Direction cosine on z. |
+| `clipped` | INTEGER | 1 when an aperture stopped the ray. |
+
+**`field_metrics`**: one row per field × wavelength (and the polychromatic row, wavelength_um null). Filled by lens_design.rms_spot, lens_evaluation.rms_wavefront, strehl_from_rms, lens_operating.distortion_by_field, lens_merit.focal_lines, Optiland's RelativeIllumination. Slow: seconds, not milliseconds.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `field_index` | INTEGER | From 0. |
+| `field` | REAL | The record's value. |
+| `hy` | REAL | Normalised field. |
+| `wavelength_um` | REAL | Μm; null for the polychromatic row. |
+| `rms_spot_um` | REAL | RMS spot radius about its centroid, µm (null: a ray lost). |
+| `rms_wavefront_waves` | REAL | RMS wavefront, tilt and piston removed, waves. |
+| `strehl` | REAL | Exp(-(2π σ)²) (Maréchal). |
+| `distortion_pct` | REAL | Real against paraxial chief-ray height, % (primary only). |
+| `s_focus_mm` | REAL | Sagittal focal line from the image plane, mm (primary, off axis). |
+| `t_focus_mm` | REAL | Tangential focal line from the image plane, mm. |
+| `relative_illumination` | REAL | Optiland's, 1 on axis. |
+
+**`mtf`**: one row per field × azimuth × frequency × focus. Filled by lens_evaluation.mtf_at (Optiland's FFT MTF) at 0.1, 0.2, 0.3 and 0.5 of the cutoff 1/(λ·F#), at focus. Slow: seconds, not milliseconds.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `field_index` | INTEGER | From 0. |
+| `hy` | REAL | Normalised field. |
+| `azimuth` | TEXT | T (tangential) or S (sagittal). |
+| `frequency_lpmm` | REAL | Lp/mm. |
+| `cutoff_share` | REAL | The frequency over the cutoff 1/(λ F/#). |
+| `focus_mm` | REAL | Defocus from the image plane, mm. |
+| `modulation` | REAL | 0..1. |
+| `wavelength_um` | REAL | Μm (the primary). |
+
+**`foci`**: one row per wavelength × kind. Filled by lens_colour.paraxial_foci, best_foci (searched over 2 mm plus twice the farthest paraxial focus), zonal_foci at 0.7071 and 1 of the pupil.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `wavelength_um` | REAL | Μm. |
+| `kind` | TEXT | Paraxial, best (least RMS spot on axis) or zonal. |
+| `zone` | REAL | Relative pupil height of a zonal focus (null otherwise). |
+| `z_mm` | REAL | From the image surface, mm. |
+| `rms_spot_um` | REAL | The on-axis RMS spot at a best focus, µm (null otherwise). |
+
+**`stress`**: one row per surface. Filled by seidel_table_of's surfaces with stress.weighted_power; lens_stress.n_sin_i.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `surface` | INTEGER | From 1. |
+| `weighted_power` | REAL | N'u' - nu of the marginal ray (core stress.weighted_power). |
+| `power_share` | REAL | Weighted_power over n'u' at the image. |
+| `n_sin_i_marginal` | REAL | Real marginal ray's n sin I (null: a surface that does not refract). |
+| `n_sin_i_chief` | REAL | Real full-field chief ray's. |
+| `n_sin_i_upper` | REAL | Full-field upper rim ray's. |
+| `n_sin_i_lower` | REAL | Full-field lower rim ray's. |
+
+**`merit_items`**: one row per merit category. Filled by lens_blocks.lens_merit (needs the lens's specification). Slow: seconds, not milliseconds.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `category` | TEXT | Image quality, packaging, distortion, first order (Sasián eq. 11.2). |
+| `value` | REAL | Its merit. |
+| `weight` | REAL | Its weight. |
+| `share` | REAL | Its share of the merit function squared (the shares add up to 1). |
+
+**`tolerances`**: one row per perturbation. Filled by lens_tolerance.sensitivity at 0.1 % of each radius, 0.05 mm of each thickness and 0.0005 of each index, each alone, at the primary wavelength, the axis and the full field, three rings, the back focus compensating. Slow: seconds, not milliseconds.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `label` | TEXT | Optiland's perturbation label (the parameter and surface). |
+| `key` | TEXT | The tolerance kind. |
+| `minus` | REAL | The minus limit. |
+| `plus` | REAL | The plus limit. |
+| `change_minus` | REAL | Criterion change at the minus limit, waves (mean RMS wavefront, back focus compensated). |
+| `change_plus` | REAL | Criterion change at the plus limit, waves. |
+| `nominal` | REAL | The criterion, waves. |
+
+**`ghosts`**: one row per surface pair. Filled by lens_ghosts.first_order_table.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `first_surface` | INTEGER | The later surface the light reflects from first (the image surface, numbered after the last, reflects too). |
+| `second_surface` | INTEGER | The earlier one it reflects from next. |
+| `ghost_mm` | REAL | Ghost image from the image plane, mm. |
+| `pupil_mm` | REAL | Its pupil, mm. |
+| `f_number` | REAL | Its F-number. |
+| `blur_mm` | REAL | Its blur on the image plane (marginal height), mm. |
+
+**`configurations`**: one row per position × space. Filled by the record's positions.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `position` | INTEGER | From 0. |
+| `label` | TEXT | The position's label. |
+| `surface` | INTEGER | The space after it (0: the object). |
+| `thickness` | REAL | Mm. |
+
+## `P-LENS-BRICK` — a lens fragment with the property it guarantees
+
+The live form is the core's `Brick` (`optical_elements/imaging/bricks.py`); the JSON form, `Brick.to_dict()`,
+carries `"format": "lens_brick/1"`, and is read by making the brick again from its kind and arguments (a form whose
+surfaces differ is refused). The block type is `lens_brick` (`C-IMG-50`).
+
+| Field | Meaning |
+|---|---|
+| `kind` | Its name in the catalogue: `concentric_surface`, `aplanatic_surface`, `aplanatic_meniscus`, `buried_surface`, `field_lens`, `thin_lens`, `achromat`, `flattening_meniscus`, `telephoto`, `retrofocus`, `petzval_group`, `symmetric_pair`, `cooke_triplet`, `schmidt_camera`, `paraboloid`, `two_mirror`. |
+| `arguments` | What it was made from, by name (`brick_catalogue()` lists each kind's): lengths in mm, glasses as model glasses `{n, v}`, a beam as `{y, u, ybar, ubar, medium}`. |
+| `guarantees` | The property, in words. |
+| `surfaces` | The fragment, as `P-LENS-PRESCRIPTION`'s surfaces; the last thickness to the image for a brick that stands alone, else 0. |
+| `beam` | The paraxial rays at its first vertex it was made for and checked in (marginal `y`, `u`; chief `ybar`, `ubar`; the `medium` they are in), or null for a whole system. |
+| `lens` | The brick as a `P-LENS-PRESCRIPTION` of its own, or null for a surface rule. |
+| `checks` | Each check: `quantity` (a Seidel sum `S_I` to `C_T`, or `focal_length`, `track`, `back_focal_distance`, `petzval`, `magnification`, `marginal_slope_ratio`, `chief_slope_after`, `dS_I/dshape`), `value`, `target`, `tolerance` (10^-9 of its scale), `holds`. |
+| `holds` | Whether every check holds. |
+| `notes` | What the brick leaves, by name: a sum it does not cancel, a group's focal length, a conic. |
+
+The wire type `lens_part` (`blocks/types.py`) takes a `P-LENS-BRICK` or a `P-LENS-PRESCRIPTION`, and a wire of
+either: the parts `join_lens` joins (`C-IMG-54`).
+
+## `P-LENS-MERIT` — an optimiser's merit function, by stages
+
+The live and JSON forms are one dict, `{"format": "lens_merit_function/1", "stages": [...]}`; the block type is
+`merit` (`lens_blocks`, `C-IMG-55`). A stage missing a setting takes `optimise_lens`'s default.
+
+| Field | Meaning |
+|---|---|
+| `stages[].maxiter` | The most iterations of the stage; 400 by default. |
+| `stages[].distortion_weight` | Above 0, Seidel distortion held near zero with this weight; 0 by default. |
+| `stages[].field_weights` | The spot's weight at the three design fields, or null for all 1. |
+| `stages[].wavelength_weights` | The spot's weight at each wavelength, or null for all 1. |
+| `stages[].method` | `lm` or `trf`. |
+| `stages[].edges` | `soft` (weighted terms) or `hard` (constraints). |
+| `stages[].label` | What the stage is for: the lens's step is named after it. |
+
+## `P-LENS-SPEC` — what an imaging lens must do
+
+| Field | Meaning |
+|---|---|
+| `name` | What the lens is called, for its report. |
+| `focal_length` | mm. |
+| `f_number` | At infinite conjugates. |
+| `half_field_deg` | The largest field angle, degrees. |
+| `wavelengths_um`, `primary_um` | The design band and its primary, µm; F, d and C by default. |
+| `total_track` | *Optional.* The longest the lens may be, first surface to image, mm. |
+| `quality` | *Optional.* Image-quality targets, each a kind (`mtf`, `strehl`, `rms_wavefront`, `ee80`), a normalised field, a limit, and for the MTF a frequency (lp/mm) and a direction. |
+
+## `P-LENS` — an imaging lens on a wire
+
+The live form is a `lens_blocks.Lens`; the JSON form, `Lens.to_dict()`:
+
+| Field | Meaning |
+|---|---|
+| `spec` | Its `P-LENS-SPEC`. |
+| `prescription` | Its `P-LENS-PRESCRIPTION`, from which the lens is rebuilt exactly. |
+| `rows`, `stop`, `vignetting` | *For a lens of spheres, kept for readers of the earlier form.* The rows as `[radius, thickness, medium or null]`, the stop's surface, Optiland's vertical vignetting factor at each field. |
+| `steps` | What made it, in order: each step's name, its first-order data, its wave coefficients and its RMS spot at 0, 0.7 and 1 of the field. |
+| `construction` | The construction's numbers, for a lens constructed by the book's method; empty otherwise. |
+| `offsets` | *Optional, earlier form.* One `[decentre, tilt]` per group of glasses moved off the axis. |
+
+## `P-LENS-SECTION` — an imaging lens in the 2D scene
+
+A `LensSection`:
+
+| Field | Meaning |
+|---|---|
+| `radii`, `thicknesses`, `indices` | As the prescription, with the index after each surface (1 for air; the last is air). |
+| `semi_diameters` | How far from the axis the glass reaches at each surface. |
+| `stop` | The stop's surface, from 1, or none. |
+| `position` | The first surface's vertex in the scene. |
+| `offsets` | *Optional.* One `(decentre, tilt_deg)` per group of glasses, turned about the group's pivot and moved across the axis. |
+| `conics`, `aspherics` | *Optional.* One conic constant, and one tuple of even-asphere coefficients, per surface. |
+| `mirrors`, `holes` | *Optional.* The surfaces that reflect, and a hole radius for each. |
+| `per_face` | Whether each face reaches its own semi-diameter (a listing's clear apertures) or each group is as wide as its widest face. |
+

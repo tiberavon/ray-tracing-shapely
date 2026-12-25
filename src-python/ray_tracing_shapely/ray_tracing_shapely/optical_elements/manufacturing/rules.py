@@ -29,6 +29,9 @@ given as numbers (`compat`); the rules are data in `RULES`, each with:
 - its source and the action a finding asks for.
 
 `dfm_check(measures)` runs them and returns the findings, critical first.
+`LENS_RULES` are Sasián's guidelines for a moulded lens element (§17.3), read
+from its thickness over its clear aperture (``Measures.profile``); they run on
+measures that carry one.
 Nothing here traces: the clear aperture comes from `analysis.clear_aperture`.
 ===============================================================================
 """
@@ -59,6 +62,7 @@ B322 = "Bauer, Handbook of Plastic Optics, §3.2.2: the gate at least 3/4 of the
 S435 = "Schaub, Molded Optics, §4.3.5: tighter tolerances cost more; settle them with the moulder early"
 M89 = "Mäkinen, Handbook of Plastic Optics, §8.9: tighten the most sensitive values only"
 GUIDE = "[web] the guide's §1.4 and §4.1 (the calculator's rules)"
+S173 = "Sasián, Introduction to Lens Design, §17.3: guidelines for plastic injection moulding, over the clear aperture"
 S3 = ("Schaub, Molded Optics, §3.4.1 and §3.5.6 (Figs. 3.14, 3.15): flanges give TIR and specular paths; "
       "'roughen or apply black paint to the surfaces at which TIR occurs'")
 
@@ -124,6 +128,7 @@ class Measures:
     notes: List[str] = field(default_factory=list)
     tolerance: Any = None
     stray: Any = None
+    profile: Any = None
 
     def as_dict(self) -> Dict[str, Any]:
         def d(x: Any) -> Any:
@@ -141,7 +146,10 @@ class Measures:
                 "volume": self.volume, "cavities": self.cavities, "notes": list(self.notes),
                 "tolerance": d(self.tolerance),
                 "stray": None if self.stray is None else {"efficiency": self.stray.efficiency,
-                                                          "stray_share": self.stray.stray_share}}
+                                                          "stray_share": self.stray.stray_share},
+                "profile": None if self.profile is None else {
+                    k: getattr(self.profile, k) for k in ("centre", "edge", "thickest", "thinnest", "height",
+                                                          "shape")}}
 
 
 def features(element: Any, scale: PhysicalScale) -> List[Feature]:
@@ -533,6 +541,42 @@ def _flange_tir(m: Measures, r: Rule) -> List[Tuple[str, str, Dict[str, Any]]]:
     return out
 
 
+def _positive(m: Measures) -> bool:
+    return m.profile.centre >= m.profile.edge
+
+
+def _lens_positive_ratio(m: Measures, r: Rule) -> List[Tuple[str, str, Dict[str, Any]]]:
+    p = m.profile
+    q = p.centre / p.edge
+    if not _positive(m) or q <= r.threshold.value:
+        return []
+    return [("warn", f"a positive lens {q:.2f} times as thick at its centre ({p.centre:.3f} mm) as at the edge of "
+                     f"its clear aperture ({p.edge:.3f} mm)", {"ratio": q, "centre_mm": p.centre, "edge_mm": p.edge})]
+
+
+def _lens_positive_edge(m: Measures, r: Rule) -> List[Tuple[str, str, Dict[str, Any]]]:
+    p = m.profile
+    if not _positive(m) or p.edge >= r.threshold.value:
+        return []
+    return [("warn", f"a positive lens's edge {p.edge:.3f} mm at its clear aperture", {"edge_mm": p.edge})]
+
+
+def _lens_negative_ratio(m: Measures, r: Rule) -> List[Tuple[str, str, Dict[str, Any]]]:
+    p = m.profile
+    q = p.thickest / p.centre
+    if _positive(m) or q <= r.threshold.value:
+        return []
+    return [("warn", f"a negative lens {q:.2f} times as thick at its thickest ({p.thickest:.3f} mm) as at its "
+                     f"centre ({p.centre:.3f} mm)", {"ratio": q, "thickest_mm": p.thickest, "centre_mm": p.centre})]
+
+
+def _lens_negative_centre(m: Measures, r: Rule) -> List[Tuple[str, str, Dict[str, Any]]]:
+    p = m.profile
+    if _positive(m) or p.centre >= r.threshold.value:
+        return []
+    return [("warn", f"a negative lens's centre {p.centre:.3f} mm", {"centre_mm": p.centre})]
+
+
 PROCESS_MEANING = {"conventional": "conventional moulding", "careful": "conventional moulding with care for "
                    "sink and stress", "icm_variotherm": "injection-compression and/or variotherm moulding",
                    "multilayer_or_casting": "multi-layer moulding, or casting or compression"}
@@ -606,16 +650,35 @@ RULES: Tuple[Rule, ...] = (
 )
 
 
+#: The rules of a lens element measured by its thickness over its clear aperture (``Measures.profile``): a
+#: positive lens (its centre at least as thick as its edge) by its centre-to-edge ratio and its edge, a negative
+#: one by its thickest-to-centre ratio and its centre. They run when the measures carry a profile, or by name.
+LENS_RULES: Tuple[Rule, ...] = (
+    Rule("LENS_POSITIVE_RATIO", "a positive lens's centre thickness against its edge thickness", ("profile",),
+         _t("centre_to_edge", 3.2, "1", S173 + ": not more than 3.2", "cited"), S173, "cited",
+         "thicken the edge or weaken the lens; ask the moulder for their ratio", _lens_positive_ratio),
+    Rule("LENS_POSITIVE_EDGE", "a positive lens's edge thickness", ("profile",),
+         _t("edge", 0.32, "mm", S173 + ": not less than 0.32 mm", "cited"), S173, "cited",
+         "thicken the lens, or end the clear aperture earlier", _lens_positive_edge),
+    Rule("LENS_NEGATIVE_RATIO", "a negative lens's thickest wall against its centre thickness", ("profile",),
+         _t("thickest_to_centre", 2.7, "1", S173 + ": not larger than 2.7", "cited"), S173, "cited",
+         "thicken the centre or weaken the lens; ask the moulder for their ratio", _lens_negative_ratio),
+    Rule("LENS_NEGATIVE_CENTRE", "a negative lens's centre thickness", ("profile",),
+         _t("centre", 0.27, "mm", S173 + ": not less than 0.27 mm", "cited"), S173, "cited",
+         "thicken the centre", _lens_negative_centre),
+)
+
+
 def rule(rule_id: str) -> Rule:
-    """The rule of that id.
+    """The rule of that id (`RULES` or `LENS_RULES`).
 
     Raises:
         ManufacturingError: No such rule; the ids are listed.
     """
-    for r in RULES:
+    for r in RULES + LENS_RULES:
         if r.id == rule_id:
             return r
-    raise ManufacturingError(f"no rule {rule_id!r}; the rules: {', '.join(r.id for r in RULES)}")
+    raise ManufacturingError(f"no rule {rule_id!r}; the rules: {', '.join(r.id for r in RULES + LENS_RULES)}")
 
 
 def _with_threshold(r: Rule, change: Any) -> Rule:
@@ -666,12 +729,16 @@ def dfm_check(measures: Measures, *, thresholds: Optional[Mapping[str, Override]
     Args:
         measures: From `measure` (a design) or `compat` (numbers).
         thresholds: {rule id: Override} for the rules whose number the moulder gives.
-        rules: The rule ids to run; all by default.
+        rules: The rule ids to run; by default all of `RULES`, and `LENS_RULES` too when the measures carry a
+            lens element's ``profile`` (a part that is not a lens is not reported against them).
 
     Raises:
         ManufacturingError: An unknown rule id, a bare-number or wrong-unit threshold.
     """
-    chosen = [rule(i) for i in rules] if rules is not None else list(RULES)
+    if rules is not None:
+        chosen = [rule(i) for i in rules]
+    else:
+        chosen = list(RULES) + (list(LENS_RULES) if measures.profile is not None else [])
     changes = dict(thresholds or {})
     for k in changes:
         rule(k)
@@ -703,8 +770,9 @@ _WHY = {"clear_aperture": "trace the design (analysis.clear_aperture) and pass i
         "mirror_junctions": "measured on a design only", "wall_ratio": "measured on a design, or given",
         "material": "a material is needed",
         "tolerance": "run a tolerance sensitivity (analysis.tolerance_mc.tolerance_sensitivity) and pass it",
-        "stray": "run a stray-light scan (analysis.stray.stray_scan) and pass it"}
+        "stray": "run a stray-light scan (analysis.stray.stray_scan) and pass it",
+        "profile": "a lens element's thickness over its clear aperture (imaging.miniature.thickness_profile)"}
 
 
-__all__ = ["RULES", "SEVERITIES", "DfmResult", "Feature", "Finding", "Measures", "MirrorJunction", "Rule",
+__all__ = ["LENS_RULES", "RULES", "SEVERITIES", "DfmResult", "Feature", "Finding", "Measures", "MirrorJunction", "Rule",
            "dfm_check", "features", "measure", "mirror_junctions", "rule"]

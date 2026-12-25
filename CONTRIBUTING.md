@@ -205,6 +205,13 @@ document finds its file. Its generator is `_gen_<stream>_<name>_nb.py` and its
 save folder `_<stream>_<name>_runs/`, both beside it in the stream's folder. A
 notebook in `general/` has no prefix. *Our own.*
 
+From the imaging streams on (45 and later), a notebook also names the work item
+of the roadmap plan that made it, after the stream number: `<stream>_p<n>_<name>`
+(`45_p4_telephoto`), with its generator and save folder named the same way. A
+notebook that serves two items takes the first one's number. A notebook that
+follows a book says so on the line under its title: the book, the chapter (its
+number and title) and the work item, linked to the plan. *Our own.*
+
 **Documentation notebooks** go in the package, `ray_tracing_shapely/validation/notebooks/`
 (they ship with it), with no stream prefix: a user does not know the streams. Each is written by hand for a user (no generator), states its
 references, and ends in a section **Checked** that asserts each claim with its reference and

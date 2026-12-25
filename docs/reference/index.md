@@ -21,6 +21,7 @@ architecture/01_ports
 architecture/03_alphabet
 architecture/02_conventions
 architecture/04_references
+architecture/05_vocabulary
 ```
 
 ```{toctree}

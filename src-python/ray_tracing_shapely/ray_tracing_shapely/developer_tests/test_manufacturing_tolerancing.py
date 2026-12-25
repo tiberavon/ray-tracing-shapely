@@ -116,6 +116,26 @@ def test_makinen_table_8_5_sets():
         assert s.get("radius").unit == "µm" and s.get("abbe").modes == ("dispersion",)
 
 
+def test_sasian_table_10_1_grades():
+    got = {g: [tolerance_set(f"glass_lens_{g}").get(e).limit() for e in ("thickness", "radius", "figure_wavefront")]
+           for g in mfg.GLASS_LENS_GRADES}
+    assert got == {"low_precision": [0.12, 5.0, 0.5], "precise": [0.05, 1.0, 0.07],
+                   "high_precision": [0.012, 0.1, 0.04], "special_process": [0.002, 0.01, 0.02]}
+    precise = tolerance_set("glass_lens_precise")
+    rings, diameter = precise.get("radius_rings"), precise.get("diameter")
+    assert (rings.kind, rings.low, rings.high) == ("range", 3.0, 5.0)
+    assert (diameter.low, diameter.high) == (-0.1, 0.0)
+
+
+def test_shannon_table_6_2_grades():
+    commercial, high = tolerance_set("fabrication_commercial"), tolerance_set("fabrication_high_precision")
+    assert commercial.get("tilt").limit() == 60.0 and commercial.get("tilt").unit == "arcsec"
+    assert high.get("irregularity").cell == "< 0.1" and high.get("irregularity").limit() == 0.1
+    assert high.get("decenter").modes == ("element_decenter",)
+    assert {"fabrication_commercial", "fabrication_precision", "fabrication_high_precision"} <= set(
+        mfg.tolerance_set_names())
+
+
 def test_schaub_table_4_2_kept_and_the_names():
     assert tolerance_set("molded_standard").get("radius").limit() == 0.5
     names = mfg.tolerance_set_names()

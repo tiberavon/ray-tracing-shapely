@@ -388,3 +388,25 @@ def test_a_file_that_cannot_be_read_is_refused():
         sf.scene_from_dict(bad)
     with pytest.raises(SceneFileError, match="unknown scene setting 'colour'"):
         sf.scene_from_dict({**data, "settings": {"colour": 1}})
+
+
+def test_a_flat_light_keeps_its_depth_out_of_the_plane():
+    scene = Scene()
+    beam = Beam(scene, {"p1": {"x": 0, "y": -1}, "p2": {"x": 0, "y": 1}})
+    beam.name, beam.depth_3d = "beam", 6.0
+    scene.add_object(beam)
+    plain = Beam(scene, {"p1": {"x": 0, "y": 2}, "p2": {"x": 0, "y": 3}})
+    plain.name = "plain"
+    scene.add_object(plain)
+    data = sf.scene_to_dict(scene)
+    entries = {e["name"]: e for e in data["objects"]}
+    assert entries["beam"]["depth_3d"] == 6.0 and "depth_3d" not in entries["plain"]
+    back = {o.name: o for o in sf.scene_from_dict(data).objs}
+    assert back["beam"].depth_3d == 6.0 and getattr(back["plain"], "depth_3d", None) is None
+    bad = json.loads(json.dumps(data))
+    bad["objects"][0]["depth_3d"] = -1.0
+    with pytest.raises(SceneFileError, match="positive number of mm"):
+        sf.scene_from_dict(bad)
+    det = {"object": {"type": "Detector", "p1": {"x": 5, "y": -1}, "p2": {"x": 5, "y": 1}}, "name": "d", "depth_3d": 2}
+    with pytest.raises(SceneFileError, match="a flat light's"):
+        sf.assemble([det])

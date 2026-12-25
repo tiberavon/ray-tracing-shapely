@@ -114,6 +114,8 @@ PALETTE_GROUPS = (
     ("Readings", ("detector_reading", "physical_reading", "evenness", "far_field", "beam_metrics", "which_way",
                   "seems_from", "probes", "flow_lines", "reading_3d", "light_by_face_3d")),
     ("Views", ("scene_view", "view_3d")),
+    ("Lens design", ("brick", "rule_lens", "rule_lens_search")),
+    ("Claims", ("check_against", "value_at", "combine_numbers", "table_difference")),
     ("Safety, tolerances and cost", ("apparent_source", "hazard_weighted", "hazard_weighted_radiance", "classify_iec62471", "classify_iec60825_1", "eye_exposure", "irradiance_per_watt", "tolerance_sensitivity", "part_estimate",
                                      "cost_of_light")),
     ("The cost of a moulded optic", ("cooling_time", "cooling_fem", "cycle_time", "drying", "cost_inputs", "tooling_cost",

@@ -43,7 +43,12 @@ where Schaub's standard is ±0.5 %. A span such as ±2-3 is kept as printed
 (``plus_minus_range``), and `Tolerance.limit` gives its loose or tight end.
 `MOULDED_PRISM_SETS` is Mäkinen's Table 8.5, three sets for one moulded
 prism, whose radius is absolute (µm). Each is kept with its source; nothing
-reconciles them.
+reconciles them. `GLASS_LENS_GRADES` is Sasián's Table 10.1 (Introduction to
+Lens Design): ground and polished glass lenses in four grades, from low
+precision to a special process. `FABRICATION_GRADES` is Shannon's Table 6.2
+(The Art and Science of Optical Design): commercial, precision and high
+precision, with the material (index, V-number, homogeneity) and the element's
+decenter and tilt beside the surfaces.
 
 **Distributions.** Replicated parts are not uniformly distributed, and
 Schaub recommends trying several distributions, "including endpoint and
@@ -79,6 +84,9 @@ MODES: Dict[str, str] = {
     "index_shift": "the material's refractive index changed",
     "dispersion": "the material's Abbe number changed",
     "repeatability": "part-to-part variation of the moulding, as a share of the nominal",
+    "element_decenter": "a whole element moved across the axis",
+    "element_tilt": "a whole element tilted",
+    "inhomogeneity": "the index varying through a blank (a wavefront error that grows with the glass path)",
 }
 
 #: The distributions Schaub recommends trying for replicated parts, by Optiland's names (section 4.3.5).
@@ -361,6 +369,86 @@ def _makinen_set(name: str) -> ToleranceSet:
 #: Mäkinen's Table 8.5, by set: ``set_1``, ``set_2``, ``set_3``.
 MOULDED_PRISM_SETS: Dict[str, ToleranceSet] = {name: _makinen_set(name) for name in _TABLE_8_5}
 
+#: Sasián's Table 10.1, glass lenses 10-100 mm in diameter, not mass produced, by grade: (diameter minus mm,
+#: centre thickness ± mm, edge thickness difference mm, radius ± %, radius rings, figure wavefront λ RMS).
+_TABLE_10_1: Dict[str, Tuple[float, float, float, float, float, float]] = {
+    "low_precision": (0.25, 0.12, 0.12, 5.0, 10.0, 0.5),
+    "precise": (0.1, 0.05, 0.012, 1.0, 4.0, 0.07),
+    "high_precision": (0.025, 0.012, 0.006, 0.1, 1.0, 0.04),
+    "special_process": (0.005, 0.002, 0.003, 0.01, 0.25, 0.02),
+}
+_RINGS_CELL = {"low_precision": "10", "precise": "3–5", "high_precision": "1", "special_process": "0.25"}
+
+
+def _sasian_set(grade: str) -> ToleranceSet:
+    dia, ct, etd, radius, rings, figure = _TABLE_10_1[grade]
+    ring_entry = (_span("radius_rings", "Surface radius (rings)", 3.0, 5.0, "rings", _RADIUS, pm=False, cell="3–5")
+                  if grade == "precise" else
+                  Tolerance("radius_rings", "Surface radius (rings)", _RINGS_CELL[grade], "limit", 0.0, rings, "rings",
+                            _RADIUS))
+    return ToleranceSet(
+        name=f"glass lens, {grade.replace('_', ' ')}",
+        source="Sasián, Introduction to Lens Design, Table 10.1",
+        note="Glass lenses 10-100 mm in diameter with spherical surfaces, not mass produced. The diameter is +0.0 "
+             "and minus the value (a range, low to 0). One ring is half a test wavelength of sag at the edge. "
+             "The radius is given both as a share and in rings, as the table prints it.",
+        entries=(
+            Tolerance("diameter", "Diameter (mm)", f"+0.0/−{dia:g}", "range", -dia, 0.0, "mm", ("aperture_edge",)),
+            _pm("thickness", "Central thickness (mm)", ct, "mm", ("face_shift",)),
+            _limit("edge_thickness_difference", "Edge thickness difference (mm)", etd, "mm", ("face_wedge",)),
+            _pm("radius", "Surface radius (%)", radius, "%", _RADIUS),
+            ring_entry,
+            _limit("figure_wavefront", "Wavefront error from surface figure (λ RMS)", figure, "λ RMS",
+                   ("slope_field",)),
+        ),
+    )
+
+
+#: Table 10.1, by grade: ``low_precision``, ``precise``, ``high_precision``, ``special_process``.
+GLASS_LENS_GRADES: Dict[str, ToleranceSet] = {grade: _sasian_set(grade) for grade in _TABLE_10_1}
+
+
+#: Shannon's Table 6.2, by grade: (wavefront λ RMS, λ peak, thickness ± mm, radius ± %, index ±, V ± %,
+#: homogeneity, decenter mm, tilt arcsec, sphericity fringes, irregularity fringes). Cells printed as ``< x``
+#: keep their text and take x as the limit.
+_TABLE_6_2: Dict[str, Tuple[float, ...]] = {
+    "commercial": (0.25, 2.0, 0.1, 1.0, 0.001, 1.0, 0.0001, 0.1, 60.0, 2.0, 1.0),
+    "precision": (0.1, 0.5, 0.01, 0.1, 0.0001, 0.1, 0.00001, 0.01, 10.0, 1.0, 0.25),
+    "high_precision": (0.07, 0.25, 0.001, 0.01, 0.00001, 0.01, 0.000002, 0.001, 1.0, 0.25, 0.1),
+}
+
+
+def _shannon_set(grade: str) -> ToleranceSet:
+    rms, peak, ct, radius, index, v, homog, dec, tilt, sph, irr = _TABLE_6_2[grade]
+    below = "< " if grade == "high_precision" else ""
+
+    def bound(name: str, label: str, value: float, unit: str, modes: Tuple[str, ...]) -> Tolerance:
+        return Tolerance(name, label, f"{below}{value:g}", "limit", 0.0, value, unit, modes)
+    return ToleranceSet(
+        name=f"fabrication, {grade.replace('_', ' ')}",
+        source="Shannon, The Art and Science of Optical Design, Table 6.2",
+        note="Reasonable tolerances for three levels of quality, estimates from experience; Shannon warns against "
+             "taking them as defaults. Fringes are at the shop's test wavelength (the book does not state it); "
+             "the wavefront residual is the lens's, derived from the rest.",
+        entries=(
+            bound("wavefront_rms", "Wavefront residual (waves RMS)", rms, "λ RMS", ("derived",)),
+            bound("wavefront_peak", "Wavefront residual (waves peak)", peak, "λ", ("derived",)),
+            _pm("thickness", "Thickness (mm)", ct, "mm", ("face_shift",)),
+            _pm("radius", "Radius (%)", radius, "%", ("each_face_scale",)),
+            _pm("index", "Index", index, "1", ("index_shift",)),
+            _pm("abbe", "V-number (%)", v, "%", ("dispersion",)),
+            _limit("homogeneity", "Homogeneity", homog, "1", ("inhomogeneity",)),
+            _pm("decenter", "Decenter (mm)", dec, "mm", ("element_decenter",)),
+            _pm("tilt", "Tilt (arc sec)", tilt, "arcsec", ("element_tilt",)),
+            _limit("sphericity", "Sphericity (fringes)", sph, "fringes", ("each_face_scale",)),
+            bound("irregularity", "Irregularity (fringes)", irr, "fringes", ("slope_field",)),
+        ),
+    )
+
+
+#: Table 6.2, by grade: ``commercial``, ``precision``, ``high_precision``.
+FABRICATION_GRADES: Dict[str, ToleranceSet] = {grade: _shannon_set(grade) for grade in _TABLE_6_2}
+
 
 def draw(distribution: str, rng: np.random.Generator, minus: float, plus: float) -> float:
     """One deviation in [minus, plus], drawn as Optiland's tolerancing draws it (`DISTRIBUTIONS`):
@@ -391,14 +479,17 @@ def draw(distribution: str, rng: np.random.Generator, minus: float, plus: float)
 
 def tolerance_set(name: str) -> ToleranceSet:
     """A tolerance table by name: ``"molded_standard"``, ``"molded_glass_<grade>"``, ``"plastic_<grade>"``
-    (Table 2.3) or ``"moulded_prism_<set>"`` (Table 8.5).
+    (Table 2.3), ``"moulded_prism_<set>"`` (Table 8.5), ``"glass_lens_<grade>"`` (Sasián's Table 10.1) or
+    ``"fabrication_<grade>"`` (Shannon's Table 6.2).
 
     Raises:
         ManufacturingError: a name not among `tolerance_set_names()`.
     """
     sets = {"molded_standard": MOLDED_STANDARD, **{f"molded_glass_{g}": s for g, s in MOLDED_GLASS.items()},
             **{f"plastic_{g}": s for g, s in PLASTIC_GRADES.items()},
-            **{f"moulded_prism_{k}": s for k, s in MOULDED_PRISM_SETS.items()}}
+            **{f"moulded_prism_{k}": s for k, s in MOULDED_PRISM_SETS.items()},
+            **{f"glass_lens_{g}": s for g, s in GLASS_LENS_GRADES.items()},
+            **{f"fabrication_{g}": s for g, s in FABRICATION_GRADES.items()}}
     if name not in sets:
         raise ManufacturingError(f"no tolerance set {name!r}; the sets: {', '.join(sets)}")
     return sets[name]
@@ -406,4 +497,5 @@ def tolerance_set(name: str) -> ToleranceSet:
 
 def tolerance_set_names() -> List[str]:
     return ["molded_standard", *(f"molded_glass_{g}" for g in MOLDED_GLASS), *(f"plastic_{g}" for g in PLASTIC_GRADES),
-            *(f"moulded_prism_{k}" for k in MOULDED_PRISM_SETS)]
+            *(f"moulded_prism_{k}" for k in MOULDED_PRISM_SETS), *(f"glass_lens_{g}" for g in GLASS_LENS_GRADES),
+            *(f"fabrication_{g}" for g in FABRICATION_GRADES)]

@@ -23,6 +23,9 @@ Creates and populates seven tables from simulation data at set_context() time:
 - detector_hits:        One row per ray that crossed a detector, joinable to
                         rays.uuid via ray_uuid (ray-lineage Step A)
 
+A lens's traced section adds three (populate_surface_tables): surface_map,
+surface_hits and image_paths, each segment named by the lens's surface.
+
 The LLM agent queries this database via SQL through the query_rays() tool,
 which enforces SELECT-only access.
 ===============================================================================
@@ -209,6 +212,46 @@ CREATE TABLE connections (
 """
 
 
+# Optional, like `connections`: made only for a lens's traced section (populate_surface_tables), mapping the
+# scene's objects and faces to the lens's surfaces so a 2D finding can be carried to the lens's own tables.
+_SCHEMA_SURFACE_MAP = """\
+CREATE TABLE surface_map (
+    object_uuid  TEXT NOT NULL,
+    object_name  TEXT NOT NULL,
+    label        TEXT,
+    surface      INTEGER,
+    element      TEXT,
+    kind         TEXT NOT NULL
+);
+"""
+
+_SCHEMA_SURFACE_HITS = """\
+CREATE TABLE surface_hits (
+    ray_uuid     TEXT NOT NULL,
+    object_name  TEXT NOT NULL,
+    label        TEXT,
+    surface      INTEGER,
+    kind         TEXT NOT NULL,
+    outcome      TEXT
+);
+"""
+
+_SCHEMA_IMAGE_PATHS = """\
+CREATE TABLE image_paths (
+    ray_uuid         TEXT NOT NULL,
+    root_uuid        TEXT NOT NULL,
+    source_label     TEXT,
+    position         REAL NOT NULL,
+    brightness_total REAL NOT NULL,
+    reflections      INTEGER NOT NULL,
+    reflected_at     TEXT,
+    tir              INTEGER NOT NULL,
+    surfaces         TEXT,
+    met_lens         INTEGER NOT NULL
+);
+"""
+
+
 # =============================================================================
 # Column metadata (for describe_schema)
 # =============================================================================
@@ -333,6 +376,34 @@ _COLUMN_DESCRIPTIONS: Dict[str, List[Dict[str, str]]] = {
         {"name": "direction_dot", "type": "REAL", "description": "Dot product of the forward continuation and backward arrival directions; ~-1 for a clean (antiparallel) match"},
         {"name": "point_x", "type": "REAL", "description": "X of the connection point (the forward hit location)"},
         {"name": "point_y", "type": "REAL", "description": "Y of the connection point"},
+    ],
+    "surface_map": [
+        {"name": "object_uuid", "type": "TEXT", "description": "UUID of the scene object (join with glass_objects.uuid, detectors.uuid or rays.hit_surface_uuid)"},
+        {"name": "object_name", "type": "TEXT", "description": "Its name: a glass E1, E2, ..., a mirror M1, the stop's blockers stop_upper/stop_lower, the detector image"},
+        {"name": "label", "type": "TEXT", "description": "The glass's face: S1 (front), S2 (back) or RIM (its edge); NULL for a mirror, a blocker or the detector"},
+        {"name": "surface", "type": "INTEGER", "description": "The lens's surface it stands for, from 1 (the image surface one after the last); NULL for a rim"},
+        {"name": "element", "type": "TEXT", "description": "The glass it belongs to (NULL for a mirror, the stop or the image)"},
+        {"name": "kind", "type": "TEXT", "description": "face, rim, mirror, stop or image"},
+    ],
+    "surface_hits": [
+        {"name": "ray_uuid", "type": "TEXT", "description": "The ray segment that ended there (join with rays.uuid)"},
+        {"name": "object_name", "type": "TEXT", "description": "The object it ended on, as surface_map names it"},
+        {"name": "label", "type": "TEXT", "description": "The glass's face it met (S1, S2, RIM), NULL otherwise"},
+        {"name": "surface", "type": "INTEGER", "description": "The lens's surface (NULL for a rim)"},
+        {"name": "kind", "type": "TEXT", "description": "face, rim, mirror, stop or image"},
+        {"name": "outcome", "type": "TEXT", "description": "What came of it: its children's interactions, comma-separated (refract, reflect, tir); detected at the image, which lets it through; empty: stopped there"},
+    ],
+    "image_paths": [
+        {"name": "ray_uuid", "type": "TEXT", "description": "The ray segment that crossed the image detector (join with rays.uuid, detector_hits.ray_uuid)"},
+        {"name": "root_uuid", "type": "TEXT", "description": "The source segment it descends from: rays sharing it entered as one ray (a ghost beside its own image)"},
+        {"name": "source_label", "type": "TEXT", "description": "The beam it came from (field_1, field_2, ... in the order of the fields)"},
+        {"name": "position", "type": "REAL", "description": "Where it crossed the detector, from its p1, scene units"},
+        {"name": "brightness_total", "type": "REAL", "description": "Its brightness there (s + p)"},
+        {"name": "reflections", "type": "INTEGER", "description": "How many times it was reflected on its way (partial reflections and TIR): 0 the image, 2 a ghost"},
+        {"name": "reflected_at", "type": "TEXT", "description": "The surfaces it was reflected at, in the order met, comma-separated ('7,5': first at 7, then at 5); empty if none"},
+        {"name": "tir", "type": "INTEGER", "description": "How many of those reflections were total internal reflections"},
+        {"name": "surfaces", "type": "TEXT", "description": "Every lens surface it met, in order, space-separated, an r after one it was reflected at, 'rim' for a glass's edge"},
+        {"name": "met_lens", "type": "INTEGER", "description": "1 if it met any surface of the lens; 0 for light that reached the image beside the lens"},
     ],
 }
 
@@ -790,6 +861,110 @@ def populate_connections_table(
         rows,
     )
     conn.commit()
+
+
+def populate_surface_tables(
+    conn: sqlite3.Connection,
+    scene: 'Scene',
+    segments: List[Any],
+    faces: List[Dict[str, Any]],
+    detector_hits: Optional[Dict[str, List[Dict[str, Any]]]] = None,
+    image: str = "image",
+) -> Dict[str, int]:
+    """
+    Create (or replace) the optional tables `surface_map`, `surface_hits` and
+    `image_paths` of a lens's traced section, in a run's open database.
+
+    ``faces`` maps the scene's objects to the lens's surfaces, one dict per
+    (object, label) with ``object``, ``label``, ``surface``, ``element`` and
+    ``kind`` (`LensSection.face_map`). A segment's face is the object's
+    ``edge_label`` of its ``hit_edge_index`` (S1, S2, RIM), so the run must be
+    made with ``record_surface_hits=True``.
+
+    Idempotent: drops and recreates the three tables.
+
+    Returns:
+        The tables' row counts.
+    """
+    by_name = {getattr(o, 'name', None): o for o in scene.objs}
+    obj_of = {o.uuid: o for o in scene.objs}
+    rows_map, key = [], {}
+    for f in faces:
+        obj = by_name.get(f['object'])
+        if obj is None:
+            continue
+        rows_map.append((obj.uuid, f['object'], f['label'], f['surface'], f['element'], f['kind']))
+        key[(obj.uuid, f['label'])] = f
+    children: Dict[Optional[str], List[Any]] = {}
+    by_uuid = {}
+    for sg in segments:
+        by_uuid[sg.uuid] = sg
+        children.setdefault(sg.parent_uuid, []).append(sg)
+
+    def met(sg: Any) -> Optional[Dict[str, Any]]:
+        u = getattr(sg, 'met_uuid', None)
+        if u is None:
+            return None
+        if (u, None) in key:
+            return key[(u, None)]
+        obj = obj_of.get(u)
+        label = obj.edge_label(getattr(sg, 'hit_edge_index', None)) if hasattr(obj, 'edge_label') else None
+        return key.get((u, label))
+
+    rows_hits, face_of = [], {}
+    for sg in segments:
+        f = met(sg)
+        if f is None:
+            continue
+        face_of[sg.uuid] = f
+        if f['kind'] == 'image':                 # a detector lets the ray through: no interaction
+            outcome = 'detected'
+        else:
+            outcome = ','.join(sorted({getattr(c, 'interaction_type', '') for c in children.get(sg.uuid, [])}))
+        rows_hits.append((sg.uuid, f['object'], f['label'], f['surface'], f['kind'], outcome))
+
+    image_obj = by_name.get(image)
+    records = []
+    if image_obj is not None:
+        records = (detector_hits or {}).get(image_obj.uuid)
+        if records is None:
+            records = image_obj.get_hit_records() if hasattr(image_obj, 'get_hit_records') else []
+    rows_paths = []
+    for r in records:
+        u = r['ray_uuid']
+        if u is None or u not in by_uuid:
+            continue
+        chain = []
+        sg = by_uuid[u]
+        while sg is not None:
+            chain.append(sg)
+            sg = by_uuid.get(sg.parent_uuid)
+        chain.reverse()
+        marks, reflected, tir = [], [], 0
+        for prev, nxt in zip(chain, chain[1:]):
+            f = face_of.get(prev.uuid)
+            kind = getattr(nxt, 'interaction_type', '')
+            bounced = kind in ('reflect', 'tir')
+            if f is not None and f['kind'] != 'image':
+                where = 'rim' if f['surface'] is None else str(f['surface'])
+                marks.append(where + ('r' if bounced else ''))
+                if bounced:
+                    reflected.append(where)
+            elif bounced:
+                reflected.append('?')
+            tir += kind == 'tir'
+        rows_paths.append((u, chain[0].uuid, getattr(chain[0], 'source_label', None), r['position'], r['brightness_total'],
+                           len(reflected), ','.join(reflected), tir, ' '.join(marks), int(bool(marks))))
+
+    for ddl, table in ((_SCHEMA_SURFACE_MAP, 'surface_map'), (_SCHEMA_SURFACE_HITS, 'surface_hits'),
+                       (_SCHEMA_IMAGE_PATHS, 'image_paths')):
+        conn.execute(f'DROP TABLE IF EXISTS {table}')
+        conn.executescript(ddl)
+    conn.executemany('INSERT INTO surface_map VALUES (?,?,?,?,?,?)', rows_map)
+    conn.executemany('INSERT INTO surface_hits VALUES (?,?,?,?,?,?)', rows_hits)
+    conn.executemany('INSERT INTO image_paths VALUES (?,?,?,?,?,?,?,?,?,?)', rows_paths)
+    conn.commit()
+    return {'surface_map': len(rows_map), 'surface_hits': len(rows_hits), 'image_paths': len(rows_paths)}
 
 
 def populate_backward_rays(

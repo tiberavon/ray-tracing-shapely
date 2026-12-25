@@ -362,3 +362,41 @@ def test_from_profile_rejects_a_half_section_off_the_axis():
     profile["symmetry"]["axis"]["point"] = [0.0, -0.5]
     with pytest.raises(ValueError, match="on the axis"):
         BasePrism.from_profile(Scene(), profile, n=1.5)
+
+
+def test_its_own_line_is_its_optical_axis_and_moves_with_it():
+    from ray_tracing_shapely.optical_elements.placement import Placement, place
+    from ray_tracing_shapely.optical_elements.symmetry import add_axis, coaxial_offsets, report_of
+    scene = Scene()
+    lens = SingletLens(scene, radius_front=40.0, radius_back=-60.0, thickness=5.0, semi_diameter=10.0,
+                       position=(3.0, 0.0))
+    lens.name = "L"
+    scene.add_object(lens)
+    add_axis(scene, "axis", (0.0, 0.0), (1.0, 0.0))
+    assert report_of(lens).all_hold
+    assert coaxial_offsets(scene, "L") == pytest.approx((0.0, 0.0), abs=1e-12)
+    place(lens, Placement.moved(0.0, 0.3))                      # 0.3 to the axis's left: decenter -0.3
+    assert coaxial_offsets(scene, "L") == pytest.approx((-0.3, 0.0), abs=1e-12)
+    place(lens, Placement.turned(2.0, (0.0, 0.0)))
+    assert coaxial_offsets(scene, "L")[1] == pytest.approx(2.0, abs=1e-12)
+
+
+def test_each_face_can_have_its_own_clear_aperture():
+    from ray_tracing_shapely.optical_elements.lenses.singlet import face_sag
+    lens = SingletLens(Scene(), radius_front=40.0, radius_back=-60.0, thickness=5.0, semi_diameter=10.0,
+                       semi_diameter_back=8.0)
+    assert lens.back_semi_diameter == 8.0
+    ys = sorted(p["y"] for p in lens.path)
+    assert ys[0] == pytest.approx(-10.0) and ys[-1] == pytest.approx(10.0)
+    back = [p for p in lens.path if p["x"] > 4.0]
+    assert max(abs(p["y"]) for p in back) == pytest.approx(8.0)
+    assert lens.edge_thickness == pytest.approx(5.0 + face_sag(8.0, -60.0) - face_sag(10.0, 40.0))
+    assert lens.places()["back"].width == pytest.approx(16.0)
+    assert SingletLens(Scene(), radius_front=40.0, radius_back=-60.0, thickness=5.0,
+                       semi_diameter=10.0).back_semi_diameter == 10.0
+    with pytest.raises(ValueError, match="semi_diameter_back"):
+        SingletLens(Scene(), radius_front=40.0, radius_back=-60.0, thickness=5.0, semi_diameter=10.0,
+                    semi_diameter_back=0.0)
+    with pytest.raises(ValueError, match="must exceed"):
+        SingletLens(Scene(), radius_front=40.0, radius_back=-7.0, thickness=5.0, semi_diameter=6.0,
+                    semi_diameter_back=8.0)

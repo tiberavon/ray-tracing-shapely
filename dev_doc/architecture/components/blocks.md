@@ -158,6 +158,24 @@ checked. The scene entry keeps the constructor's names.
 **A glass's curves are listed** (`blocks/curve_points.py`): `curve_points` gives each curve's points that a `SculptedGlass`
 edit can move, by face and index, where each is and which way is out, and numbers them on a picture.
 
+**A lens brick** (`blocks/lens_bricks.py`): `brick` makes one fragment of the core's catalogue of lens bricks
+(`optical_elements/imaging/bricks.py`) from its kind and its arguments as one JSON object, and gives the brick, the
+brick as a lens of its own (none for a surface rule) and its checks. A brick whose checks do not all hold is refused.
+The wire type `lens_part` takes a brick or a lens record, the parts the bridge's `join_lens` joins.
+Two blocks generate lenses of surface rules (`optical_elements/imaging/rule_lenses.py`): `rule_lens` makes one layout
+(each element two rules, C or A, and the stop where it sits) from its distances and indices, scaled to the focal
+length, each surface's rule checked by its Seidel sums; `rule_lens_search` optimises layouts by their distances and
+indices only and ranks them, the best as a lens (`C-IMG-59`).
+
+**A claim is a block** (`blocks/claims.py`): `check_against` checks a value against its reference by a test (within a
+tolerance, an amount or a share of the reference; beyond it; below or above the reference, which may be wired) and
+gives the claim, its difference and whether it holds; a failing claim is reported, not raised, so a graph's claims
+are its nodes' outputs (`C-IMG-56`). Three blocks bring a claim's number out of another block's output: `value_at`
+(the number at a dotted path, or the largest magnitude or sum of what is there), `combine_numbers` (two numbers made
+one) and `table_difference` (a table against a printed one, a printed entry read to its own last digit).
+`checked_table` lists a run graph's claims in the document's order: a notebook rebuilt as a graph gives its Checked
+table so (`C-IMG-58`).
+
 **A groove is milled into a glass** (`blocks/glass_working.py`): `mill_groove` takes a designed glass's entry, before it is
 placed, and gives a `MilledGlass` entry (`optical_elements/glass_working`): the face by its label, the groove's `width` and
 `depth` in mm, its `offset` along the face, its `finish`; a milled glass given again gets one groove more. A placed entry is
@@ -287,6 +305,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `blocks/evenness.py` | `evenness`: a detector's length cut into equal parts and their light compared, as numbers and a picture. |
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
 | `blocks/moulding_cost.py` | The cost of a moulded optic factor by factor (`C-MFG-21`): `cooling_time` (a plate, a box or a cylinder), `cooling_fem` (a section by finite elements, with a share of the volume left hot and a contact at the wall, `C-MFG-22`), `cycle_time`, `cost_inputs`, `tooling_cost`, `moulding_cost`, `coating_cost`, `part_cost`, `capacity`, `drying`, `yield_from_samples`, `yield_cost`, `cavity_choice`, `cost_sensitivity`, `cost_band`, `module_cost`; `band_of` (a time band by hand). |
+| `blocks/lens_bricks.py` | `brick`: a lens fragment with the property it guarantees, its checks holding (`C-IMG-50`); `rule_lens`, `rule_lens_search`: lenses of surface rules, one layout or a ranked search (`C-IMG-59`). |
+| `blocks/claims.py` | `check_against`: a value checked against its reference by a test, the claim reported and never raised; `value_at`, `combine_numbers`, `table_difference`: its number out of another block's output; `checked_table`: a graph's Checked table (`C-IMG-56`, `C-IMG-58`). |
 | `blocks/pairs.py` | `KohlerPlatePair`, `PeriodicKohlerPlatePair`. |
 | `blocks/placing.py` | `axis`, `axis_at`, `on_axis`, `across_axis`, `fold`, `split`, `places_of`, `layer_on`; `array_of`, `list_of`. |
 | `blocks/crossing.py` | `axis_crossing`: where an axis crosses a chosen surface; `crossings`, `surfaces_of` (the choices offered). |
@@ -328,6 +348,11 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `C-UNITS-02` | **Relies on** it. A quantity's JSON form is the unit-bearing text that contract fixes. |
 | `C-MFG-21` | **Owns** it. The moulding cost blocks give the cost model's numbers factor by factor: a time a band, a cost at its two ends, every input sourced. |
 | `C-MFG-22` | **Shares** it with `manufacturability`: `cooling_time` with a box or a cylinder, and `cooling_fem`, are the series and the finite elements that contract checks against each other. |
+| `C-IMG-50` | **Shares** it with `imaging_algebra`: the `brick` block and the `lens_brick` type carry a brick only when its checks hold. |
+| `C-IMG-54` | **Shares** it with `imaging_algebra`: the `lens_part` type takes a brick or a lens record, the parts a join takes. |
+| `C-IMG-56` | **Owns** it. A claim is a block: `check_against` reports a value against its reference by a test (within, beyond, below, above), a failing claim reported and not raised; `value_at`, `combine_numbers` and `table_difference` bring its number out of another output. |
+| `C-IMG-58` | **Owns** it. A notebook's claims as a graph: its Checked table the claim nodes' outputs in the document's order, each verdict the notebook's for the claims it rebuilds. |
+| `C-IMG-59` | **Shares** it with `imaging_algebra`: the `rule_lens` and `rule_lens_search` blocks make lenses whose every curvature follows its rule, and search them by distances and indices only. |
 | `C-EYE-09` | **Owns** it. Eye safety in a graph is a classification flow's run: the classification blocks run the flows, every hazard is stated, and the measurement blocks give no verdict. |
 
 ## How it is shipped
