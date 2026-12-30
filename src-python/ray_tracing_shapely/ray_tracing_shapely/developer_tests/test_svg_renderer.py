@@ -491,6 +491,98 @@ def test_gap_rays_are_drawn_as_upstream_draws_them():
     assert rays(hidden.to_string()) == sum(1 for g in segments if not g.gap)
 
 
+def test_draw_centerline_segment_draws_with_and_without_id():
+    """A centre line is drawn whether or not id_str is given; the id defaults to 'CL'."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    renderer = SVGRenderer()
+    p1, p2 = {'x': 100.0, 'y': 100.0}, {'x': 200.0, 'y': 100.0}
+    assert renderer.draw_centerline_segment(p1, p2) is True
+    assert renderer.draw_centerline_segment(p1, p2, id_str='axis') is True
+    lines = renderer.layer_graphic_symb.elements
+    assert [el.elementname for el in lines] == ['line', 'line']
+    assert [el['id'] for el in lines] == ['CL', 'axis']
+    print("  PASS: draw_centerline_segment draws with and without id_str")
+    return True
+
+
+def test_px_is_scene_units_per_canvas_pixel():
+    """px is the viewBox's scale on the canvas; with mismatched aspects the larger ratio (meet)."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    assert SVGRenderer(width=800, height=600, viewbox=(0, 0, 80, 60)).px == pytest.approx(0.1)
+    assert SVGRenderer(width=800, height=600, viewbox=(0, 0, 80, 120)).px == pytest.approx(0.2)
+    assert SVGRenderer(width=800, height=600).px == pytest.approx(1.0)
+    return True
+
+
+def test_size_unit_px_converts_widths_radii_and_fonts():
+    """With size_unit='px' a width, radius or font size of n is n pixels: n*px in the viewBox."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    r = SVGRenderer(width=800, height=600, viewbox=(0, 0, 80, 60), size_unit='px', metadata_level='none')
+    r.draw_line_segment({'x': 10, 'y': 10}, {'x': 50, 'y': 10}, stroke_width=2, label='M')
+    r.draw_point({'x': 20, 'y': 20}, radius=3)
+    r.draw_ray_segment(_FakeSeg(30))
+    line, = r.layer_objects.elements[-2:-1]
+    assert float(line['stroke-width']) == pytest.approx(0.2)
+    assert float(r.layer_objects.elements[-1]['r']) == pytest.approx(0.3)
+    assert r.layer_labels.elements[-1]['font-size'] == '0.8px'
+    assert float(r.layer_rays.elements[-1]['stroke-width']) == pytest.approx(0.15)
+    return True
+
+
+def test_size_unit_scene_keeps_numbers_as_given():
+    """The default, size_unit='scene', draws the numbers as scene units, unchanged."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    r = SVGRenderer(width=800, height=600, viewbox=(0, 0, 80, 60))
+    r.draw_line_segment({'x': 10, 'y': 10}, {'x': 50, 'y': 10}, stroke_width=2, label='M')
+    assert float(r.layer_objects.elements[-1]['stroke-width']) == 2
+    assert r.layer_labels.elements[-1]['font-size'] == '8px'
+    with pytest.raises(ValueError):
+        SVGRenderer(size_unit='mm')
+    return True
+
+
+def test_draw_text_anchor_relative_and_lines():
+    """draw_text: anchored, placed by fractions of the viewBox, one tspan per further line."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    r = SVGRenderer(width=800, height=600, viewbox=(0, 0, 80, 60), size_unit='px')
+    el = r.draw_text({'x': 0.5, 'y': 1.0}, 'Title\nsecond line', anchor='middle', valign='top',
+                     font_size=10, relative=True, font_weight='bold')
+    assert el in r.layer_diagram_annotations.elements
+    assert el['text-anchor'] == 'middle' and el['font-size'] == '1px' and el['font-weight'] == 'bold'
+    assert float(el['x']) == pytest.approx(40)
+    assert float(el['y']) == pytest.approx(-60 + 0.75)  # the viewBox's top, flipped, down 0.75 of the font
+    assert [t.elementname for t in el.elements if hasattr(t, 'elementname')] == ['tspan']
+    r.draw_text({'x': 1, 'y': 2}, 'note', layer='labels')
+    assert r.layer_labels.elements[-1]['text-anchor'] == 'start'
+    for bad in ({'anchor': 'centre'}, {'valign': 'bottom'}, {'layer': 'rays'}):
+        with pytest.raises(ValueError):
+            r.draw_text({'x': 0, 'y': 0}, 'x', **bad)
+    return True
+
+
+def test_draw_matrix_groups_entries_and_brackets_and_returns_its_width():
+    """draw_matrix: one group with every entry, two brackets and the label; '-0' written as 0, a string as given."""
+    from ray_tracing_shapely.core.svg_renderer import SVGRenderer
+
+    r = SVGRenderer(width=800, height=600, viewbox=(0, 0, 800, 600))
+    w = r.draw_matrix({'x': 400, 'y': 300}, [[1, '3.6/1.336'], [-0.0, 1]], font_size=10, label='gap 1',
+                      element_id='m1')
+    g = r.layer_diagram_annotations.elements[-1]
+    assert g['class'] == 'matrix' and g['id'] == 'm1'
+    texts = [e for e in g.elements if e.elementname == 'text']
+    assert [t.text for t in texts] == ['1', '3.6/1.336', '0', '1', 'gap 1']
+    assert sum(e.elementname == 'polyline' for e in g.elements) == 2
+    assert w == pytest.approx(2 * 0.5 * 10 + (1 + 9) * 0.6 * 10 + 1.2 * 10)   # pads, columns, gap
+    with pytest.raises(ValueError):
+        r.draw_matrix({'x': 0, 'y': 0}, [[1, 2], [3]])
+    return True
+
+
 def run_all_tests():
     tests = [
         ("gap rays are drawn, as upstream", test_gap_rays_are_drawn_as_upstream_draws_them),
@@ -514,6 +606,12 @@ def run_all_tests():
         ("annotation default stroke_width scales with size", test_annotation_default_stroke_width_scales_with_size),
         ("annotation default label_font_size scales with size", test_annotation_default_label_font_size_scales_with_size),
         ("annotation sizes are user-space, not pixels", test_annotation_sizes_are_user_space_not_pixels),
+        ("draw_centerline_segment draws with and without id", test_draw_centerline_segment_draws_with_and_without_id),
+        ("px is scene units per canvas pixel", test_px_is_scene_units_per_canvas_pixel),
+        ("size_unit='px' converts widths, radii, fonts", test_size_unit_px_converts_widths_radii_and_fonts),
+        ("size_unit='scene' keeps numbers as given", test_size_unit_scene_keeps_numbers_as_given),
+        ("draw_text anchor, relative, lines", test_draw_text_anchor_relative_and_lines),
+        ("draw_matrix groups entries and brackets", test_draw_matrix_groups_entries_and_brackets_and_returns_its_width),
     ]
 
     passed = 0

@@ -112,9 +112,10 @@ way round.
 | **KD13** | [a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix](KD13_a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix.md) | A stable id for what we know is wrong; a dependency's defect written as the pull request that fixes it. |
 | **KD14** | [a_speed_up_is_judged_by_identity_with_the_code_it_replaces](KD14_a_speed_up_is_judged_by_identity_with_the_code_it_replaces.md) | A fast filter in front of the unchanged exact code, checked against the old code's full output with no tolerance. |
 | **KD15** | [an_outside_proposal_is_checked_against_the_code_before_anything_is_built](KD15_an_outside_proposal_is_checked_against_the_code_before_anything_is_built.md) | Claim by claim, against the code and its sources; where proposal and plan differ, the plan wins. |
+| **KD16** | [a_lens_found_is_not_a_lens_checked](KD16_a_lens_found_is_not_a_lens_checked.md) | A transcription agreeing with itself shows it was read right; a second source or the original shows it is the lens. |
 
 ## Status
 
-**All 43 written.** Every link resolves. Each file carries its key, a
+**All 44 written.** Every link resolves. Each file carries its key, a
 `one_line`, an `informs:` list, and a `Read also` section pointing at close
 siblings.

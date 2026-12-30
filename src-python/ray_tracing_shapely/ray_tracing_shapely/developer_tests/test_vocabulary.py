@@ -134,12 +134,9 @@ KNOWN = frozenset({
     "mirrors.MirrorSystem.surfaces:field",
     "mirrors.TwoMirror.surfaces:field",
     "mirrors.trace:field",
-    "pupils.pupil_coefficients:wavelength",
-    "pupils.pupil_from_image:wavelength",
     "sampling.area_weights:fields",
     "seidel_tables.aimed_chief_start:field",
     "seidel_tables.seidel_table:field",
-    "structural.SeidelSums.wave_coefficients:wavelength",
     "two_group.TwoGroup:half_field",
     "zoom.ZoomListing:clear",
 })

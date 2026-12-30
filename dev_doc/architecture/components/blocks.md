@@ -167,6 +167,15 @@ Two blocks generate lenses of surface rules (`optical_elements/imaging/rule_lens
 length, each surface's rule checked by its Seidel sums; `rule_lens_search` optimises layouts by their distances and
 indices only and ranks them, the best as a lens (`C-IMG-59`).
 
+**A matrix sheet** (`blocks/matrix_sheets.py`): `matrix_sheet` takes a system as numbers (powers or curvatures,
+spaces, indices, object, stop), so it needs no scene, and gives the sheet of `analysis/matrix_sheet.py` as a picture,
+with its steps, their product and its reading (`C-IMG-60`). An agent reaches it through `block_run`, not a tool of its
+own (`KD12`); `block_value` writes a kept picture as its SVG, a file the agent or a browser can open.
+
+**Cardinal points** (`blocks/cardinal_points.py`): `cardinal_points` takes a lens as numbers (curvatures or radii,
+thicknesses, the indices in front, between and behind) and gives its six cardinal points, each from the first surface,
+with their reading, and the lens drawn with them (`C-IMG-61`). An agent reaches it through `block_run`.
+
 **A claim is a block** (`blocks/claims.py`): `check_against` checks a value against its reference by a test (within a
 tolerance, an amount or a share of the reference; beyond it; below or above the reference, which may be wired) and
 gives the claim, its difference and whether it holds; a failing claim is reported, not raised, so a graph's claims
@@ -306,6 +315,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
 | `blocks/moulding_cost.py` | The cost of a moulded optic factor by factor (`C-MFG-21`): `cooling_time` (a plate, a box or a cylinder), `cooling_fem` (a section by finite elements, with a share of the volume left hot and a contact at the wall, `C-MFG-22`), `cycle_time`, `cost_inputs`, `tooling_cost`, `moulding_cost`, `coating_cost`, `part_cost`, `capacity`, `drying`, `yield_from_samples`, `yield_cost`, `cavity_choice`, `cost_sensitivity`, `cost_band`, `module_cost`; `band_of` (a time band by hand). |
 | `blocks/lens_bricks.py` | `brick`: a lens fragment with the property it guarantees, its checks holding (`C-IMG-50`); `rule_lens`, `rule_lens_search`: lenses of surface rules, one layout or a ranked search (`C-IMG-59`). |
+| `blocks/matrix_sheets.py` | `matrix_sheet`: a first-order system, given as numbers, drawn with a 2 × 2 matrix per gap and power, their product and its reading (`C-IMG-60`). |
+| `blocks/cardinal_points.py` | `cardinal_points`: a centred lens's focal, principal and nodal points from its surfaces, with any medium on each side, and the lens drawn with them (`C-IMG-61`). |
 | `blocks/claims.py` | `check_against`: a value checked against its reference by a test, the claim reported and never raised; `value_at`, `combine_numbers`, `table_difference`: its number out of another block's output; `checked_table`: a graph's Checked table (`C-IMG-56`, `C-IMG-58`). |
 | `blocks/pairs.py` | `KohlerPlatePair`, `PeriodicKohlerPlatePair`. |
 | `blocks/placing.py` | `axis`, `axis_at`, `on_axis`, `across_axis`, `fold`, `split`, `places_of`, `layer_on`; `array_of`, `list_of`. |
@@ -353,6 +364,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `C-IMG-56` | **Owns** it. A claim is a block: `check_against` reports a value against its reference by a test (within, beyond, below, above), a failing claim reported and not raised; `value_at`, `combine_numbers` and `table_difference` bring its number out of another output. |
 | `C-IMG-58` | **Owns** it. A notebook's claims as a graph: its Checked table the claim nodes' outputs in the document's order, each verdict the notebook's for the claims it rebuilds. |
 | `C-IMG-59` | **Shares** it with `imaging_algebra`: the `rule_lens` and `rule_lens_search` blocks make lenses whose every curvature follows its rule, and search them by distances and indices only. |
+| `C-IMG-60` | **Shares** it with `imaging_algebra`: the `matrix_sheet` block draws a layout's matrices and returns every number it drew. |
+| `C-IMG-61` | **Shares** it with `imaging_algebra`: the `cardinal_points` block gives a lens's six cardinal points and its picture. |
 | `C-EYE-09` | **Owns** it. Eye safety in a graph is a classification flow's run: the classification blocks run the flows, every hazard is stated, and the measurement blocks give no verdict. |
 
 ## How it is shipped

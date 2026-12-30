@@ -58,7 +58,16 @@ before the first surface, and the positions of a zoom or a configuration.
   ...], "source": "..."}``;
 - a model glass from n_d and V_d, ``{"n": 1.6, "v": 40.0}`` (Buchdahl's
   dispersion), or an index alone, ``{"n": 1.5}``;
-- Sweatt's model of a diffractive surface, ``{"sweatt": 10000.0}``.
+- Sweatt's model of a diffractive surface, ``{"sweatt": 10000.0}``;
+- a dispersion formula and its coefficients, ``{"glass": "J-F3", "formula": "power_series",
+  "coefficients": [...], "terms": [...], "range_um": [0.39, 2.06], "source": "..."}``: ``sellmeier``
+  (n² = 1 + Σ Bᵢλ²/(λ² − Cᵢ), ``coefficients`` the B, ``terms`` the C in µm²) or ``power_series``
+  (n² = Σ aᵢλ^eᵢ, ``terms`` the integer exponents). The wavelength is in air, in µm, and the index is
+  relative to air, as a glass catalogue prints them (`formula_index`).
+
+**The format.** ``lens_prescription/1`` is written for a record that needs nothing newer.
+``lens_prescription/2`` adds the formula medium and the record's ``citation`` (where the lens came from: a
+patent, a collection entry), and is written only for a record that uses one of them. Both are read.
 
 The record is made without Optiland: from a book's rows (`from_rows`), a
 zoom listing (`from_listing`), a mirror system (`from_mirror_system`) or a
@@ -73,8 +82,17 @@ import math
 from dataclasses import dataclass, replace
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
-#: The JSON form's format tag; a later format changes the number.
+#: The JSON form's format tag for a record that needs nothing newer; a later format changes the number.
 FORMAT = "lens_prescription/1"
+
+#: The format with the formula medium and the citation, written only for a record that uses one of them.
+FORMAT_2 = "lens_prescription/2"
+
+#: The formats read.
+FORMATS: Tuple[str, ...] = (FORMAT, FORMAT_2)
+
+#: The dispersion formulas a medium may carry (`formula_index`).
+FORMULAS: Tuple[str, ...] = ("sellmeier", "power_series")
 
 #: The aperture's kinds: entrance-pupil diameter (mm), image-side F-number, object-side NA, stop diameter (mm).
 APERTURE_KINDS: Tuple[str, ...] = ("epd", "image_f_number", "object_na", "stop_diameter")
@@ -94,6 +112,31 @@ def _unnum(x: Any) -> float:
     return float(x)
 
 
+def formula_index(formula: str, coefficients: Sequence[float], terms: Sequence[float], wavelength_um: float) -> float:
+    """The index a dispersion formula gives at a wavelength in air, in µm, relative to air.
+
+    ``sellmeier``: n² = 1 + Σ Bᵢλ²/(λ² − Cᵢ), the B in ``coefficients``, the C (µm²) in ``terms``.
+    ``power_series``: n² = Σ aᵢλ^eᵢ, the a in ``coefficients``, the integer exponents e in ``terms``
+    (the Schott formula is exponents 0, 2, −2, −4, −6, −8).
+
+    Raises:
+        PrescriptionError: a formula not in `FORMULAS`, coefficients and terms of different lengths, or a
+            wavelength where the formula gives no real index.
+    """
+    if formula not in FORMULAS:
+        raise PrescriptionError(f"a formula is one of {FORMULAS}, got {formula!r}")
+    if len(coefficients) != len(terms) or not coefficients:
+        raise PrescriptionError("a formula has one term per coefficient")
+    w2 = float(wavelength_um) ** 2
+    if formula == "sellmeier":
+        n2 = 1.0 + sum(float(b) * w2 / (w2 - float(c)) for b, c in zip(coefficients, terms))
+    else:
+        n2 = sum(float(a) * float(wavelength_um) ** int(e) for a, e in zip(coefficients, terms))
+    if not (n2 > 0.0 and math.isfinite(n2)):
+        raise PrescriptionError(f"the {formula} formula gives no index at {wavelength_um} um")
+    return math.sqrt(n2)
+
+
 @dataclass(frozen=True)
 class Medium:
     """What a surface is followed by, other than air (see the module docstring for the forms)."""
@@ -106,9 +149,24 @@ class Medium:
     n: Optional[float] = None
     v: Optional[float] = None
     sweatt: Optional[float] = None
+    formula: Optional[str] = None
+    coefficients: Tuple[float, ...] = ()
+    terms: Tuple[float, ...] = ()
+    range_um: Optional[Tuple[float, float]] = None
 
     def __post_init__(self) -> None:
         kind = self.kind  # raises if no form fits
+        if kind == "formula":
+            if self.formula not in FORMULAS:
+                raise PrescriptionError(f"a formula is one of {FORMULAS}, got {self.formula!r}")
+            if not self.coefficients or len(self.coefficients) != len(self.terms):
+                raise PrescriptionError("a formula has one term per coefficient")
+            if self.formula == "power_series" and any(float(e) != int(e) for e in self.terms):
+                raise PrescriptionError("a power series has integer exponents")
+            if self.range_um is not None and not 0.0 < self.range_um[0] < self.range_um[1]:
+                raise PrescriptionError(f"a formula's range is (low, high) in um, got {self.range_um}")
+        elif self.coefficients or self.terms or self.range_um is not None:
+            raise PrescriptionError("coefficients, terms and a range belong to a formula")
         if kind == "printed" and (len(self.indices) < 2 or not self.source):
             raise PrescriptionError(f"{self.glass}: printed indices need two wavelengths at least and a source")
         if self.n is not None and not (self.n >= 1.0 and math.isfinite(self.n)):
@@ -116,8 +174,14 @@ class Medium:
 
     @property
     def kind(self) -> str:
-        """``catalogue``, ``reference``, ``printed``, ``model`` (n and V), ``index`` (n alone) or ``sweatt``."""
+        """``catalogue``, ``reference``, ``printed``, ``model`` (n and V), ``index`` (n alone), ``sweatt`` or
+        ``formula``."""
         named = self.glass is not None
+        if self.formula is not None:
+            if self.catalogue or self.reference or self.indices or self.n is not None or self.v is not None \
+                    or self.sweatt is not None:
+                raise PrescriptionError(f"a formula medium is its formula alone, with a name and a source; got {self!r}")
+            return "formula"
         if named and self.catalogue and not (self.reference or self.indices or self.n or self.sweatt):
             return "catalogue"
         if named and self.reference and not (self.catalogue or self.indices or self.n or self.sweatt):
@@ -129,7 +193,7 @@ class Medium:
         if not named and self.sweatt is not None and self.n is None and self.v is None:
             return "sweatt"
         raise PrescriptionError(f"a medium is one of a catalogue glass, a named material and its reference, printed "
-                                f"indices, n (and V), or Sweatt's k; got {self!r}")
+                                f"indices, n (and V), Sweatt's k, or a formula; got {self!r}")
 
     def to_dict(self) -> Dict[str, Any]:
         k = self.kind
@@ -141,7 +205,27 @@ class Medium:
             return {"glass": self.glass, "indices": [[w, n] for w, n in self.indices], "source": self.source}
         if k == "sweatt":
             return {"sweatt": self.sweatt}
+        if k == "formula":
+            out: Dict[str, Any] = {"formula": self.formula, "coefficients": [float(c) for c in self.coefficients],
+                                   "terms": [float(t) for t in self.terms]}
+            if self.glass is not None:
+                out["glass"] = self.glass
+            if self.range_um is not None:
+                out["range_um"] = [float(x) for x in self.range_um]
+            if self.source:
+                out["source"] = self.source
+            return out
         return {"n": self.n} if self.v is None else {"n": self.n, "v": self.v}
+
+    def index_at(self, wavelength_um: float) -> float:
+        """A formula medium's index at a wavelength in air, in µm (`formula_index`).
+
+        Raises:
+            PrescriptionError: a medium that is not a formula, and as `formula_index`.
+        """
+        if self.kind != "formula":
+            raise PrescriptionError(f"index_at needs a formula medium, got {self}")
+        return formula_index(str(self.formula), self.coefficients, self.terms, wavelength_um)
 
     @classmethod
     def parse(cls, value: Any) -> Optional["Medium"]:
@@ -153,12 +237,19 @@ class Medium:
         if isinstance(value, (tuple, list)) and len(value) == 2 and all(isinstance(x, str) for x in value):
             return cls(glass=value[0], catalogue=value[1])
         if isinstance(value, Mapping):
-            unknown = set(value) - {"glass", "catalogue", "reference", "indices", "source", "n", "v", "sweatt"}
+            unknown = set(value) - {"glass", "catalogue", "reference", "indices", "source", "n", "v", "sweatt",
+                                    "formula", "coefficients", "terms", "range_um"}
             if unknown:
                 raise PrescriptionError(f"a medium has no {sorted(unknown)}")
             kw = dict(value)
             if "indices" in kw:
                 kw["indices"] = tuple((float(w), float(n)) for w, n in kw["indices"])
+            for key in ("coefficients", "terms"):
+                if key in kw:
+                    kw[key] = tuple(float(x) for x in kw[key])
+            if kw.get("range_um") is not None:
+                lo, hi = kw["range_um"]
+                kw["range_um"] = (float(lo), float(hi))
             for key in ("n", "v", "sweatt"):
                 if kw.get(key) is not None:
                     kw[key] = float(kw[key])
@@ -176,6 +267,8 @@ class Medium:
             return f"{self.glass} (printed)"
         if k == "sweatt":
             return f"Sweatt k={self.sweatt:g}"
+        if k == "formula":
+            return f"{self.glass or 'glass'} ({self.formula})"
         return f"n={self.n:g}" + (f" V={self.v:g}" if self.v is not None else "")
 
 
@@ -285,6 +378,7 @@ class LensPrescription:
     wavelength_weights: Tuple[float, ...] = ()
     positions: Tuple[PrescriptionPosition, ...] = ()
     name: str = ""
+    citation: Optional[str] = None
 
     def __post_init__(self) -> None:
         n = len(self.surfaces)
@@ -331,6 +425,16 @@ class LensPrescription:
     def fields(self) -> Tuple[float, ...]:
         """The field values, angles (degrees) or heights (mm), whichever the object's distance takes."""
         return self.field_angles_deg or self.field_heights
+
+    @property
+    def format(self) -> str:
+        """The format its JSON form is written in: `FORMAT_2` when it has a citation or a formula medium, else
+        `FORMAT`."""
+        media = [self.object_medium] + [s.medium for s in self.surfaces] + \
+            ([self.image.medium] if self.image is not None else [])
+        if self.citation or any(m is not None and m.kind == "formula" for m in media):
+            return FORMAT_2
+        return FORMAT
 
     @property
     def placed(self) -> bool:
@@ -394,7 +498,7 @@ class LensPrescription:
         """The JSON form: ``format``, ``surfaces``, ``stop``, ``aperture``, the fields and wavelengths, and the
         optional keys where they are set."""
         kind, value = self.aperture
-        out: Dict[str, Any] = {"format": FORMAT, "surfaces": [s.to_dict() for s in self.surfaces], "stop": self.stop,
+        out: Dict[str, Any] = {"format": self.format, "surfaces": [s.to_dict() for s in self.surfaces], "stop": self.stop,
                                "aperture": {"kind": kind, "value": float(value)},
                                "wavelengths_um": [float(w) for w in self.wavelengths_um],
                                "primary_um": float(self.primary_um), "object_distance": _num(self.object_distance)}
@@ -416,6 +520,8 @@ class LensPrescription:
             out["wavelength_weights"] = [float(w) for w in self.wavelength_weights]
         if self.positions:
             out["positions"] = [p.to_dict() for p in self.positions]
+        if self.citation:
+            out["citation"] = self.citation
         return out
 
     @classmethod
@@ -425,11 +531,11 @@ class LensPrescription:
         Raises:
             PrescriptionError: another format, an unknown key, or a record that does not describe a lens.
         """
-        if d.get("format") != FORMAT:
-            raise PrescriptionError(f"not a {FORMAT} record (format {d.get('format')!r})")
+        if d.get("format") not in FORMATS:
+            raise PrescriptionError(f"not a {' or '.join(FORMATS)} record (format {d.get('format')!r})")
         unknown = set(d) - {"format", "surfaces", "stop", "aperture", "wavelengths_um", "primary_um", "object_distance",
                             "field_angles_deg", "field_heights", "name", "object_medium", "image", "field_weights",
-                            "vignetting", "wavelength_weights", "positions"}
+                            "vignetting", "wavelength_weights", "positions", "citation"}
         if unknown:
             raise PrescriptionError(f"a prescription has no {sorted(unknown)}")
         try:
@@ -446,7 +552,8 @@ class LensPrescription:
                        vignetting=tuple((float(a), float(b)) for a, b in d.get("vignetting", ())),
                        wavelength_weights=tuple(float(w) for w in d.get("wavelength_weights", ())),
                        positions=tuple(PrescriptionPosition.from_dict(p) for p in d.get("positions", ())),
-                       name=str(d.get("name", "")))
+                       name=str(d.get("name", "")),
+                       citation=None if d.get("citation") is None else str(d["citation"]))
         except (KeyError, TypeError) as exc:
             raise PrescriptionError(f"a prescription is missing or misreads {exc}") from None
 
@@ -618,5 +725,5 @@ def _decentred_medium(s: Any) -> Optional[Medium]:
     return None if n == 1.0 else Medium(n=n)
 
 
-__all__ = ["APERTURE_KINDS", "FORMAT", "LensPrescription", "Medium", "PrescriptionError", "PrescriptionPosition",
-           "PrescriptionSurface"]
+__all__ = ["APERTURE_KINDS", "FORMAT", "FORMAT_2", "FORMATS", "FORMULAS", "LensPrescription", "Medium", "PrescriptionError", "PrescriptionPosition",
+           "PrescriptionSurface", "formula_index"]

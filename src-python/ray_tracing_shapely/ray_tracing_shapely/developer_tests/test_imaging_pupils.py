@@ -31,7 +31,7 @@ import pytest
 
 from ray_tracing_shapely.optical_elements.imaging import ParaxialSurface
 from ray_tracing_shapely.optical_elements.imaging.pupils import (exchanged, lagrange_invariant, pupil_chromatic,
-                                                                 pupil_coefficients, pupil_from_image,
+                                                                 pupil_coefficients, pupil_coefficients_mm, pupil_from_image,
                                                                  relative_illumination, seidel_sums, slopes,
                                                                  ubar_prime)
 
@@ -67,12 +67,21 @@ def _surfaces(field=0.1):
 def test_the_exchanged_rays_give_table_a2_1():
     s = _surfaces()
     assert abs(s[STOP].ybar) < 1e-12                          # the chief ray crosses the stop's centre
-    image = seidel_sums(s).wave_coefficients()
-    got = pupil_coefficients(s)
+    image = seidel_sums(s).wave_coefficients_mm()
+    got = pupil_coefficients_mm(s)
     want = pupil_from_image(image, lagrange_invariant(s), **slopes(s))
     for k, v in want.items():
         assert got[k] == pytest.approx(v, rel=1e-10, abs=1e-14)
     assert abs(got["W131"]) > 1e-6 and abs(got["W311"]) > 1e-6   # not a trivial zero
+    # the same in waves of 0.55 um: the image coefficients, the pupil ones and Table A2.1 all divided by 0.00055 mm
+    waves = pupil_coefficients(s, 0.55)
+    want_w = pupil_from_image(seidel_sums(s).wave_coefficients(0.55), lagrange_invariant(s), **slopes(s),
+                              wavelength_um=0.55)
+    for k, v in want_w.items():
+        assert waves[k] == pytest.approx(v, rel=1e-10, abs=1e-10)
+        assert waves[k] == pytest.approx(got[k] / 0.00055, rel=1e-10, abs=1e-10)
+    with pytest.raises(ValueError, match="wavelength_um is in µm"):
+        pupil_coefficients(s, 550.0)
 
 
 def test_exchanging_twice_gives_the_rays_back():

@@ -36,7 +36,7 @@ import pytest
 
 from ray_tracing_shapely.optical_elements.imaging import ParaxialSurface
 from ray_tracing_shapely.optical_elements.imaging.pupils import (lagrange_invariant, pupil_chromatic,
-                                                                 pupil_coefficients, seidel_sums, slopes, ubar_prime)
+                                                                 pupil_coefficients_mm, seidel_sums, slopes, ubar_prime)
 from ray_tracing_shapely.optical_elements.imaging.two_group import separation_for_focal_length
 from ray_tracing_shapely.optical_elements.imaging.gaussian_beam import abcd_matrix
 from ray_tracing_shapely.optical_elements.imaging.zoom import (Group, ListingPosition, ZoomListing,
@@ -127,12 +127,12 @@ def _surfaces():
 def test_table_a1_5_is_the_mixed_rays_sums():
     s = _surfaces()
     dn, dnp = [0.0, 0.008, 0.0, 0.0, 0.008], [0.008, 0.0, 0.0, 0.008, 0.0]
-    W = seidel_sums(s, dn=dn, dn_prime=dnp).wave_coefficients()
+    W = seidel_sums(s, dn=dn, dn_prime=dnp).wave_coefficients_mm()
     pc = pupil_chromatic(s, dn, dnp)
-    K, sl, Wb = lagrange_invariant(s), slopes(s), pupil_coefficients(s)
+    K, sl, Wb = lagrange_invariant(s), slopes(s), pupil_coefficients_mm(s)
     for S in (0.4, -0.9):
         mixed = [replace(x, y=x.y + S * x.ybar, u=x.u + S * x.ubar, u_prime=x.u_prime + S * ubar_prime(x)) for x in s]
-        want = seidel_sums(mixed, dn=dn, dn_prime=dnp).wave_coefficients()
+        want = seidel_sums(mixed, dn=dn, dn_prime=dnp).wave_coefficients_mm()
         got = object_shift(W, Wb["W040"], K, S, **sl, dW_bar={"dW020": pc["dW020"], "dW111": pc["dW111"]})
         for k in ("W040", "W131", "W222", "W220", "W220P", "W311", "dW020", "dW111"):
             assert got[k] == pytest.approx(want[k], rel=1e-9, abs=1e-15), (S, k)

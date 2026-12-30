@@ -453,6 +453,65 @@ one another, so that one travel takes the beam from narrow to wide
 (FIG. 1-4, `C-ZOOM-02`). The patent's own dimensions and lenses are not in
 the library: its sections are given by whoever uses it.
 
+## Data sets
+
+The lens collection (`optical_elements.imaging.collection`, and the Optiland bridge's `lens_collection`) reads
+published lens designs. None of the data below ships with the library: the user installs or downloads it, and the
+collection is built on the user's machine (`C-IMG-64`). Each converted lens carries its own citation, so the
+patents are cited lens by lens there, not listed here.
+
+### os-optics-lens
+
+[os-optics-lens](https://github.com/JunLin615/os-optics-lens), release 0.4.0 (PyPI, 24 December 2026), the
+bridge's `collection` extra. MIT, with notices for some records. 2,803 records: camera lenses mostly, and
+eyepieces, endoscope, microscope, machine-vision and projection lenses; each a native project and a record of what
+its source states. Most are transcriptions of a patent's numerical example. Others come from lens-designs.com
+(Dan Reiley's collection, MIT by the site's default unless a file's notes say otherwise), Nathan Hagen's
+LensLibrary (MIT), Optiland's samples (MIT), a flare-simulation corpus (MIT) and the source's own design studies.
+
+What the library reads: each record's surfaces, stop, image plane, glasses, wavelengths and field, its attribution
+and its notices (`licenses/attributions.json`, `licenses/notice-*.txt`, copied into the built collection). What it
+writes: a lens record with a citation, the source's approximations by code, and its own notes (a glass's n_d and
+V_d read from the source's model-glass name, a formula's index reference not stated, a placeholder glass, a field
+derived from a printed image height). Nothing is corrected.
+
+Two groups are marked in the entries rather than left out. **561 records credit Bill Claff** ("prepared and
+converted by", notice-08): they reach the source through lens-designs.com under its MIT default, and Claff's own
+terms for his files are not stated; the entry carries the credit. **296 converted records hold a placeholder
+glass** (the source file's blank model glass, n_d 1.5 and V_d 40, under a real glass's name): the entry says so.
+
+Its focal lengths are checked against the source's own (`C-IMG-64`): that shows the conversion is faithful to the
+transcription, not that the transcription is faithful to the patent.
+
+### optoparts
+
+[optoparts](https://github.com/vineetpadia/optoparts), commit `269723d6` (14 December 2026): vendors' stock optics
+with their prescriptions, each checked by its authors against the vendor's focal and back focal lengths. Part
+records CC-BY-4.0, attribution "optoparts contributors"; code Apache-2.0; its glass data CC0 (refractiveindex.info).
+The numbers are the vendors' catalogue values, and the vendors' names, part numbers and trademarks are theirs.
+
+What the library reads (`optical_elements.imaging.stock_sources`, the bridge's `lens_collection stock`, which
+downloads it after printing these terms): the 12,382 lens records (OptoSigma, Thorlabs, Edmund, EKSMA, Lambda, Newport
+and Knight), each lens's radii, thicknesses, glasses, diameter, design wavelength, the vendor's focal lengths and
+optoparts' own trace. What it writes: a stock list with each lens once (3,664 lenses, the coating variants under
+them), each part's focal length computed in Optiland at its design wavelength (`C-IMG-66`). Prices are dated
+snapshots and say nothing about stock.
+
+### Beam42 (compared, not copied)
+
+[Beam42](https://github.com/BeamFour/Beam42) holds prescriptions of well-known photographic lenses under the
+GPL-3.0, which this Apache-2.0 project does not take in. Its `Examples/jfotoptix` listings (commit `e5d6d2a7`, 141
+prescriptions) are downloaded on the user's machine and compared with the collection's designs
+(`collection_reference`); none of its files or numbers are copied into the library, which keeps only which design
+agrees with which listing and by how much (`C-IMG-67`).
+
+### Patents read for the reference set
+
+Where a second source and the collection disagree, the patent decides. Read in Google Patents' text:
+US 3,738,736 (Shimizu, Nippon Kogaku, 1973; four examples of a 50 mm f/1.2) and US 4,176,913 (Nakamura and Hayashi,
+Nippon Kogaku, 1979; a 200 mm f/2 with internal focusing). US patents are not under copyright; their tables are
+typed in the lens collection's reference-set notebook.
+
 ## Software
 
 The ray-tracing engine began as a translation of Ray Optics Simulation. How to

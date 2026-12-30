@@ -25,7 +25,7 @@ the object at infinity or at a finite distance with object heights. A stock list
 is the user's, in the JSON format of `imaging.stock` (no supplier's catalogue is
 shipped). Glasses are Optiland's catalogue entries by exact name, or the measured
 data an alias names (`GLASS_ALIASES`: Corning C79-80 and "silica" as Malitson's
-fused silica, CaF₂ as Malitson's).
+fused silica, CaF₂ as Malitson's, and the crystals optoparts uses: `C-IMG-66`).
 
 **Guarantees.**
 - **A list is read whole or refused**: every part needs a number, one radius more

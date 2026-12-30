@@ -212,6 +212,17 @@ class SVGRenderer:
         which matches mathematical convention. This is achieved by applying
         a vertical flip transformation to the SVG coordinate system.
 
+    Sizes (PYTHON-SPECIFIC):
+        The drawing's viewBox is in scene units, so a line width, a point's
+        radius, an arrow or a font size given as a number is drawn in scene
+        units: 2 is two millimetres in a scene measured in millimetres, however
+        wide the canvas is. That is ``size_unit='scene'``, the default. With
+        ``size_unit='px'`` the same numbers are screen pixels of the canvas,
+        converted through ``px`` (scene units per pixel), so the defaults look
+        the same in any scene. The draw_annotation_*() methods are the
+        exception: their sizes are parts of the diagram, in scene units always.
+        With no viewBox, one scene unit is one pixel and the two agree.
+
     Attributes:
         width (int): Canvas width in pixels
         height (int): Canvas height in pixels
@@ -222,7 +233,8 @@ class SVGRenderer:
         layer_labels (svgwrite.Group): Group for label elements
     """
 
-    def __init__(self, width=800, height=600, viewbox=None, metadata_level='full'):
+    def __init__(self, width=800, height=600, viewbox=None, metadata_level='full',
+                 size_unit='scene'):
         """
         Initialize the SVG renderer.
 
@@ -235,14 +247,20 @@ class SVGRenderer:
                 - 'none': No simulation metadata (smallest files)
                 - 'standard': id + inkscape:label + class (good for Inkscape navigation)
                 - 'full': All of 'standard' plus data-* attributes (good for scripting)
+            size_unit (str): What a line width, radius, arrow, dash pattern or
+                font size means (see the class's Sizes note): 'scene' (default)
+                for scene units, 'px' for screen pixels of the canvas.
 
         Note:
             The viewbox coordinates use a Y-up system (positive Y goes up).
             Internally, this is converted to SVG's Y-down system with a transform.
         """
+        if size_unit not in ('scene', 'px'):
+            raise ValueError(f"size_unit must be 'scene' or 'px', not {size_unit!r}")
         self.width = width
         self.height = height
         self.metadata_level = metadata_level
+        self.size_unit = size_unit
         self.user_viewbox = viewbox if viewbox is not None else (0, 0, width, height)
 
         # Convert user's Y-up viewbox to SVG's Y-down viewbox
@@ -304,6 +322,53 @@ class SVGRenderer:
 
         self.center_line_pattern = "20, 5, 5, 5"
 
+    # =========================================================================
+    # PYTHON-SPECIFIC FEATURE: sizes in scene units or screen pixels
+    # =========================================================================
+
+    @property
+    def px(self) -> float:
+        """Scene units per screen pixel of the canvas.
+
+        The viewBox is fitted whole into the canvas (SVG's default
+        ``preserveAspectRatio``, xMidYMid meet), so the larger of the two
+        ratios applies. Multiply a size in pixels by it to get scene units,
+        whatever ``size_unit`` is.
+        """
+        _, _, vb_width, vb_height = self.user_viewbox
+        return max(vb_width / self.width, vb_height / self.height)
+
+    def _size(self, value):
+        """A size in the renderer's size_unit, in scene units (None stays None)."""
+        if value is None or self.size_unit == 'scene':
+            return value
+        return value * self.px
+
+    def _font(self, font_size):
+        """A font size in the renderer's size_unit, as SVG takes it inside the viewBox.
+
+        A number or a string such as '8px' (or '8pt', read as '8px', as the
+        labels always have). With size_unit 'scene' a string is returned
+        unchanged.
+        """
+        if isinstance(font_size, str):
+            if self.size_unit == 'scene':
+                return font_size
+            font_size = float(font_size.strip().replace('px', '').replace('pt', ''))
+        return f'{self._size(float(font_size)):.6g}px'
+
+    @staticmethod
+    def _font_number(font_size):
+        """The number in a font size string such as '8px'."""
+        return float(font_size.replace('px', '').replace('pt', ''))
+
+    def _dash(self, pattern):
+        """An SVG dash pattern in the renderer's size_unit, in scene units."""
+        if pattern is None or self.size_unit == 'scene':
+            return pattern
+        parts = str(pattern).replace(',', ' ').split()
+        return ', '.join(f'{self._size(float(v)):.6g}' for v in parts)
+
     def _normalize_coord(self, value):
         """
         Normalize a coordinate value to handle edge cases.
@@ -348,7 +413,7 @@ class SVGRenderer:
             ray (Ray): The ray segment to draw
             color (str): CSS color string (default: 'red')
             opacity (float): Opacity 0.0-1.0 (default: 1.0)
-            stroke_width (float): Line width in pixels (default: 1.5)
+            stroke_width (float): Line width, in the renderer's size_unit (default: 1.5)
             extend_to_edge (bool): If True, extend ray to viewport edge (default: False)
             draw_gap_rays (bool): Draw a ray flagged ``gap`` (default: True). Upstream the
                 flag serves image detection only (the first ray of a continuous run) and
@@ -366,6 +431,9 @@ class SVGRenderer:
                 overlay ray lets whatever is drawn underneath show through the
                 gaps, instead of one solid stroke fully occluding another.
         """
+        stroke_width = self._size(stroke_width)
+        arrow_size = self._size(arrow_size)
+        dasharray = self._dash(dasharray)
         p1 = ray.p1
         p2 = ray.p2
 
@@ -449,13 +517,19 @@ class SVGRenderer:
         Draw a center line segment (this is a graphical annotation).
 
         Args:
-            
-            color (str): CSS color string (default: 'red')
+            p1 (dict): Start point, with keys 'x' and 'y'
+            p2 (dict): End point, with keys 'x' and 'y'
+            id_str (str): SVG id of the line (default: None, which gives 'CL')
+            color (str): CSS color string (default: 'gray')
             opacity (float): Opacity 0.0-1.0 (default: 1.0)
-            stroke_width (float): Line width in pixels (default: 1.5)
-            extend_to_edge (bool): If True, extend ray to viewport edge (default: False)
+            stroke_width (float): Line width, in the renderer's size_unit (default: 1.5)
+            extend_to_edge (bool): If True, extend the line to the viewport edge (default: False)
 
+        Returns:
+            bool: True if the line was drawn; False if a coordinate is not
+            finite or the segment lies outside the viewbox.
         """
+        stroke_width = self._size(stroke_width)
         
         # Skip rays with invalid coordinates
         if (math.isnan(p1['x']) or math.isnan(p1['y']) or
@@ -480,23 +554,17 @@ class SVGRenderer:
         p1 = self._normalize_point(p1_clipped)
         p2 = self._normalize_point(p2_clipped)
 
-        id:str = "CL"
-        if id_str is not None:
-            id = id_str    
+        line = self.dwg.line(
+            start=(p1['x'], p1['y']),
+            end=(p2['x'], p2['y']),
+            stroke=color,
+            stroke_width=stroke_width,
+            stroke_opacity=opacity,
+            stroke_dasharray=self._dash(self.center_line_pattern),
+            id=id_str if id_str is not None else "CL",
+        )
+        self.layer_graphic_symb.add(line)
 
-        else:
-            # Draw simple line
-            line = self.dwg.line(
-                start=(p1['x'], p1['y']),
-                end=(p2['x'], p2['y']),
-                stroke=color,
-                stroke_width=stroke_width,
-                stroke_opacity=opacity,
-                stroke_dasharray=self.center_line_pattern,
-                id=id
-            )
-            self.layer_graphic_symb.add(line)
-        
         return True    
 
     def _draw_ray_with_arrow(self, p1, p2, color, opacity, stroke_width,
@@ -514,7 +582,7 @@ class SVGRenderer:
             p2 (dict): End point {'x': x, 'y': y}
             color (str): CSS color string
             opacity (float): Opacity 0.0-1.0
-            stroke_width (float): Line width in pixels
+            stroke_width (float): Line width, in the renderer's size_unit
             arrow_size (float or None): Size of arrow head
             arrow_position (float): Position of arrow along ray (0.0-1.0)
             ray_id (str or None): Optional id for the ray group
@@ -539,7 +607,7 @@ class SVGRenderer:
 
         # Auto-calculate arrow size if not provided
         if arrow_size is None:
-            arrow_size = min(length * 0.15, 5.0)
+            arrow_size = min(length * 0.15, self._size(5.0))
 
         # Don't draw arrow if it would be too small compared to line width
         if arrow_size < stroke_width * 1.2:
@@ -687,7 +755,7 @@ class SVGRenderer:
             ray (Ray): The ray segment to draw
             scene (Scene): Scene object with color_mode, show_ray_arrows, etc.
             base_color (tuple): Base RGB color (default: red)
-            stroke_width (float): Line width in pixels (default: 1.5)
+            stroke_width (float): Line width, in the renderer's size_unit (default: 1.5)
             extend_to_edge (bool): If True, extend ray to viewport edge
             draw_gap_rays (bool): Draw rays flagged ``gap`` (default: True, as upstream)
 
@@ -730,13 +798,16 @@ class SVGRenderer:
         Args:
             point (dict): Point with 'x' and 'y' keys
             color (str): Fill color (default: 'black')
-            radius (float): Circle radius in pixels (default: 3)
+            radius (float): Circle radius, in the renderer's size_unit (default: 3)
             label_gap (float): The label's distance from the circle, in the
-                drawing's units (default: 2).
+                renderer's size_unit (default: 2).
             label (str or None): Optional text label to show near point
             scene_obj: Optional scene object for simulation metadata.
             label_font_size (str): CSS font size for the label (default: '8px').
         """
+        radius = self._size(radius)
+        label_gap = self._size(label_gap)
+        label_font_size = self._font(label_font_size)
         point = self._normalize_point(point)
 
         circle = self.dwg.circle(
@@ -779,11 +850,13 @@ class SVGRenderer:
             p1 (dict): Start point with 'x' and 'y' keys
             p2 (dict): End point with 'x' and 'y' keys
             color (str): Stroke color (default: 'gray')
-            stroke_width (float): Line width in pixels (default: 2)
+            stroke_width (float): Line width, in the renderer's size_unit (default: 2)
             label (str or None): Optional text label
             scene_obj: Optional scene object for simulation metadata.
             label_font_size (str): CSS font size for the label (default: '8px').
         """
+        stroke_width = self._size(stroke_width)
+        label_font_size = self._font(label_font_size)
         p1 = self._normalize_point(p1)
         p2 = self._normalize_point(p2)
 
@@ -840,6 +913,8 @@ class SVGRenderer:
             color, stroke_width, label, scene_obj, label_font_size: as for
                 draw_line_segment; the label goes at the middle point.
         """
+        stroke_width = self._size(stroke_width)
+        label_font_size = self._font(label_font_size)
         pts = [self._normalize_point(p if isinstance(p, dict) else {'x': p[0], 'y': p[1]})
                for p in points]
         poly = self.dwg.polyline(
@@ -870,6 +945,160 @@ class SVGRenderer:
                 if obj_uuid:
                     text['id'] = f'label-polyline-{obj_uuid}'
             self.layer_labels.add(text)
+
+    # =========================================================================
+    # PYTHON-SPECIFIC FEATURE: free text (titles, legends, notes)
+    # =========================================================================
+
+    _TEXT_ANCHORS = ('start', 'middle', 'end')
+    _TEXT_VALIGNS = {'baseline': 0.0, 'middle': 0.35, 'top': 0.75}
+
+    def draw_text(self, point, text, anchor='start', valign='baseline', font_size='8px',
+                  color='black', relative=False, font_weight=None, font_family='sans-serif',
+                  line_spacing=1.2, layer='annotations', element_id=None):
+        """
+        Draw text that belongs to no scene object: a title, a legend, a note.
+
+        Args:
+            point (dict): Where the text is anchored, with 'x' and 'y': scene
+                coordinates (Y up), or with ``relative=True`` fractions of the
+                viewBox, (0, 0) its bottom left and (1, 1) its top right.
+            text (str): The text; each '\n' starts a new line below.
+            anchor (str): Which part of each line sits at x: 'start'
+                (default), 'middle' or 'end'.
+            valign (str): Which part of the first line sits at y: 'baseline'
+                (default), 'middle' or 'top'. Approximate (a fraction of the
+                font size), as the labels', since renderers disagree on SVG's
+                dominant-baseline.
+            font_size (str or float): In the renderer's size_unit, as a number
+                or a string such as '8px' (default: '8px').
+            color (str): Fill colour (default: 'black').
+            relative (bool): Read ``point`` as fractions of the viewBox
+                (default: False).
+            font_weight (str or None): e.g. 'bold' (default: None, normal).
+            font_family (str): Default 'sans-serif', as the labels'.
+            line_spacing (float): Distance between lines, in font sizes
+                (default: 1.2).
+            layer (str): 'annotations' (default), the topmost layer, over the
+                rays; or 'labels', with the scene objects' labels.
+            element_id (str or None): The SVG id of the text element.
+
+        Returns:
+            The svgwrite text element, for any further styling.
+
+        Example:
+            renderer.draw_text({'x': 0.5, 'y': 0.97}, 'Figure 3', anchor='middle',
+                               valign='top', font_size=14, relative=True)
+        """
+        if anchor not in self._TEXT_ANCHORS:
+            raise ValueError(f"anchor must be one of {self._TEXT_ANCHORS}, not {anchor!r}")
+        if valign not in self._TEXT_VALIGNS:
+            raise ValueError(f"valign must be one of {tuple(self._TEXT_VALIGNS)}, not {valign!r}")
+        layers = {'annotations': self.layer_diagram_annotations, 'labels': self.layer_labels}
+        if layer not in layers:
+            raise ValueError(f"layer must be one of {tuple(layers)}, not {layer!r}")
+        x, y = point['x'], point['y']
+        if relative:
+            min_x, min_y, vb_width, vb_height = self.user_viewbox
+            x, y = min_x + x * vb_width, min_y + y * vb_height
+        element = self._make_text(x, y, text, anchor, valign, self._font(font_size), color, font_weight,
+                                  font_family, line_spacing)
+        if element_id is not None:
+            element['id'] = element_id
+        if self.metadata_level != 'none':
+            element['class'] = 'text'
+        layers[layer].add(element)
+        return element
+
+    def _make_text(self, x, y, text, anchor, valign, font_size, color, font_weight=None,
+                   font_family='sans-serif', line_spacing=1.2):
+        """A text element at scene point (x, y), its font size already in scene units ('Npx')."""
+        size = self._font_number(font_size)
+        lines = str(text).split('\n')
+        x = self._normalize_coord(x)
+        # The layer flips y; the text flips it back, so it is placed at -y.
+        y_svg = self._normalize_coord(-y + self._TEXT_VALIGNS[valign] * size)
+        style = dict(fill=color, font_size=font_size, font_family=font_family,
+                     text_anchor=anchor, transform='scale(1, -1)')
+        if font_weight is not None:
+            style['font_weight'] = font_weight
+        element = self.dwg.text(lines[0], insert=(x, y_svg), **style)
+        for line in lines[1:]:
+            element.add(self.dwg.tspan(line, x=[x], dy=[f'{line_spacing * size:.6g}']))
+        return element
+
+    # Width of a character, as a fraction of the font size: an estimate (SVG cannot measure text), generous for
+    # digits and signs in a sans-serif face.
+    _CHAR_WIDTH = 0.6
+
+    def draw_matrix(self, center, rows, font_size='8px', color='black', label=None, digits=4,
+                    layer='annotations', element_id=None):
+        """
+        Draw a matrix: its entries in columns between two brackets, and a label under it.
+
+        Args:
+            center (dict): The matrix's centre, scene coordinates ('x', 'y').
+            rows (list): The rows, each a list of entries: a number (written with ``digits``
+                significant digits) or a string, written as given (e.g. '3.6/1.336').
+            font_size (str or float): The entries' size, in the renderer's size_unit (default: '8px').
+            color (str): Text and bracket colour (default: 'black').
+            label (str or None): A caption under the matrix, e.g. its step's name.
+            digits (int): Significant digits of a number (default: 4).
+            layer (str): 'annotations' (default) or 'labels', as draw_text's.
+            element_id (str or None): The SVG id of the matrix's group.
+
+        Returns:
+            float: The width it took, brackets included, in scene units, so a caller can place
+            the next one. Text widths are estimated (``_CHAR_WIDTH`` of the font size a
+            character), as SVG cannot measure text.
+        """
+        layers = {'annotations': self.layer_diagram_annotations, 'labels': self.layer_labels}
+        if layer not in layers:
+            raise ValueError(f"layer must be one of {tuple(layers)}, not {layer!r}")
+        cells = [[self._matrix_entry(v, digits) for v in row] for row in rows]
+        if not cells or not cells[0] or any(len(r) != len(cells[0]) for r in cells):
+            raise ValueError("a matrix is a non-empty list of rows of one length")
+        font_size = self._font(font_size)
+        size = self._font_number(font_size)
+        widths = [max(len(r[j]) for r in cells) * self._CHAR_WIDTH * size for j in range(len(cells[0]))]
+        gap, pad, arm, row_h = 1.2 * size, 0.5 * size, 0.35 * size, 1.3 * size
+        inner = sum(widths) + gap * (len(widths) - 1)
+        width = inner + 2 * pad
+        height = len(cells) * row_h + 0.3 * size
+        cx, cy = center['x'], center['y']
+        left, top, bottom = cx - width / 2, cy + height / 2, cy - height / 2
+        group = self.dwg.g()
+        if element_id is not None:
+            group['id'] = element_id
+        group['class'] = 'matrix'
+        if label:
+            group['inkscape:label'] = str(label)
+        right_edges, x = [], left + pad
+        for w in widths:
+            x += w
+            right_edges.append(x)
+            x += gap
+        for i, row in enumerate(cells):
+            y = top - 0.15 * size - (i + 0.5) * row_h
+            for j, entry in enumerate(row):
+                group.add(self._make_text(right_edges[j], y, entry, 'end', 'middle', font_size, color))
+        stroke = dict(stroke=color, stroke_width=0.08 * size, fill='none')
+        for edge, sign in ((left, 1), (left + width, -1)):
+            group.add(self.dwg.polyline(points=[(edge + sign * arm, top), (edge, top), (edge, bottom),
+                                                (edge + sign * arm, bottom)], **stroke))
+        if label:
+            caption = f'{0.85 * size:.6g}px'
+            group.add(self._make_text(cx, bottom - 0.4 * size, label, 'middle', 'top', caption, color))
+        layers[layer].add(group)
+        return width
+
+    @staticmethod
+    def _matrix_entry(value, digits):
+        """An entry as written: a string as given, a number to ``digits`` significant digits (no '-0')."""
+        if isinstance(value, str):
+            return value
+        text = f'{float(value):.{int(digits)}g}'
+        return '0' if text in ('-0', '0') or float(text) == 0.0 else text
 
     # =========================================================================
     # Diagram annotations -- pedagogical overlays, not physical scene
@@ -1146,9 +1375,12 @@ class SVGRenderer:
         p1 = self._normalize_point(p1)
         p2 = self._normalize_point(p2)
 
-        # Draw the main line (pass scene_obj so metadata attaches to it)
+        # Draw the main line (pass scene_obj so metadata attaches to it); it
+        # converts the width itself, the marks below use the converted one.
         self.draw_line_segment(p1, p2, color=color, stroke_width=stroke_width,
                                scene_obj=scene_obj)
+        stroke_width = self._size(stroke_width)
+        label_font_size = self._font(label_font_size)
 
         # Calculate perpendicular direction
         dx = p2['x'] - p1['x']
@@ -1242,7 +1474,7 @@ class SVGRenderer:
             fill (str): Fill color (default: 'cyan')
             fill_opacity (float): Fill opacity 0.0-1.0 (default: 0.3)
             stroke (str): Stroke color (default: 'navy')
-            stroke_width (float): Stroke width in pixels (default: 2)
+            stroke_width (float): Stroke width, in the renderer's size_unit (default: 2)
             label_font_size (str): CSS font size for the label (default: '8px').
             label (str or None): Optional label at center
             glass_obj: Optional Glass object for simulation metadata
@@ -1255,6 +1487,8 @@ class SVGRenderer:
         """
         if not path or len(path) < 3:
             return
+        stroke_width = self._size(stroke_width)
+        label_font_size = self._font(label_font_size)
 
         path_data = []
         n = len(path)
@@ -1374,6 +1608,8 @@ class SVGRenderer:
             fill, fill_opacity, stroke, stroke_width, label, glass_obj, label_font_size: As
                 ``draw_glass_path``'s.
         """
+        stroke_width = self._size(stroke_width)
+        label_font_size = self._font(label_font_size)
         center = self._normalize_point(center)
         circle = self.dwg.circle(center=(center['x'], center['y']), r=radius, fill=fill, fill_opacity=fill_opacity,
                                  stroke=stroke, stroke_width=stroke_width)
@@ -1412,7 +1648,7 @@ class SVGRenderer:
         Args:
             glass: A Glass object with edge_labels property and path attribute.
             color (str): Text color for labels (default: 'darkblue')
-            font_size (str): CSS font size (default: '10px')
+            font_size (str): CSS font size (default: '6px')
             offset_factor (float): How far to offset labels from edge midpoint
                 toward the outside of the glass, as a fraction of the distance
                 from centroid to edge midpoint (default: 0.15)
@@ -1428,6 +1664,7 @@ class SVGRenderer:
 
         if not hasattr(glass, 'edge_labels'):
             return
+        font_size = self._font(font_size)
 
         path = glass.path
         n = len(path)
@@ -1513,6 +1750,7 @@ class SVGRenderer:
         Returns:
             bool: True on success.
         """
+        stroke_width = self._size(stroke_width)
         from ..analysis.glass_geometry import get_edge_descriptions
 
         edges = get_edge_descriptions(glass_obj)
@@ -1577,10 +1815,10 @@ class SVGRenderer:
             ray_subsample_seed: Optional seed for the random subsample, for a
                 reproducible picture across re-renders. Default None
                 (a different random subset each call).
-            ray_stroke_width (float): Line width in pixels for ray segments
+            ray_stroke_width (float): Line width, in the renderer's size_unit for ray segments
                 (default: 1.5, matching draw_ray_with_scene_settings's own
                 default -- unchanged rendering unless overridden).
-            edge_stroke_width (float): Line width in pixels for scene object
+            edge_stroke_width (float): Line width, in the renderer's size_unit for scene object
                 boundaries -- glass polygon edges (draw_glass_path) and
                 line-based objects like mirrors/detectors (draw_line_segment)
                 (default: 2.0, matching both methods' own defaults --
@@ -1732,7 +1970,7 @@ class SVGRenderer:
             highlight_stroke_width (float): Stroke width for highlighted rays.
             dim_opacity (float): Opacity for non-highlighted rays.
             base_ray_color (str): Color for non-highlighted rays.
-            base_stroke_width (float): Line width in pixels for non-highlighted
+            base_stroke_width (float): Line width, in the renderer's size_unit for non-highlighted
                 rays when highlight_ray_uuids is given (default: 1.0, matching
                 the previous hardcoded value -- unchanged rendering unless
                 overridden). Widen this if a thin base ray gets fully hidden
@@ -1746,7 +1984,7 @@ class SVGRenderer:
                 is usually the more useful direction: a solid base ray shows
                 through the gaps of an overlapping dashed highlighted one,
                 instead of being fully occluded regardless of stroke width.
-            ray_stroke_width (float): Line width in pixels for rays when
+            ray_stroke_width (float): Line width, in the renderer's size_unit for rays when
                 highlight_ray_uuids is None -- i.e. the same "just draw
                 everything normally" case draw_scene handles (default: 1.5,
                 matching draw_scene's own default). Has no effect once
@@ -1794,7 +2032,7 @@ class SVGRenderer:
                 label clutter at the defaults above -- set draw_obj_labels/
                 draw_edge_labels to False, or shrink the font sizes, the same
                 way draw_scene's own callers already do.
-            edge_stroke_width (float): Line width in pixels for scene object
+            edge_stroke_width (float): Line width, in the renderer's size_unit for scene object
                 boundaries -- glass polygon edges (draw_glass_path) and
                 line-based objects like blockers/detectors (draw_line_segment)
                 (default: 2.0, matching both methods' own defaults --
@@ -1905,7 +2143,7 @@ class SVGRenderer:
                 line = self._edge_element(
                     edge,
                     stroke=edge_highlight_color,
-                    stroke_width=edge_highlight_width,
+                    stroke_width=self._size(edge_highlight_width),
                     stroke_opacity=0.9,
                 )
                 line['inkscape:label'] = f'highlight: {glass_name} {edge_label}'

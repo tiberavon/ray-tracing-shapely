@@ -116,9 +116,9 @@ def test_one_mirror():
     assert astigmatism_free_pupils(r, -1.0)[1] == math.inf
     y, ub = 30.0, 0.02
     s = trace([1 / r], [], [1.0, -1.0], 0, epd=2 * y, field=ub)
-    W = mirror_seidel_sums(s).wave_coefficients()
+    W = mirror_seidel_sums(s).wave_coefficients_mm()
     assert W["W040"] == pytest.approx(sphere_spherical(y, r))           # eq. 16.7
-    Wp = mirror_seidel_sums(s, [-1.0]).wave_coefficients()
+    Wp = mirror_seidel_sums(s, [-1.0]).wave_coefficients_mm()
     assert Wp["W040"] == pytest.approx(0.0, abs=1e-15) and Wp["W131"] == pytest.approx(paraboloid_coma(y, r, ub))
     n = 1.5                                                              # a Schmidt plate at the centre of curvature
     plate = trace([0.0, 0.0, 1 / r], [5.0, -r], [1.0, n, 1.0, -1.0], 0, epd=2 * y, field=ub)

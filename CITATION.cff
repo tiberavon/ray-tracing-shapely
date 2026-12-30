@@ -24,7 +24,7 @@ keywords:
   - nonimaging optics
   - photobiological safety
 license: Apache-2.0
-version: "0.7.0"
+version: "0.7.1"
 references:
   - type: software
     title: Ray Optics Simulation
@@ -36,3 +36,14 @@ references:
     license: Apache-2.0
     notes: >-
       The upstream JavaScript project this one began as a translation of.
+  - type: software
+    title: os-optics-lens
+    authors:
+      - name: The os-optics-lens authors and contributors
+    version: "0.4.0"
+    url: "https://github.com/JunLin615/os-optics-lens"
+    license: MIT
+    notes: >-
+      Published lens prescriptions, most transcribed from patents, that the
+      lens collection converts on the user's machine. Not distributed with
+      this package; each converted lens cites its own source.

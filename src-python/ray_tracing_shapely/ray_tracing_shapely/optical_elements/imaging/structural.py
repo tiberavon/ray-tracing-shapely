@@ -27,9 +27,11 @@ is chosen by its structure first, then scaled (Sasián Table 4.1).
 
 - `Structural`: the seven coefficients; `.seidel_sums(...)` gives the Seidel
   sums (Table A3.1); `.stop_shifted(S̄σ)` moves the stop (Table A3.2).
-- `SeidelSums`: S_I … S_V, C_L, C_T; `.wave_coefficients(λ)` gives
-  W040, W131, W222, W220, W311 (and W220P, δW020, δW111) (Table A1.1);
-  `.stop_shifted(S̄)` (Table A1.4).
+- `SeidelSums`: S_I … S_V, C_L, C_T; `.wave_coefficients(wavelength_um)`
+  gives W040, W131, W222, W220, W311 (and W220P, δW020, δW111) in waves
+  (Table A1.1), `.wave_coefficients_mm()` the same as lengths;
+  `.stop_shifted(S̄)` (Table A1.4). `wavelength_mm(wavelength_um)` converts
+  a wavelength after checking it is light in µm (`WAVELENGTH_RANGE_UM`).
 - `thin_lens(n, X, Y)`: a thin lens in air, stop at the lens (Table A3.6), from
   its shape factor X and conjugate factor Y; `thin_lens_curvatures`,
   `shape_factor`, `conjugate_factor` (and from a component's ray slopes) and
@@ -40,8 +42,13 @@ is chosen by its structure first, then scaled (Sasián Table 4.1).
   the stop-shift parameter S̄σ from rays or from the pupil's distance.
 
 **Sign.** The book's: a positive thin lens has positive σ_I and positive
-spherical aberration W040. Lens units are whatever the inputs are in; W comes
-out in waves when λ is given in the same unit.
+spherical aberration W040. Optiland's own Seidel sums carry the opposite sign.
+
+**Units.** The sums are lengths in the lens's unit. In waves they need that
+unit to be mm: the wavelength is given in µm (``wavelength_um``) and a value
+that is not light in µm (nm, mm) is refused, since it would give waves a
+thousand times off with no error. A lens in another unit: take
+`wave_coefficients_mm()` and divide by the wavelength in that unit.
 
 **Two notes on the tables.** In Table A3.5 the thin-lens curvatures read
 c₁ = Φ(X + 1)/(2n − 1). Only 2(n − 1) gives c₁ − c₂ = Φ/(n − 1), so
@@ -56,6 +63,24 @@ from dataclasses import dataclass, fields
 from typing import Dict, List, Optional, Sequence, Tuple
 
 
+#: The wavelengths `wavelength_mm` takes, µm: in nm (100 to 20000) or in mm (0.0001 to 0.02) none of them falls inside.
+WAVELENGTH_RANGE_UM = (0.1, 20.0)
+
+
+def wavelength_mm(wavelength_um: float) -> float:
+    """A wavelength in µm as mm, after checking it is light in µm.
+
+    Raises:
+        ValueError: a value outside `WAVELENGTH_RANGE_UM` (a wavelength in nm or in mm, or none at all).
+    """
+    lo, hi = WAVELENGTH_RANGE_UM
+    w = float(wavelength_um)
+    if not lo <= w <= hi:
+        raise ValueError(f"wavelength_um is in µm, {lo:g} to {hi:g}, got {w:g}: 587.6 nm is 0.5876, not 587.6 or "
+                         "0.0005876; for lengths use wave_coefficients_mm()")
+    return w * 1e-3
+
+
 @dataclass(frozen=True)
 class SeidelSums:
     """The Seidel sums S_I … S_V and the chromatic sums C_L, C_T, in the book's sign (Table A1.1)."""
@@ -68,13 +93,23 @@ class SeidelSums:
     C_L: float = 0.0
     C_T: float = 0.0
 
-    def wave_coefficients(self, wavelength: float = 1.0) -> Dict[str, float]:
-        """The wave coefficients, in waves of ``wavelength`` (in the sums' length unit); 1.0 keeps lengths.
+    def wave_coefficients_mm(self) -> Dict[str, float]:
+        """The wave coefficients as lengths, in the sums' unit (mm for a lens in mm).
 
-        W040 = S_I/8, W131 = S_II/2, W222 = S_III/2, W220 = (S_III + S_IV)/4, W311 = S_V/2, W220P = S_IV/4,
-        δW020 = C_L/2, δW111 = C_T.
+        W040 = S_I/8, W131 = S_II/2, W222 = S_III/2, W220 = (S_III + S_IV)/4 (it holds half of W222), W311 = S_V/2,
+        W220P = S_IV/4 (the Petzval part alone, already inside W220), δW020 = C_L/2, δW111 = C_T.
         """
-        k = 1.0 / float(wavelength)
+        return self._coefficients(1.0)
+
+    def wave_coefficients(self, wavelength_um: float) -> Dict[str, float]:
+        """The wave coefficients in waves of ``wavelength_um`` (µm), for sums in mm (see `wave_coefficients_mm`).
+
+        Raises:
+            ValueError: a wavelength that is not light in µm (`WAVELENGTH_RANGE_UM`): 587.6 nm is 0.5876.
+        """
+        return self._coefficients(1.0 / wavelength_mm(wavelength_um))
+
+    def _coefficients(self, k: float) -> Dict[str, float]:
         return {"W040": k * self.S_I / 8, "W131": k * self.S_II / 2, "W222": k * self.S_III / 2,
                 "W220": k * (self.S_III + self.S_IV) / 4, "W311": k * self.S_V / 2, "W220P": k * self.S_IV / 4,
                 "dW020": k * self.C_L / 2, "dW111": k * self.C_T}
@@ -290,7 +325,7 @@ def combine(components: Sequence[Component], *, phi: float, y_p: float, K: float
     return Structural(*total)
 
 
-__all__ = ["Component", "SeidelSums", "Structural", "aplanatic_thin_lens", "combine", "conjugate_factor",
+__all__ = ["WAVELENGTH_RANGE_UM", "Component", "SeidelSums", "Structural", "aplanatic_thin_lens", "combine", "conjugate_factor",
            "conjugate_factor_from_slopes", "min_spherical_shape", "pupil_from_stop_shift", "reflecting_surface", "shape_factor",
            "stop_shift_for_zero_coma", "stop_shift_from_pupil", "stop_shift_parameter", "thin_lens",
-           "thin_lens_constants", "thin_lens_curvatures", "thin_lens_power", "zero_coma_shape"]
+           "thin_lens_constants", "thin_lens_curvatures", "thin_lens_power", "wavelength_mm", "zero_coma_shape"]

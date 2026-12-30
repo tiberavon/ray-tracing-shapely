@@ -49,7 +49,8 @@ Zoom listings (Kidger, *Intermediate Optical Design*, chapter 9):
   setting some spaces (space 0 the object distance), as a book prints a
   zoom; each position's matrix, EFL, back focus, principal planes, a
   group's conjugates and magnification, and the Petzval sum (eq. 9.1),
-  which no position changes.
+  which no position changes; `ZoomListing.cardinal_points` a range's six
+  cardinal points (`cardinal`), in the media on each side.
 
 Lengths in any one unit; slopes follow n′u′ = nu − yφ.
 ===============================================================================
@@ -63,6 +64,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
+from .cardinal import CardinalPoints, cardinal_points_of_matrix
 from .gaussian_beam import abcd_matrix
 
 
@@ -377,15 +379,29 @@ class ZoomListing:
 
     def principal_planes(self, position: int, first: int = 1, last: Optional[int] = None) -> Tuple[float, float]:
         """The front principal plane from surface ``first``'s vertex and the rear one from ``last``'s (positive to
-        the right), in air on both sides.
+        the right), in the media on each side of the range (n (D - 1)/C and n' (1 - A)/C; air: (D - 1)/C and
+        (1 - A)/C).
 
         Raises:
             ValueError: an afocal range.
         """
+        last = self.surfaces if last is None else last
         (A, _), (C, D) = self.matrix(position, first, last)
         if C == 0.0:
             raise ValueError("an afocal system has no principal planes")
-        return (D - 1.0) / C, (1.0 - A) / C
+        return self._index_before(first) * (D - 1.0) / C, float(self.indices[last - 1]) * (1.0 - A) / C
+
+    def cardinal_points(self, position: int, first: int = 1, last: Optional[int] = None) -> CardinalPoints:
+        """The six cardinal points of surfaces ``first``..``last`` at a position, each from surface ``first``'s
+        vertex (`cardinal.CardinalPoints`), in the media on each side of the range.
+
+        Raises:
+            ValueError: a range outside the lens; CardinalError (a ValueError) an afocal range.
+        """
+        last = self.surfaces if last is None else last
+        M = self.matrix(position, first, last)
+        length = float(sum(self.spaces(position)[first - 1:last - 1]))
+        return cardinal_points_of_matrix(M, length, self._index_before(first), float(self.indices[last - 1]))
 
     def group_conjugates(self, position: int, first: int = 1,
                          last: Optional[int] = None) -> Tuple[float, float, float]:

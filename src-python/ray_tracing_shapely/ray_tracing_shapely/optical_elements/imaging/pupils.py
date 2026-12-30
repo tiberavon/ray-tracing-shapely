@@ -28,7 +28,8 @@ rays (`stress.ParaxialSurface`):
 - `exchanged(surfaces)`: the surfaces with the marginal and the chief ray
   exchanged, the rays of the pupil's own imaging. `pupil_seidel_sums` is
   `seidel_sums` of them: W̄040 = S̄_I/8, W̄131 = S̄_II/2, W̄222 = S̄_III/2,
-  W̄220 = (S̄_III + S̄_IV)/4, W̄311 = S̄_V/2.
+  W̄220 = (S̄_III + S̄_IV)/4, W̄311 = S̄_V/2; `pupil_coefficients(surfaces,
+  wavelength_um)` in waves, `pupil_coefficients_mm(surfaces)` as lengths.
 - `pupil_from_image(W, K, ...)`: the same coefficients from the image ones
   and the slopes in object and image space (Table A2.1). W̄040 has no image
   partner among the primary coefficients (it is the image function's W400).
@@ -38,8 +39,8 @@ rays (`stress.ParaxialSurface`):
 - `relative_illumination(H, ubar, W131_bar, K)`: eq. 13.6.
 
 Sign: the book's (Table A1.1; a positive thin lens has positive spherical
-aberration). Lengths in the rays' unit: divide by a wavelength in that unit
-for waves. Slopes follow n′u′ = nu − yφ; Δ{x} is x in image space less x in
+aberration). Lengths in the rays' unit; waves for rays in mm, the wavelength
+in µm (``wavelength_um``, checked as `structural.wavelength_mm` does). Slopes follow n′u′ = nu − yφ; Δ{x} is x in image space less x in
 object space.
 ===============================================================================
 """
@@ -48,7 +49,7 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Sequence
 
 from .stress import ParaxialSurface
-from .structural import SeidelSums
+from .structural import SeidelSums, wavelength_mm
 
 #: The pupil coefficients, by name, and the image coefficients each is tied to by Table A2.1 (W̄040: none).
 PUPIL_TERMS = ("W040", "W131", "W222", "W220", "W311")
@@ -129,9 +130,19 @@ def pupil_seidel_sums(surfaces: Sequence[ParaxialSurface]) -> SeidelSums:
     return seidel_sums(exchanged(surfaces))
 
 
-def pupil_coefficients(surfaces: Sequence[ParaxialSurface], wavelength: float = 1.0) -> Dict[str, float]:
-    """W̄040, W̄131, W̄222, W̄220, W̄311 from the exchanged rays, in waves of ``wavelength`` (1.0: lengths)."""
-    w = pupil_seidel_sums(surfaces).wave_coefficients(wavelength)
+def pupil_coefficients(surfaces: Sequence[ParaxialSurface], wavelength_um: float) -> Dict[str, float]:
+    """W̄040, W̄131, W̄222, W̄220, W̄311 from the exchanged rays, in waves of ``wavelength_um`` (µm; rays in mm).
+
+    Raises:
+        ValueError: a wavelength that is not light in µm (`structural.wavelength_mm`).
+    """
+    w = pupil_seidel_sums(surfaces).wave_coefficients(wavelength_um)
+    return {k: w[k] for k in PUPIL_TERMS}
+
+
+def pupil_coefficients_mm(surfaces: Sequence[ParaxialSurface]) -> Dict[str, float]:
+    """W̄040, W̄131, W̄222, W̄220, W̄311 from the exchanged rays, as lengths in the rays' unit."""
+    w = pupil_seidel_sums(surfaces).wave_coefficients_mm()
     return {k: w[k] for k in PUPIL_TERMS}
 
 
@@ -143,15 +154,19 @@ def slopes(surfaces: Sequence[ParaxialSurface]) -> Dict[str, float]:
 
 
 def pupil_from_image(W: Dict[str, float], K: float, *, u: float, ubar: float, u_prime: float, ubar_prime: float,
-                     wavelength: float = 1.0) -> Dict[str, float]:
-    """W̄131, W̄222, W̄220, W̄311 from the image coefficients ``W`` (W131, W222, W220, W311, in waves of
-    ``wavelength``) and the slopes in object and image space (Table A2.1):
+                     wavelength_um: Optional[float] = None) -> Dict[str, float]:
+    """W̄131, W̄222, W̄220, W̄311 from the image coefficients ``W`` (W131, W222, W220, W311) and the slopes in object
+    and image space (Table A2.1); ``W`` and the result in waves of ``wavelength_um`` (µm, 𝒦 in mm), or lengths in
+    𝒦's unit when it is None:
 
         W̄131 = W311 + ½𝒦Δ{ū²},  W̄222 = W222 + ½𝒦Δ{uū},  W̄220 = W220 + ¼𝒦Δ{uū},  W̄311 = W131 + ½𝒦Δ{u²}.
 
     The slopes are reduced (n·u) where the media differ; a lens in air reads them as they are.
+
+    Raises:
+        ValueError: a wavelength that is not light in µm (`structural.wavelength_mm`).
     """
-    k = K / float(wavelength)
+    k = K if wavelength_um is None else K / wavelength_mm(wavelength_um)
     d_ubar2 = ubar_prime ** 2 - ubar ** 2
     d_uubar = u_prime * ubar_prime - u * ubar
     d_u2 = u_prime ** 2 - u ** 2
@@ -192,7 +207,7 @@ def _check_dn(surfaces: Sequence[ParaxialSurface], dn: Optional[Sequence[float]]
                          f"{len(dn)} and {len(dn_prime)} given")
 
 
-__all__ = ["PUPIL_TERMS", "exchanged", "lagrange_invariant", "pupil_chromatic", "pupil_coefficients",
+__all__ = ["PUPIL_TERMS", "exchanged", "lagrange_invariant", "pupil_chromatic", "pupil_coefficients", "pupil_coefficients_mm",
            "pupil_from_image", "pupil_seidel_sums", "relative_illumination", "seidel_sums", "seidel_terms", "slopes",
            "ubar_prime"]
 

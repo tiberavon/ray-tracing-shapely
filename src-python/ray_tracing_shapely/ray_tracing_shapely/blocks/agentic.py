@@ -23,7 +23,7 @@ new tool (`KD12`: one tool per block would add a tool per recipe, forever):
     block_list(kind)              every block: its name, kind and one line
     block_describe(name)          one block's inputs and outputs: type, unit, default
     block_run(name, inputs)       run it; each output kept in the store as a handle
-    block_value(ref, path)        a kept value's JSON form, or written to a file
+    block_value(ref, path)        a kept value's JSON form, or written to a file (a picture as SVG)
     block_values()                the kept values: handle, type, what made it
     block_graph(path, refs)       the kept values written as a graph document
 
@@ -57,7 +57,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from .registry import Block, Port, get_block, list_blocks
-from .types import BlockTypeError, ListOf, Optional_, ValueType, block_warnings
+from .types import BlockTypeError, ListOf, Optional_, Picture, ValueType, block_warnings
 
 #: The longest JSON form `block_run` and `block_value` put in a reply, in characters (`KA8`).
 MAX_INLINE = 4000
@@ -232,7 +232,8 @@ def _run_again(b: Block, inputs: Dict[str, Any]) -> Tuple[Dict[str, Any], List[s
 
 
 def block_value(ref: str, path: Optional[str] = None) -> Dict[str, Any]:
-    """A kept value's JSON form; with ``path``, written there as JSON instead (a scene: a scene file)."""
+    """A kept value's JSON form; with ``path``, written there as JSON instead (a scene: a scene file; a picture:
+    its SVG, an .svg file an agent or a browser can open)."""
     kept = _STORE.get(ref)
     if kept is None:
         return _error(f"no kept value {ref!r}; block_values lists them")
@@ -243,7 +244,8 @@ def block_value(ref: str, path: Optional[str] = None) -> Dict[str, Any]:
         try:
             target = Path(path).expanduser()
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps(form, indent=2), encoding="utf-8")
+            is_picture = isinstance(kept["live"], Picture)
+            target.write_text(kept["live"].svg if is_picture else json.dumps(form, indent=2), encoding="utf-8")
         except OSError as e:
             return _error(f"could not write {path}: {e}")
         return _ok({"ref": ref, "written": str(target.resolve())})
@@ -394,7 +396,8 @@ TOOLS: List[Any] = [
       "required": ["name"]}),
     (block_value, "A kept value's full JSON form (a scene as a scene file's content, a reading, a classification "
                   "with its limits). With path, write it there as JSON instead: a scene written so is a scene "
-                  "file the scene builder and a parameter study open.",
+                  "file the scene builder and a parameter study open; a picture is written as its SVG (give a "
+                  "path ending .svg), a file you or a browser can open.",
      {"type": "object", "properties": {"ref": _REF,
                                        "path": {"type": "string", "description": "A file to write it to."}},
       "required": ["ref"]}),

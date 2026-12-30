@@ -33,7 +33,8 @@ from ray_tracing_shapely.optical_elements.imaging import (
     Component, SeidelSums, Structural, aplanatic_thin_lens, combine, conjugate_factor, conjugate_factor_from_slopes,
     field_curvatures, flattening_astigmatism, mean_square_spot, min_spherical_shape, petzval_radius,
     pupil_from_stop_shift, reflecting_surface, shape_factor, stop_shift_for_zero_coma, stop_shift_from_pupil,
-    stop_shift_parameter, thin_lens, thin_lens_curvatures, thin_lens_power, wavefront_variance, zero_coma_shape)
+    stop_shift_parameter, thin_lens, thin_lens_curvatures, thin_lens_power, wavefront_variance, wavelength_mm,
+    zero_coma_shape)
 
 
 def test_curvatures_and_shape_factor_round_trip():
@@ -85,9 +86,21 @@ def test_stop_shift_on_coefficients_and_on_sums_agree():
 
 
 def test_wave_coefficients_from_the_sums():
-    W = SeidelSums(8.0, 2.0, 4.0, 4.0, 6.0, 2.0, 3.0).wave_coefficients(2.0)
-    assert W == {"W040": 0.5, "W131": 0.5, "W222": 1.0, "W220": 1.0, "W311": 1.5, "W220P": 0.5, "dW020": 0.5,
-                 "dW111": 1.5}
+    sums = SeidelSums(8.0, 2.0, 4.0, 4.0, 6.0, 2.0, 3.0)
+    W = sums.wave_coefficients_mm()
+    assert W == {"W040": 1.0, "W131": 1.0, "W222": 2.0, "W220": 2.0, "W311": 3.0, "W220P": 1.0, "dW020": 1.0,
+                 "dW111": 3.0}
+    waves = sums.wave_coefficients(0.5)                        # 0.5 um is 0.0005 mm
+    assert waves == pytest.approx({k: v / 0.0005 for k, v in W.items()}, rel=1e-12)
+
+
+@pytest.mark.parametrize("wrong", [587.6, 0.0005876, 0.0, -0.5, 25.0])
+def test_a_wavelength_that_is_not_light_in_um_is_refused(wrong):
+    with pytest.raises(ValueError, match="wavelength_um is in µm"):
+        SeidelSums(8.0, 2.0, 4.0, 4.0, 6.0).wave_coefficients(wrong)
+    with pytest.raises(TypeError):
+        SeidelSums(8.0, 2.0, 4.0, 4.0, 6.0).wave_coefficients()       # no default: the unit is never assumed
+    assert wavelength_mm(0.5876) == pytest.approx(0.0005876)
 
 
 def test_a_mirror_built_with_its_stop_shift_is_the_mirror_stop_shifted():

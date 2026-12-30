@@ -320,6 +320,11 @@ class Detector(LineObjMixin, BaseSceneObj):
                 'incident_angle': incident_angle,
             })
 
+        # PYTHON-SPECIFIC: lineage label, as BeamSplitter's straight-on ray. The ray is
+        # changed in place, and the simulator labels an in-place change 'reflect' unless
+        # the object names it.
+        ray.interaction_type = 'transmit'
+
         # Update ray position (ray passes through unchanged)
         # Move ray origin to incident point, keeping same direction
         ray.p2 = {'x': incident_point['x'] + ray_dx, 'y': incident_point['y'] + ray_dy}

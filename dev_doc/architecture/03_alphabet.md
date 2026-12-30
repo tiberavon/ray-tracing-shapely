@@ -566,7 +566,8 @@ the trace ran with (`C-NSQ-RUN-02`).
 ## `P-LENS-PRESCRIPTION` — an imaging lens's record
 
 The live form is the core's `LensPrescription` (`optical_elements/imaging/prescription.py`); the JSON form,
-`LensPrescription.to_dict()`, carries `"format": "lens_prescription/1"`. An infinite radius or object distance is
+`LensPrescription.to_dict()`, carries `"format": "lens_prescription/1"`, or `"lens_prescription/2"` when the record
+has a citation or a formula medium (both are read). An infinite radius or object distance is
 the text `"inf"`. The bridge's `lens_prescription.optic_of` makes the Optiland `Optic`, and `prescription_of`
 reads any `Optic` back (`C-IMG-46`, `C-IMG-47`).
 
@@ -587,7 +588,10 @@ reads any `Optic` back (`C-IMG-46`, `C-IMG-47`).
 **A medium** is one of: `{"glass", "catalogue"}` a catalogue glass, never a bare name (`C-IMG-04`);
 `{"glass", "reference"}` a named material from a data set (infrared, plastics); `{"glass", "indices",
 "source"}` indices a source prints (`C-IMG-20`); `{"n", "v"}` a model glass (Buchdahl's dispersion);
-`{"n"}` an index alone; `{"sweatt"}` Sweatt's model of a diffractive surface.
+`{"n"}` an index alone; `{"sweatt"}` Sweatt's model of a diffractive surface; `{"formula", "coefficients",
+"terms"}` (format 2), a dispersion formula with an optional `glass` name, `range_um` and `source`: `sellmeier`,
+n² = 1 + Σ Bλ²/(λ² − C) (the B, then the C in µm²), or `power_series`, n² = Σ aλ^e (the a, then the integer
+exponents), λ in air in µm and the index relative to air.
 
 **The system:**
 
@@ -603,9 +607,42 @@ reads any `Optic` back (`C-IMG-46`, `C-IMG-47`).
 | `field_weights`, `vignetting`, `wavelength_weights` | *Optional.* One per field (vignetting `[vx, vy]`) or per wavelength; 1 and 0 when absent. |
 | `positions` | *Optional.* Zoom positions or configurations: `{"spaces": [[surface, thickness], …], "label"}`, surface 0 the object distance. |
 | `name` | *Optional.* The lens's name. |
+| `citation` | *Optional* (format 2). Where the lens came from: a patent, a collection entry's citation. |
 
 The row tuples `prescription_optic` reads, `(radius, thickness, medium[, conic])` with the system's numbers as its
 arguments, are the same record written as a book prints it: `LensPrescription.from_rows` and `rows()` convert.
+
+## `P-LENS-COLLECTION` — a published lens design with its origin
+
+The live form is the core's `CollectionEntry` (`optical_elements/imaging/collection.py`); the JSON form, one line
+of a collection folder's `designs.jsonl`, carries `"format": "lens_collection_entry/1"` (`C-IMG-64`). The folder is
+built on the user's machine (`collection.default_collection_dir`, by the bridge's `lens_collection build`) and also
+holds `refused.jsonl` (`{"id", "title", "code", "detail"}` per record not converted), `manifest.json` (the source,
+its version, the counts, the check's), `licenses/` (the source's licence and notice files, as they are) and
+`index.sqlite`, the index the search reads (`C-IMG-65`): tables `designs`, `glasses`, `notes` and `refused`, each
+column described by `collection.INDEX_TABLES` and the tool `describe_collection_schema`; format
+`lens_collection_index/1` in its `meta` table. A design is in the default search when checked within 1 %, with no
+blank glass and a known licence (`in_default_search`). The same lens published twice (another source, or the
+same prescription scaled) is one group: `group_id` (the group's best design), `group_size` and `group_rank`, and
+`find` returns each group once (`C-IMG-66`). `confirmed_by` names the second source or the patent that agrees with
+a design surface by surface, and how closely; NULL for a design checked against its own numbers only (`C-IMG-67`).
+
+| Field | Meaning |
+|---|---|
+| `id` | The source's record id. |
+| `lens` | The `P-LENS-PRESCRIPTION`, format 2, its `citation` set. |
+| `kind` | The source's lens type: `camera_lens`, `eyepiece`, `microscope_objective`, ... |
+| `title` | The source's title. |
+| `citation` | The source's attribution sentence, then the origin and licence; a credited person last. |
+| `licence`, `terms` | The licence in short (`MIT`, `MIT (site default)`, `unknown`) and the source's statement of its terms. |
+| `notices` | The notice files that apply to the record (in `licenses/`). |
+| `credit` | A person the notices credit for the file, or null. |
+| `patents` | The patent numbers the citation names. |
+| `origin` | The source, its version, the record and its revision. |
+| `approximations` | The source's approximation codes for the record. |
+| `notes` | What the converter decided: a glass's n_d and V_d from its name, a formula's reference not stated, a placeholder glass, a field derived from an image height. |
+| `stated` | What the record states: `efl_mm`, `bfl_mm`, `total_track_mm`, `f_number`, `half_field_deg`, `max_image_height_mm`, `field_kind`, `conjugate`, `elements`, `aspheric_elements`, `groups`, `lens_type`, `upstream_paraxial_check`, `placeholder_glasses`. |
+| `checks` | The bridge's: `opened`, `efl_mm` (Optiland's, at the primary wavelength), `efl_rel_diff`, `within_1pct`, and `error` when a lens did not open. Empty until checked. |
 
 ## `P-LENS-DATABASE` — an imaging lens as SQL tables
 
@@ -617,7 +654,7 @@ not be filled (a placed lens has no paraxial table). Each table is filled by a f
 and adds no number of its own (`C-IMG-48`). Lengths are mm, wavelengths µm, angles degrees; Seidel sums keep the
 book's sign and say so in `convention`.
 
-**`lens`**: one row. Filled by imaging.paraxial_summary, Optiland's EPD/EPL/XPD/XPL, seidel_table_of's invariant, lens_stress.
+**`lens`**: one row. Filled by imaging.paraxial_summary, Optiland's EPD/EPL/XPD/XPL, seidel_table_of's invariant, lens_stress, the record's citation.
 
 | Column | Type | Meaning |
 |---|---|---|
@@ -636,6 +673,7 @@ book's sign and say so in `convention`.
 | `stop` | INTEGER | Stop surface, from 1. |
 | `surfaces` | INTEGER | Surfaces between object and image. |
 | `primary_um` | REAL | Primary wavelength, µm. |
+| `citation` | TEXT | The source the lens is cited from (a published design); null: none. |
 
 **`surfaces`**: one row per surface. Filled by the record, Optiland's materials and semi-apertures.
 

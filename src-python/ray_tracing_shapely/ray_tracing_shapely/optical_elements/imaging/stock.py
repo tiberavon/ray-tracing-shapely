@@ -52,7 +52,8 @@ The JSON stock list::
 A plano face is ``null``, ``"plano"`` or ``"inf"``; a glass is a name (in the
 list's catalogue) or ``{"name": ..., "catalogue": ...}``; ``diameter`` and
 ``focal_length`` may be ``null`` (not given). A part may name its own
-``supplier`` and a ``note``. Lengths in millimetres.
+``supplier``, a ``note`` and its ``variants`` (the supplier's other part
+numbers for the same lens, such as its coatings). Lengths in millimetres.
 ===============================================================================
 """
 from __future__ import annotations
@@ -98,6 +99,8 @@ class StockLens:
         focal_length: the supplier's quoted focal length, mm, or None.
         note: free text.
         flipped: True for the part turned round (`flipped`); the part number is the same.
+        variants: the supplier's other part numbers for the same lens (its coatings), so a list holds each lens
+            once.
     """
 
     supplier: str
@@ -109,6 +112,7 @@ class StockLens:
     focal_length: Optional[float] = None
     note: str = ""
     is_flipped: bool = field(default=False)
+    variants: Tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         if len(self.glasses) < 1 or len(self.thicknesses) != len(self.glasses):
@@ -165,9 +169,12 @@ class StockLens:
     def as_dict(self) -> Dict[str, Any]:
         """The part as one entry of the JSON list (in its catalogue orientation)."""
         p = self.flipped() if self.is_flipped else self
-        return {"part": p.part, "supplier": p.supplier, "radii": [None if math.isinf(r) else r for r in p.radii],
-                "thickness": list(p.thicknesses), "glass": [g.as_dict() for g in p.glasses],
-                "diameter": p.diameter, "focal_length": p.focal_length, "note": p.note}
+        out = {"part": p.part, "supplier": p.supplier, "radii": [None if math.isinf(r) else r for r in p.radii],
+               "thickness": list(p.thicknesses), "glass": [g.as_dict() for g in p.glasses],
+               "diameter": p.diameter, "focal_length": p.focal_length, "note": p.note}
+        if p.variants:
+            out["variants"] = list(p.variants)
+        return out
 
 
 @dataclass(frozen=True)
@@ -389,7 +396,8 @@ def load_stock_list(source: Union[str, Path, Mapping[str, Any]]) -> StockList:
 
     Raises:
         StockListError: the format or version not this one, a part without a number, radii, thicknesses or
-            glasses that do not fit, a number that is not one; each naming the part and the field.
+            glasses that do not fit, a number that is not one, a part number listed twice (as a part or as a
+            variant, so one lens is never offered twice); each naming the part and the field.
     """
     where_from = ""
     if isinstance(source, Mapping):
@@ -434,7 +442,18 @@ def load_stock_list(source: Union[str, Path, Mapping[str, Any]]) -> StockList:
         parts.append(StockLens(str(e.get("supplier", supplier)), number, radii, thick, glasses,  # type: ignore[arg-type]
                                _number(e.get("diameter"), f"{where}, diameter", optional=True),
                                _number(e.get("focal_length"), f"{where}, focal_length", optional=True),
-                               str(e.get("note", ""))))
+                               str(e.get("note", "")),
+                               variants=tuple(str(v) for v in _listed(e.get("variants") or [number],
+                                                                      f"{where}, variants") if str(v) != number)))
+    numbers = {(p.supplier, p.part) for p in parts}
+    variants: Dict[Tuple[str, str], str] = {}
+    for p in parts:
+        for v in p.variants:
+            if (p.supplier, v) in numbers:
+                raise StockListError(f"part {p.part}: variant {v} is listed as a part too")
+            if (p.supplier, v) in variants:
+                raise StockListError(f"part {p.part}: variant {v} is already a variant of part {variants[(p.supplier, v)]}")
+            variants[(p.supplier, v)] = p.part
     return StockList(tuple(parts), supplier, where_from)
 
 

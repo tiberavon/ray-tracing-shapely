@@ -104,6 +104,14 @@ can be queried, stored and compared with other runs.
     as a stored sweep (`rule_search`);
   - in the graph editor, the bricks, steps and rule lenses as blocks, and a notebook's checks as blocks too
     (`value_at`, `combine_numbers`, `table_difference`, `check_against`), so its claims rebuild as a graph.
+  - first order as matrices (`matrices`): a layout as a chain of 2 × 2 matrices, the product read for its foci,
+    pupils and afocal case, and the six cardinal points of a centred lens with any medium on each side (`cardinal`),
+    drawn as a matrix sheet (`analysis.matrix_sheet`, `analysis.cardinal_drawing`);
+  - the wave coefficients with the wavelength in µm (`wave_coefficients(wavelength_um)`), or as lengths
+    (`wave_coefficients_mm`);
+  - a glass given by a dispersion formula (Sellmeier or a power series) in the lens record, and a lens's citation;
+  - published lens designs (`collection`) and stock lenses from an open catalogue (`stock_sources`), converted and
+    built on the user's machine from sources the user installs or downloads; none of their data ships here.
 - **GRIN glasses** in the 2D scene, stepped by Euler or RK4, with optical paths read from the lineage; skew rays of a
   revolved GRIN part; the étendue of a sheet of rays; intensity laws for a uniformly lit plane.
 - **Fields without rays.** The vector flux and irradiance of a polygon, an elliptic disc, or a patch with a measured
@@ -330,6 +338,15 @@ Standards and patents:
 - US 7,762,697 B2 (TIR collimator), US 8,075,162 B2 (nested zoom reflector), US 7,255,467 B2 (headlamp projector
   unit, a test case of the 3D bridge).
 
+**Published lens designs.** The lens collection converts the designs of
+[os-optics-lens](https://github.com/JunLin615/os-optics-lens) (MIT, with a notice for some records; release
+0.4.0), most of them transcribed from patents' numerical examples, into lens records. None of that data ships
+with this project: the user installs the source (`pip install "ray-tracing-shapely-optiland[collection]"`), and
+the collection is built on the user's machine with the source's licence and notice files beside it. Each lens
+carries its own citation (the patent or file it was transcribed from, the record and its revision), and the
+records credited to a person keep the credit. A published prescription may be studied and simulated; making or
+selling the lens may need a licence while its patent is in force.
+
 `dev_doc/architecture/04_references.md` gives the full entries.
 
 ## Citing
@@ -352,8 +369,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 633 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **593
+Of this distribution's 648 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **608
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

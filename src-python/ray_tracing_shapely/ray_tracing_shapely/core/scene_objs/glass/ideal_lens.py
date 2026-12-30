@@ -349,6 +349,9 @@ class IdealLens(LineObjMixin, BaseSceneObj):
         point dicts with `ray`: writing into ``ray.p1`` in place would move the
         recorded segment's start onto the lens, leaving it zero-length.
         """
+        # PYTHON-SPECIFIC: lineage label. The ray is changed in place, and the simulator
+        # labels an in-place change 'reflect' unless the object names it.
+        ray.interaction_type = 'refract'
         if isinstance(ray.p2, dict):
             ix, iy = ((incident_point['x'], incident_point['y']) if isinstance(incident_point, dict)
                       else (incident_point.x, incident_point.y))

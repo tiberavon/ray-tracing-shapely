@@ -37,7 +37,7 @@ browser or an editor, in which every line is still a named thing.
 
 | File | What it holds |
 |---|---|
-| `core/svg_renderer.py` | `SVGRenderer`: the four drawing layers, the per-object draw methods, `draw_scene`, `draw_scene_with_highlights`, and the annotation helpers — point markers with labels, a direction arrow, an angle arc — for diagrams that need to explain themselves. |
+| `core/svg_renderer.py` | `SVGRenderer`: the five drawing layers, the per-object draw methods, `draw_scene`, `draw_scene_with_highlights`, `draw_text` for text that belongs to no object (a title, a legend), `draw_matrix` for a bracketed matrix (its width returned, to place the next), and the annotation helpers — point markers with labels, a direction arrow, an angle arc — for diagrams that need to explain themselves. Sizes — line widths, radii, arrows, font sizes — are in scene units, because the drawing's viewBox is; with `size_unit='px'` they are screen pixels, converted through `px`, so one set of numbers suits a scene in millimetres and one in metres. |
 
 ## What it produces
 

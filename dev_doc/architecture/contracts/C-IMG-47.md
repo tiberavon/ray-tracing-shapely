@@ -9,7 +9,7 @@ port: P-LENS-PRESCRIPTION
 viewpoint: physical
 status: enforced
 failure_mode: loud
-checked_by: src-python/ray_tracing_shapely_optiland/tests/test_lens_prescription.py::test_every_builder_s_lens_is_its_record_s_lens; src-python/ray_tracing_shapely_optiland/tests/test_lens_prescription.py::test_the_core_adapters_give_the_record_the_builder_s_optic_reads_back
+checked_by: src-python/ray_tracing_shapely_optiland/tests/test_lens_prescription.py::test_every_builder_s_lens_is_its_record_s_lens; src-python/ray_tracing_shapely_optiland/tests/test_lens_prescription.py::test_the_core_adapters_give_the_record_the_builder_s_optic_reads_back; src-python/ray_tracing_shapely_optiland/tests/test_lens_collection.py::test_a_formula_glass_is_its_formula_in_optiland_and_reads_back
 witness: src-python/ray_tracing_shapely_optiland/tests/test_lens_prescription.py::test_a_lens_carries_its_record_and_the_record_blocks_wire_it
 tracked_by: null
 conflicts_with: null
@@ -35,6 +35,8 @@ since: 0.7
   moved by `moved_optic` keeps its nominal thicknesses, so its group offsets read back.
 - A `Lens` carries its record in its JSON form (`prescription`) and is rebuilt from it exactly. The earlier form's
   rows, stop and vignetting are kept beside it for a lens of spheres.
+- A formula medium is built as a `FormulaMaterial`, whose index is the formula's at every wavelength, and reads back
+  as the same medium. A record's citation stays with the record: an `Optic` has nowhere to hold it.
 
 **Invariants.** The image surface's medium is not read, because it changes no ray. `optic_of` gives it the last
 medium, as `prescription_optic` does.

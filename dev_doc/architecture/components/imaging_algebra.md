@@ -34,11 +34,12 @@ Its sibling `imaging_measures` traces the same lenses with Optiland, and
 
 ## Modules
 
-All under `optical_elements/imaging/`.
+All under `optical_elements/imaging/`, but for the matrix sheet, which draws and so sits in `analysis/` with the
+other drawing layers.
 
 | File | What it holds |
 |---|---|
-| `structural.py` | Structural coefficients σ of thin elements; Seidel sums and wave coefficients from them; stop shift; a mirror; `combine`. |
+| `structural.py` | Structural coefficients σ of thin elements; Seidel sums and wave coefficients from them (in waves of a wavelength in µm, checked as light, or as lengths: `wave_coefficients_mm`); stop shift; a mirror; `combine`. |
 | `field_curves.py` | Petzval, sagittal, medial and tangential field curves; artificial flattening. |
 | `chromatic.py` | Achromat, apochromat, secondary spectrum, athermal pair; V over any band; a glass from n, V and a partial dispersion. |
 | `thin_doublet.py` | The thin achromatic doublet's coefficients, its aplanatic and coma-free cemented shapes. |
@@ -47,13 +48,17 @@ All under `optical_elements/imaging/`.
 | `layout.py` | A first-order layout by the y-nu trace, with solves, invariant and clear diameters. |
 | `seidel_tables.py` | A per-surface Seidel table naming its chief ray (paraxial or aimed at the real one); a lens record's table, its signs set at each mirror (`seidel_table_of`). |
 | `eccentricity.py` | The chief ray from the marginal by the eccentricity; stop shift; Wynne's pupil relations. |
-| `pupils.py` | Pupil aberrations from the paraxial rays. |
+| `pupils.py` | Pupil aberrations from the paraxial rays (`pupil_coefficients` in waves of a wavelength in µm, `pupil_coefficients_mm` as lengths). |
 | `lens_forms.py` | Classical closed forms: transverse aberrations from the sums; angular forms for afocals. |
 | `stress.py` | Power spread (W), symmetry about the stop (S), n sin I; the thick Petzval radius. |
 | `mirrors.py` | Mirror systems to fourth order: signed indices, conics and A₄, two-mirror solutions. |
 | `decentred.py` | Decentred listings in SIGMA's convention: surface frames, rotations, closest approach. |
 | `zoom.py` | Zooms to first order: two-group motions, cams, the Donders afocal; a zoom listing and its positions. |
 | `gaussian_beam.py` | Gaussian beams: q through a (y, nu) matrix, waist, divergence, aperture transmission. |
+| `matrices.py` | A layout as a chain of unimodular 2 × 2 matrices on (y, n u), one per gap and power (`layout_steps`, `system_matrix`, `trace_steps`); a product read (`read_matrix`: object and image, afocal, the focal planes); the pupils from the chief ray (`layout_pupils`); the stop imaged through one side as a layout of its own (`pupil_layout`). |
+| `analysis/matrix_sheet.py` | `draw_matrix_sheet`: a layout drawn as a scene with its rays and, under it, a matrix per step, their product, its reading and the ray table; views of the system and of either pupil; every number drawn returned. |
+| `cardinal.py` | A centred lens's six cardinal points (F F′, P P′, N N′), each from its first surface, with any medium on each side: from a matrix (`cardinal_points_of_matrix`, the formulas once), from surfaces (`cardinal_points`), a `Layout` (`layout_cardinal_points`) or a `LensPrescription` (`prescription_cardinal_points`); `ZoomListing.cardinal_points` and `read_matrix`'s `cardinal` use it. |
+| `analysis/cardinal_drawing.py` | `draw_cardinal_points` (the marks and labels on any picture, one label where points coincide, an arrow for a point off the picture) and `draw_cardinal_diagram` (the lens to scale with its points and the media shaded). |
 | `evaluation.py` | Image evaluation in closed form: Airy pattern, Strehl, wavefront variance from the coefficients. |
 | `image_quality.py` | Image quality as rules, each with its source and range. |
 | `ray_measures.py` | Aberrations from traced rays: a fan's wavefront, equal-area rings, the geometric MTF. |
@@ -65,12 +70,15 @@ All under `optical_elements/imaging/`.
 | `operations.py` | Scale, reverse, split and bend on prescription rows. |
 | `tolerancing.py` | Tolerance arithmetic: RSS, budgets, rings, Monte Carlo yield, test plates, centring. |
 | `miniature.py` | A sensor's specification for a phone lens; plastics. |
-| `stock.py` | Stock-lens lists in JSON, read and checked; a part's paraxial numbers. |
+| `stock.py` | Stock-lens lists in JSON, read and checked; a part's paraxial numbers; a part's other part numbers (`variants`). |
+| `stock_sources.py` | Stock lenses from optoparts, fetched at a pinned commit into the user's cache after its terms are shown, and written as a stock list with each lens once, its coating variants under it. |
 | `section.py` | `LensSection`: a prescription in the 2D scene, on any axis, with conics, aspheres, mirrors and moved groups; each object and face as a surface (`face_map`), a barrel with a mount ring at each rim (`add_barrel`). |
 | `bricks.py` | Bricks: a lens fragment with the property it guarantees, checked when it is made by the paraxial trace and the Seidel sums - the C and A surface rules, an aplanatic meniscus, a buried surface, a field lens, thin shapes, an achromat, a flattening meniscus, two-group layouts, a symmetric pair, a Cooke triplet, a Schmidt camera, mirrors (`brick`, `BRICKS`). |
 | `rule_lenses.py` | Lenses whose every curvature follows a surface rule, C concentric about the chief ray or A aplanatic, the stop in any air space: the layouts counted and listed (`layouts`, `layout_count`), the curvatures solved (`rule_curvatures`), the lens as a record scaled to its focal length (`rule_lens`), its real-ray spot through spheres at the best focus (`spot`, `trace_spheres`), one layout optimised by its distances and indices only (`optimise_layout`), many ranked (`search`). |
 | `rule_search.py` | The rule-lens search as a sweep: layouts in chunks, one job each, every chunk stored (`RuleSearchSweepSpec`, `chunk_configs`, `rule_search_job`, `designs_of`). |
 | `steps.py` | A design's steps on the record: parts joined with their spaces and stop, a thin lens thickened with its focal length held, a singlet removed, the stop moved, a conic set, the image refocused (`join`, `thicken`, `remove_element`, `move_stop`, `set_conic`, `refocus`); a lens made surface by surface from rules, C, A, M, a plane or a radius, scaled to its focal length (`chain`, `RULES`). |
+| `collection.py` | Published designs from os-optics-lens converted into lens records with their citation, licence and notes, or refused by code; a collection folder built on the user's machine and read back; its SQLite index, searched by parameters (`find`) or opened read-only for SQL; the same lens published twice grouped, and found once. |
+| `collection_reference.py` | The collection's designs compared with a second source (Beam42's listings, read on the user's machine) or the patent at f = 1; the reference set of designs so confirmed, with each source's lineage. |
 | `prescription.py` | `LensPrescription`, the lens record: surfaces and system data, its JSON form, positions; made from rows, a zoom listing, a mirror system or a decentred listing. |
 
 ## What it produces
@@ -80,6 +88,8 @@ the program to use.
 
 - **`P-LENS-PRESCRIPTION`**: the lens record, `LensPrescription`, and the
   block type `lens_prescription` that carries it on a wire.
+- **`P-LENS-COLLECTION`**: a published lens design with its origin, `CollectionEntry`, one line of a collection
+  folder built on the user's machine, and the folder's index.
 - **`P-LENS-BRICK`**: a lens fragment with its property and the checks of it, `Brick`, and the block type
   `lens_brick`.
 - **`P-LENS-SECTION`**: a lens drawn in the 2D scene, which the 3D bridge
@@ -153,6 +163,13 @@ with a test that checks it.
 | `C-IMG-53` | **Makes** it. The whole systems - a pair symmetric about the stop cancels coma, distortion and lateral colour at 1:1; a Cooke triplet meets its Petzval sum with no colour, coma, astigmatism or distortion; a Schmidt camera has no spherical aberration, coma or astigmatism; a paraboloid and a two-mirror telescope no spherical aberration, a Ritchey-Chretien no coma. |
 | `C-IMG-54` | **Shares** it with `blocks`. A lens's design steps on its record - parts joined with their surfaces kept and the image at the paraxial focus, a thin lens thickened with its focal length held and each edge met, three edits (remove a singlet, move the stop, set a conic) that change only what they name, and a lens made surface by surface from rules (C, A, M), each surface keeping its rule's zero sums when scaled. |
 | `C-IMG-59` | **Shares** it with `blocks`. Lenses of surface rules - every curvature follows its rule (C concentric about the chief ray, A aplanatic) with the stop in any air space, the layouts are counted as the rule says, and the search varies only distances and indices. |
+| `C-IMG-60` | **Shares** it with `blocks`. A layout's matrices - one unimodular 2 x 2 matrix on (y, n u) per gap and power, the layout's own trace; the pupils from the chief ray, the same as the stop imaged through each side; the sheet draws every step and says what it cannot draw. |
+| `C-IMG-61` | **Shares** it with `blocks`. A lens's cardinal points - the six from one matrix, each from the first surface, with any medium on each side; the same from surfaces, a layout, a prescription and a zoom listing; an afocal system refused; drawn with one label where points coincide. |
+| `C-IMG-62` | **Shares** it with `imaging_agentic`. Wave coefficients in waves take the wavelength in µm and refuse a value that is not light in µm; lengths have their own name; the agent tool's answer carries its unit, wavelength, sign and terms. |
+| `C-IMG-65` | **Shares** it with `imaging_measures`. The lens collection is searched through one read-only index (`build_index`, `find`, `entry`), its flagged designs left out unless asked, and a design found opens as a lens that keeps its citation. |
+| `C-IMG-67` | **Shares** it with `imaging_measures`. A collection design is confirmed only by a source other than its own transcription (a second listing or the patent) agreeing surface by surface at f = 1 (`collection_reference`); the index's `confirmed_by` says by which and how closely. |
+| `C-IMG-66` | **Shares** it with `imaging_measures`. Stock lenses fetched from optoparts at a pinned commit are listed once per lens, coatings as variants (`stock_sources`, `StockLens.variants`), and a design published twice is one group that `find` returns once (`lens_fingerprint`, `same_lens`). |
+| `C-IMG-64` | **Shares** it with `imaging_measures`. A published lens record becomes a lens record with its citation, or is refused by code; nothing is corrected silently, the source's own approximations travel with it, and its focal length is checked in Optiland. |
 | `C-VOCAB-02` | **Shares** it with `imaging_agentic`, `imaging_measures`. The imaging modules' parameters use the vocabulary's words, and no name is both a block and an agent tool. |
 
 ## How it is shipped

@@ -70,10 +70,10 @@ class Ray:
         interaction_type (str): How this ray was created:
             'source' = emitted by a light source (no parent)
             'reflect' = Fresnel reflection or mirror reflection
-            'refract' = Snell's law refraction
+            'refract' = Snell's law refraction, or bent by an ideal lens
             'tir' = total internal reflection
             'grin' = a step through a GRIN glass
-            'transmit' = straight on, through a beam splitter
+            'transmit' = straight on, through a beam splitter or a detector
 
     Optical Path Length Attribute (PYTHON-SPECIFIC FEATURE, P-RAY-LINEAGE
     -- dev_doc/architecture/components/core_simulator.md):

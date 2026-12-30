@@ -82,6 +82,15 @@ few numbers per glass, with no ray tracer.
   focal length, cam curves, the Donders afocal) and object shifting (Table
   A1.5, eq. 18.6); a zoom listing with its positions, eq. 9.2's conjugate
   and the symmetric variator.
+- `matrices`: a layout as a chain of 2 x 2 matrices on (y, n u), one per
+  gap and power; their product read (object and image, afocal, the focal
+  planes); the pupils from the chief ray; the stop seen through one side as
+  a layout of its own (`pupil_layout`). The sheet that draws them is
+  `analysis.matrix_sheet`.
+- `cardinal`: the six cardinal points (F F', P P', N N') of a centred lens,
+  each from its first surface, with any medium on each side; from surfaces,
+  a matrix, a `Layout` or a `LensPrescription`. Drawn by
+  `analysis.cardinal_drawing`.
 - `decentred`: a decentred listing's surfaces placed in SIGMA's convention
   (decentres, then α, β, γ; new-axis surfaces), its frames as turns about
   fixed axes, and two rays' closest approach.
@@ -144,10 +153,11 @@ from .structural import (Component, SeidelSums, Structural, aplanatic_thin_lens,
                          conjugate_factor_from_slopes,
                          min_spherical_shape, pupil_from_stop_shift, reflecting_surface, shape_factor,
                          stop_shift_for_zero_coma, stop_shift_from_pupil, stop_shift_parameter, thin_lens,
-                         thin_lens_constants, thin_lens_curvatures, thin_lens_power, zero_coma_shape)
+                         thin_lens_constants, thin_lens_curvatures, thin_lens_power, wavelength_mm, zero_coma_shape,
+                         WAVELENGTH_RANGE_UM)
 from .stress import (ParaxialSurface, chief_invariant, petzval_radius_thick, power_distribution, ray_stress,
                      stop_symmetry, thin_petzval, thin_triplet, weighted_power)
-from .pupils import (PUPIL_TERMS, exchanged, lagrange_invariant, pupil_chromatic, pupil_coefficients,
+from .pupils import (PUPIL_TERMS, exchanged, lagrange_invariant, pupil_chromatic, pupil_coefficients, pupil_coefficients_mm,
                      pupil_from_image, pupil_seidel_sums, relative_illumination, seidel_sums, seidel_terms,
                      ubar_prime)
 from .seidel_tables import SeidelTable, aimed_chief_start, paraxial_surfaces, real_meridional, seidel_table, seidel_table_of
@@ -164,6 +174,10 @@ from .decentred import (DecentredSurface, SurfaceFrame, closest_approach, fixed_
 from .zoom import (Group, ListingPosition, ZoomListing, ZoomPosition, astigmatism_shift_free, cam, combined_power,
                    conjugate_length, conjugate_travel, conjugates, donders, object_shift, symmetric_variator,
                    two_group_position)
+from .matrices import (MatrixError, MatrixReading, MatrixStep, Pupils, layout_pupils, layout_steps, pupil_layout,
+                       read_matrix, system_matrix, trace_steps)
+from .cardinal import (POINT_NAMES, CardinalError, CardinalPoints, cardinal_points, cardinal_points_of_matrix,
+                       layout_cardinal_points, prescription_cardinal_points)
 from .mirrors import (TWO_MIRROR_KINDS, MirrorSystem, TwoMirror, afocal_two_mirror_sums, asphere_coma,
                       asphere_spherical, aspheric_sums, astigmatism_free_pupils, concentric_two_mirror, mirror_power,
                       mirror_seidel_sums, offner, paraboloid_coma, paul, paul_baker, schmidt_a4, schwarzschild,
@@ -217,7 +231,7 @@ __all__ = ["DAMPINGS", "FORMS", "Iteration", "LeastSquaresResult", "Trial", "dam
            "combined_power", "donders", "object_shift", "two_group_position", "ListingPosition", "ZoomListing", "DecentredSurface", "SurfaceFrame", "closest_approach", "fixed_axis_angles", "sigma_rotation", "surface_frames", "conjugate_length", "conjugate_travel", "conjugates", "symmetric_variator", "MirrorSystem", "TWO_MIRROR_KINDS", "TwoMirror", "afocal_two_mirror_sums", "asphere_coma", "asphere_spherical", "aspheric_sums", "astigmatism_free_pupils", "concentric_two_mirror", "mirror_power", "mirror_seidel_sums", "offner", "paraboloid_coma", "paul", "paul_baker", "schmidt_a4", "schwarzschild", "sphere_spherical", "two_mirror_conics", "two_mirror_structural",
            "PUPIL_TERMS", "exchanged",
            "lagrange_invariant",
-           "pupil_chromatic", "pupil_coefficients", "pupil_from_image", "pupil_seidel_sums", "relative_illumination",
+           "pupil_chromatic", "pupil_coefficients", "pupil_coefficients_mm", "pupil_from_image", "pupil_seidel_sums", "relative_illumination",
            "seidel_sums", "seidel_terms", "ubar_prime", "SeidelTable", "aimed_chief_start", "paraxial_surfaces",
            "real_meridional", "seidel_table", "seidel_table_of", "chief_from_eccentricity", "conjugate_shift_for_object", "conjugate_shifted",
            "eccentricity", "shift_marginal", "stop_shift_to", "wynne_pupil_sums", "aplanatic_conjugates",
@@ -230,7 +244,7 @@ __all__ = ["DAMPINGS", "FORMS", "Iteration", "LeastSquaresResult", "Trial", "dam
            "airy_encircled_energy", "airy_intensity", "airy_radius_um", "airy_zero", "cutoff_frequency",
            "depth_of_focus", "diffraction_mtf", "numerical_aperture", "nyquist_frequency", "resolving_power",
            "rms_for_strehl", "sine_condition_offence", "strehl_from_rms", "wavefront_rms",
-           "AplanaticDoublet", "Component", "FLAT_SAG_MM", "LensSection", "SectionRay", "TwoGroup", "FLATTENING_RATIO", "SeidelSums", "Structural", "achromat_powers", "equal_groups",
+           "AplanaticDoublet", "Component", "FLAT_SAG_MM", "LensSection", "SectionRay", "TwoGroup", "FLATTENING_RATIO", "SeidelSums", "Structural", "WAVELENGTH_RANGE_UM", "wavelength_mm", "achromat_powers", "equal_groups",
            "achromatic_athermal_powers", "aplanatic_doublets", "CementedDoublet", "cemented_doublet", "cemented_partner", "zero_spherical_crown_indices", "aplanatic_thin_lens", "apochromat_rescale",
            "athermal_focal_ratio", "chromatic_focal_shift", "combine", "conjugate_factor",
            "conjugate_factor_from_slopes", "doublet_curvatures", "doublet_opto_thermal", "doublet_petzval_radius",
@@ -256,4 +270,8 @@ __all__ = ["DAMPINGS", "FORMS", "Iteration", "LeastSquaresResult", "Trial", "dam
            "back_focal_distance", "bend_element", "element_focal_length", "elements", "petzval_sum", "reverse_rows",
            "scale_rows", "split_element",
            "APERTURE_KINDS", "LensPrescription", "Medium", "PrescriptionError", "PrescriptionPosition",
-           "PrescriptionSurface"]
+           "PrescriptionSurface",
+           "MatrixError", "MatrixReading", "MatrixStep", "Pupils", "layout_pupils", "layout_steps", "pupil_layout",
+           "read_matrix", "system_matrix", "trace_steps",
+           "POINT_NAMES", "CardinalError", "CardinalPoints", "cardinal_points", "cardinal_points_of_matrix",
+           "layout_cardinal_points", "prescription_cardinal_points"]

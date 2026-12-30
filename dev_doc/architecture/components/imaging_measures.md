@@ -47,6 +47,7 @@ All in `ray_tracing_shapely_optiland/`.
 | `lens_tables.py` | A Seidel table from Optiland's own ray aiming. |
 | `lens_orders.py` | Transverse aberrations by order, fitted to real rays. |
 | `lens_buchdahl.py` | Buchdahl's third, fifth and seventh order per surface, mirrors included. |
+| `lens_wavefront.py` | The Zernike terms each surface adds to the real wavefront; the Seidel terms in the same RMS units. |
 | `lens_measures.py` | Ray fans, the fan's wavefront and the ring MTF, beside Optiland's own. |
 | `lens_evaluation.py` | Strehl, RMS wavefront, MTF at named frequencies, encircled energy, the sine condition. |
 | `lens_operating.py` | The polychromatic MTF through focus; best focus; depth of focus. |
@@ -65,6 +66,7 @@ All in `ray_tracing_shapely_optiland/`.
 | `lens_miniature.py` | A phone lens: plastics, aspheres, the sensor's specification read on it. |
 | `lens_stock.py` | A lens of catalogue parts, built and substituted. |
 | `lens_prescription.py` | The core's `LensPrescription` as an Optiland `Optic` (`optic_of`), and any `Optic` read back as one (`prescription_of`). |
+| `lens_collection.py` | The lens collection built from the installed os-optics-lens and checked: each entry opened in Optiland, its paraxial focal length against the record's (`python -m ray_tracing_shapely_optiland.lens_collection build`), and its index written; an entry opened as a lens with its citation (`open_entry`, the `lens_from_collection` block); the agent's three tools on it (`describe_collection_schema`, `query_collection`, `open_collection_design`), registered with the lens tools; the stock list from optoparts built and each part checked at its design wavelength (`build_stock_list`, `check_stock`, the command `stock`). |
 | `lens_db.py` | A lens as thirteen SQL tables, each filled from its record by the function above that computes it, when a query names it, its Seidel tables with the paraxial or the aimed chief ray; the stop shift, the sums' sensitivity and the limiting order. |
 | `lens_section.py` | An `Optic` as a `LensSection`, the same rays compared; groups decentred and tilted; traced by the 2D simulator into a context of its own, its faces named as surfaces (`traced_section`). |
 
@@ -141,6 +143,11 @@ All in `ray_tracing_shapely_optiland/`.
 | `C-IMG-47` | **Shares** it with `imaging_agentic`. Every builder's lens is its record's lens - an Optiland Optic read back as a LensPrescription and built again is the same lens, surface by surface, Seidel sums and real rays exactly. |
 | `C-IMG-48` | **Shares** it with `imaging_agentic`, `imaging_algebra`. A lens is asked by SQL - thirteen tables filled from its record by the functions that already compute each number, only when a query names them, read-only and capped, and five tools that read them. |
 | `C-IMG-49` | **Shares** it with `imaging_agentic`, `imaging_algebra`. A lens's section is traced on request into a context of its own - each object and face mapped to the lens's surface, in a barrel with a mount ring at each rim, its rims the record's clear semi-diameters, for the questions a sequential trace cannot answer. |
+| `C-IMG-63` | **Shares** it with `imaging_agentic`. Each surface's share of the real wavefront is the change of the Zernike fit across it, each space measured against its own reference; the surfaces and the image shift add up to Optiland's ZernikeOPD, and the agent tool's answer carries its unit, sign and the Seidel terms in the same units. |
+| `C-IMG-65` | **Shares** it with `imaging_algebra`. The lens collection is searched through one read-only index, its flagged designs left out unless asked, and a design found opens as a lens that keeps its citation. |
+| `C-IMG-67` | **Shares** it with `imaging_algebra`. An opened collection design says what confirms it (`confirmed_by`): the patent, a second source, or nothing. |
+| `C-IMG-66` | **Shares** it with `imaging_algebra`. Stock lenses fetched from optoparts at a pinned commit are listed once per lens and each checked at its own design wavelength (`check_stock`, the command `stock`; the crystals' names in `GLASS_ALIASES`), and a design published twice is found once. |
+| `C-IMG-64` | **Shares** it with `imaging_algebra`. A published lens record becomes a lens record with its citation, or is refused by code; nothing is corrected silently, the source's own approximations travel with it, and its focal length is checked in Optiland. |
 | `C-VOCAB-02` | **Shares** it with `imaging_agentic`, `imaging_algebra`. The imaging modules' parameters use the vocabulary's words, and no name is both a block and an agent tool. |
 
 ## How it is shipped
