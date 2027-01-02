@@ -119,7 +119,9 @@ changed, its current documentation or source is what counts.
   kernel with the `VIRTUAL_ENV` that the repository's `.env` names, and stops the
   notebook when they differ: a kernel attached to the wrong install on a machine
   set up for the right one. Without a `.env` (a contributor's machine, CI,
-  `nbdev_test`) it warns and goes on. *Our own.*
+  `nbdev_test`) it warns and goes on. The same cell calls
+  `notebook_output.compact_figures()`, so every matplotlib figure is stored as a
+  256-colour PNG (next section's "Pictures are stored small"). *Our own.*
 - **Cell 0.2, the imports, checked, and the save folder.**
   - Every import the notebook needs is made here, so a missing package or extra
     fails at once, not halfway through. It prints which `ray_tracing_shapely` was
@@ -147,8 +149,10 @@ import sys
 sys.path.insert(0, '..')  # notebook_env_check.py lives in notebooks/, one folder up
 
 from notebook_env_check import check_venv
+from notebook_output import compact_figures, show_png, show_svg
 
 venv_root = check_venv()
+compact_figures()                                         # matplotlib figures stored as 256-colour PNGs
 ```
 
 ```python
@@ -186,6 +190,26 @@ RUNS.mkdir(exist_ok=True)
   the reader sets (`START_MCP = False`) and the directive `#| eval: false`, so
   neither `nbdev_test` nor a documentation build runs it. *Our own* (the flag);
   *nbdev* (the directive, on its directives page).
+- **Pictures are stored small.** A notebook keeps its outputs, pictures
+  base64-encoded, and git keeps every rerun's. A plot or a rendering needs a
+  few hundred colours, not millions: reduced to a 256-colour palette (median
+  cut, which keeps a colour map's gradient without visible steps) a
+  matplotlib PNG keeps about 40 % of its bytes and looks the same. So:
+  - `compact_figures()` in cell 0.1, for every matplotlib figure;
+  - `show_png(picture, colors=256)` for any other picture: a VTK snapshot
+    (`snapshot_png`), a PIL image, a composed row of pictures. 128 colours are
+    enough for a 3D rendering in a few flat colours;
+  - `show_svg(svg)` for a scene drawn as SVG: as it is under 500 kB, as a
+    palette PNG above (thousands of traced rays; it needs cairosvg or
+    Inkscape, and says so when neither is there). Draw fewer rays first if
+    the drawing allows it;
+  - `compact_png(data)` for a picture written to a file.
+
+  `python dev_doc/tools/notebook_size_check.py` holds the result: a notebook
+  the branch adds or changes stays under 2 MB, and each of its outputs under
+  1 MB (one already over a limit may not grow). Guards runs it on every pull
+  request; run it before a push that changes notebooks. `--all` lists every
+  notebook over a limit. *Our own.*
 - **A step over a minute runs as a flow or a job**, and the notebook waits on the
   run's record (`flow.wait`), never on a process list. *Our own.*
 - **The last cell names the notebook's kind** for the documentation
@@ -195,7 +219,7 @@ RUNS.mkdir(exist_ok=True)
 
 `notebooks/` holds one folder per roadmap stream, named `<stream>_<short title>`
 (`33_manufacturability_and_3d/`), and `general/` for the notebooks that belong
-to no stream. `notebook_env_check.py` stays at `notebooks/`, shared by all.
+to no stream. `notebook_env_check.py` and `notebook_output.py` stay at `notebooks/`, shared by all.
 `notebooks/README.md` lists the folders.
 
 A notebook's name starts with its stream's number and an underscore, then its
@@ -219,7 +243,8 @@ tolerance, so running it is a validation test. Its Checked cell writes the claim
 `<save folder>/checked.json` (claim, passed, value, reference, tolerance), with
 `encoding='utf-8'` named (Windows writes cp1252 otherwise, which has no θ), which
 `python -m ray_tracing_shapely.validate` reports. Its cell 0.1 prints the Python it
-runs on: an installed copy has no `notebook_env_check.py`. It prints no path (the
+runs on: an installed copy has no `notebook_env_check.py`, nor `notebook_output.py`, so it
+does not call `compact_figures()` (its outputs are stripped in any case). It prints no path (the
 imports cell gives the package's version only): the docs publish its outputs. Its imports
 cell sets `%matplotlib inline`, so its figures are kept where `MPLBACKEND=Agg` is set (CI). It is committed with its outputs stripped
 (`jupyter nbconvert --to notebook --inplace --ClearOutputPreprocessor.enabled=True

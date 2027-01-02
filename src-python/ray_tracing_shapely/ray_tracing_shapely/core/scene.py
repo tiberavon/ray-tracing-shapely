@@ -77,6 +77,8 @@ class Scene:
         self.show_ray_arrows = False   # Display direction arrows on rays
         self._max_ray_depth = math.inf  # interactions a ray may have (upstream's maxRayDepth)
         self.symbolic_body_merging = False  # overlapping GRIN glasses merged symbolically (upstream's symbolicBodyMerging)
+        # PYTHON-SPECIFIC (C-SCENE-02): warn when a glass added, moved, turned or scaled overlaps another
+        self.check_glass_overlaps = True
         # Upstream's editing settings (Scene.js), read by core.mouse.Mouse:
         self.scale = 1.0               # screen pixels per scene unit, for click extents
         self.grid_size = 20.0          # the grid's spacing, in scene units
@@ -339,6 +341,11 @@ class Scene:
         self.objs.append(obj)
         if hasattr(obj, 'is_optical') and obj.is_optical:
             self.optical_objs.append(obj)
+        # PYTHON-SPECIFIC (C-SCENE-02): a glass that overlaps another is warned of (GlassOverlapWarning).
+        if getattr(obj, 'merges_with_glass', False) and getattr(self, 'check_glass_overlaps', True):
+            from ..analysis.glass_overlap import forget, warn_glass_overlaps
+            forget(self, obj)
+            warn_glass_overlaps(self, [obj], stacklevel=3)
 
     def remove_object(self, obj):
         """
@@ -351,11 +358,21 @@ class Scene:
             self.objs.remove(obj)
         if obj in self.optical_objs:
             self.optical_objs.remove(obj)
+        if hasattr(self, '_glass_outlines'):
+            self._glass_outlines.pop(id(obj), None)
+
+    def glass_overlaps(self, fresh: bool = True):
+        """PYTHON-SPECIFIC (C-SCENE-02): every pair of glasses whose bodies cross (`analysis.glass_overlap`);
+        ``fresh`` measures every outline anew, paths edited by hand included."""
+        from ..analysis.glass_overlap import glass_overlaps
+        return glass_overlaps(self, fresh=fresh)
 
     def clear(self):
         """Remove all objects from the scene."""
         self.objs.clear()
         self.optical_objs.clear()
+        if hasattr(self, '_glass_outlines'):
+            self._glass_outlines.clear()
         self.error = None
         self.warning = None
 

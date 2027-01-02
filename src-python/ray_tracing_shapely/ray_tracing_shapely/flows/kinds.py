@@ -100,6 +100,8 @@ def flow_kinds() -> List[FlowKind]:
 # The core's own kinds. By import path: none is imported until it is used.
 register_flow_kind("rayfile_slicing",
                    "ray_tracing_shapely.optical_elements.sources.rayfile_slicing_flow:RayfileSlicingFlow")
+register_flow_kind("led_package",
+                   "ray_tracing_shapely.optical_elements.sources.led_package_flow:LedPackageFlow")
 register_flow_kind("targeted_resimulation",
                    "ray_tracing_shapely.analysis.targeted_resimulation_flow:TargetedResimulationFlow")
 register_flow_kind("parameter_study",

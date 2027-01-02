@@ -89,7 +89,7 @@ def _warn(message: str) -> None:
 
 
 @block("slice_rayfile",
-       inputs={"rayfile": (RAYFILE, "the path of an IES TM-25 rayfile (positions in mm, the LED's axis z)"),
+       inputs={"rayfile": (RAYFILE, "the path of a rayfile, IES TM-25 or Zemax binary (positions in mm, the LED's axis z)"),
                "position": (POSITION, "where the LED's origin goes in the scene: [x, y] in mm"),
                "direction_deg": (DEGREES, "the LED's axis in the scene, from +x, counter-clockwise"),
                "max_offset_mm": (LENGTH, "keep the rays whose line passes within this distance of the axis; "

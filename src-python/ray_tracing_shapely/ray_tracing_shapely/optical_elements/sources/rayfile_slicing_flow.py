@@ -109,7 +109,7 @@ WITHIN_DEG = 30.0
 RAYFILE_SLICING_FIELDS: Dict[str, FlowField] = {
     "awaiting_rayfile": FlowField(
         "rayfile", "path",
-        "Which rayfile? (IES TM-25, positions in mm, the LED's axis along z)",
+        "Which rayfile? (IES TM-25 or Zemax binary, positions in mm, the LED's axis along z)",
         "parsed by read_rayfile; the axis is the file's z axis through its origin",
         'e.g. "rayfile_LED_100k.TM25RAY"'),
     "awaiting_package_width": FlowField(

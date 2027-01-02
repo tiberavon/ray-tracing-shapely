@@ -129,6 +129,20 @@ def test_a_full_ring_collects_all_of_22bs_light():
         assert abs(angle) < 2e-4, a
 
 
+def test_six_free_proportions_build_a_cup_whose_mount_follows_its_cavity():
+    kw = dict(lens_distance=17.28, cavity_radius=11.11, cavity_depth=0.78, center_thickness=12.42,
+              exit_tilt_deg=0.0, cavity_draft_deg=5.48)
+    c = TIRCollimator.free_proportions(Scene(), **kw)
+    rear = 11.11 + (17.28 - 0.78) * math.tan(math.radians(5.48))
+    assert c.mount_radius == pytest.approx(1.02 * rear + 0.05) and c.outer_radius is None
+    assert c.design["phi_end"] == c.design["phi_corner"]                  # the ring takes all of 22b's light
+    assert c.axis_direction == pytest.approx((0.0, 1.0), abs=1e-12)
+    wider = TIRCollimator.free_proportions(Scene(), **dict(kw, cavity_radius=14.0))
+    assert wider.mount_radius > c.mount_radius
+    with pytest.raises(ValueError):
+        TIRCollimator.free_proportions(Scene(), **dict(kw, cavity_depth=20.0))   # beyond the lens distance
+
+
 @pytest.mark.validation
 def test_the_spline_converges_and_a_conic_12a_is_close():
     def worst(**kw):

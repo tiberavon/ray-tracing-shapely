@@ -42,6 +42,7 @@ from ray_tracing_shapely.core.scene_objs.glass.glass import Glass
 from ray_tracing_shapely.core.scene_objs.light_source.single_ray import SingleRay
 from ray_tracing_shapely.core.scene_objs.mirror.mirror import Mirror
 from ray_tracing_shapely.core.scene_objs.other.detector import Detector
+from ray_tracing_shapely.developer_tests._flow_wait import wait_ended
 from ray_tracing_shapely.flows import agentic
 
 
@@ -250,7 +251,7 @@ def test_points_run_in_worker_processes_and_are_saved_where_the_flow_says(tmp_pa
     for value in (str(path), {"object": "mirror", "parameter": "rotate_deg", "values": [0, 5]},
                   {"measure": "centroid"}, "local_process"):
         assert flow.answer(value)["accepted"]
-    out = flow.wait(120)
+    out = wait_ended(flow, 120)   # not one wait: it stops for a point flagged behind, which goes on
     assert out["state"] == "done", out
     assert [r["centroid"] for r in flow.result["rows"]] == pytest.approx([100.0, 100 + 100 * math.tan(math.radians(10))])
     run_folder = (tmp_path / "runs" / flow.run_id / "runs" / "points").resolve()

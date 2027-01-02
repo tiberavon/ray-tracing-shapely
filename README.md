@@ -132,7 +132,36 @@ can be queried, stored and compared with other runs.
   Zemax's and Optiland's order. A profilometer DXF of a lens face is fitted with its vertex and tilt.
 - **Sources and measured LEDs.** A source described once and built in 2D and 3D. IES TM-25 rayfiles are read,
   drawn as radiation patterns and sliced into the 2D plane, with the share of light the slice cannot carry.
+  - Makers' files read as they ship: TM-25 in every layout a file has shown, its flags deciding the columns, the flux
+    kept in watts or lumens and checked against the header; Zemax binary rayfiles too (`sniff_format` tells the two
+    apart). What no file has shown is refused by name.
+  - What a rayfile's light is (`sources.source_description.describe`): the apparent source (its height, its 90 %
+    disc, its offset from the axis), the half-flux angle, and the distance from a maker's stated focus. A rayfile is
+    placed by its apparent source, not by the origin its measurement used (`rayfile_source_spec(place=...)`), in 2D
+    and in 3D.
+  - A synthetic LED (`sources.led_package.LedPackage`): a square Lambertian chip, bare or under a half-ball dome,
+    written as a rayfile, for tests and examples that may not hold a maker's file.
+  - An LED library (`sources.led_library.LedLibrary`): makers' LEDs kept in a folder the user chooses, one folder per
+    LED with its processed ray files, spectrum, CAD and entry, a database at the top rebuilt from the folders. An
+    agent brings a maker's unzipped package in through the flow `led_package`, each answer checked and the rays
+    compared with the maker's stated flux and focus; the tools `led_guide`, `led_find`, `led_entry` and
+    `led_confirm`, and the blocks `find_led` and `open_led`. No maker's data ships here.
 - **Light on a plane.** Irradiance maps and 2D line profiles.
+- **The light between a nonimaging optic and a lens.** The rays at a plane read by power quantile, in a lens
+  designer's words: F-number, focal length per beam, pupil, étendue with its estimator (`analysis.plane_light`);
+  a merit on the light (share in the beam, evenness) and zooms laid out on it, one lens refused with its reason
+  (`analysis.light_merit`); the route to take, the étendue limit first (`analysis.route`).
+  - A spot read as a profile (`common_setups.spot_profile`): the light across it in rings of equal area, on the
+    rays the delivered power counts.
+  - The field measured from 3D rays (`analysis.measured_field_3d`): the vector flux **J** and the density u on
+    ring cells about an axis, inside the glass too, each cell with its standard error; a map is resolved by a stated
+    rule, groups of rays added until it is; flow lines and the flux through a plane.
+  - Nonimaging bricks (`optical_elements.nonimaging_bricks`): the faces of a nonimaging optic, each with the
+    property it was designed by (a constant optical path from a point, total internal reflection with a margin)
+    checked when it is made, joined into one glass whose faces keep their labels; a TIR cup built from them is its
+    constructor's section exactly. As blocks: `face_brick`, `tir_cup_faces`, `join_faces`.
+- **Glasses that overlap are warned of.** A glass added to a scene, or moved, turned or scaled in it, that overlaps
+  another raises a `GlassOverlapWarning` naming both, with the area and its depth (`Scene.glass_overlaps()`).
 - **Radiometry and eye safety.** Unit-checked quantities; exposure limits for IEC 60825-1 (lasers) and IEC 62471
   (lamps and LEDs), implemented as state machines. Blue light is checked against IEC 62471's Table 6.1, each
   risk group over its own field of view, with the fixed-eye limit as a stated choice; the eye's exposure is
@@ -369,8 +398,8 @@ This project began as a translation of the
 [doi:10.5281/zenodo.6386611](https://doi.org/10.5281/zenodo.6386611)), and has grown a
 great deal of new work on top of it.
 
-Of this distribution's 648 source files, **40 are translations** of
-that project — the ray-tracing engine and its scene objects — and **608
+Of this distribution's 671 source files, **40 are translations** of
+that project — the ray-tracing engine and its scene objects — and **631
 were written for this project**: the analysis layer, the nonimaging design
 methods, the radiometric and photobiological layers, the agentic surface,
 and the tests and examples. Every file says which it is in its own header,

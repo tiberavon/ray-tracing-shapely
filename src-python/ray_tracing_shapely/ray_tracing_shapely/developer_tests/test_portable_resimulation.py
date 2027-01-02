@@ -36,6 +36,7 @@ from ray_tracing_shapely.analysis.agentic_tools import (
     set_bidirectional_context,
     set_context_from_result,
 )
+from ray_tracing_shapely.developer_tests._flow_wait import wait_ended
 from ray_tracing_shapely.analysis.portable_scene import NotPortable, build_portable_scene, portable_scene
 from ray_tracing_shapely.analysis.ray_jobs import (
     chunk_rays,
@@ -195,7 +196,7 @@ def _drive(tmp_path, options):
 def test_the_flow_in_chunks_gives_the_kernels_result(live, tmp_path):
     kernel = _drive(tmp_path, {"rays": 300, "context_name": "k"}).result
     flow = _drive(tmp_path, {"rays": 300, "executor": "local_process", "chunk_rays": 100, "context_name": "p"})
-    flow.wait(300)
+    wait_ended(flow, 300)      # not one wait: it stops for a chunk flagged behind, which goes on
     # A failed run says why in its last event (with the worker's traceback);
     # the state alone does not, and pytest truncates the dict it is shown.
     last = (read_events(flow.base_dir, flow.run_id) or [{}])[-1]

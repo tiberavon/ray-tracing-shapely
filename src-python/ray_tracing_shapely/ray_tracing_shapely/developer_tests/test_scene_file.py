@@ -58,6 +58,11 @@ def _spline_points():
     return points, normals
 
 
+def _cup_faces():
+    from ray_tracing_shapely.optical_elements.nonimaging_bricks import tir_cup_faces
+    return tir_cup_faces(points=9)
+
+
 def _every_recipe(scene):
     """One of every registered recipe, with the arguments their own tests use."""
     R = sf.recipe_class
@@ -106,6 +111,7 @@ def _every_recipe(scene):
                                                  "seed_x_angle_deg": 42.7}},
             [{"edge": "N", "index": 26, "kind": "position", "delta": 0.002}]),
         "TIRCollimator": R("TIRCollimator")(scene),
+        "FacesGlass": R("FacesGlass")(scene, [f.to_dict() for f in _cup_faces()], 1.49, position=(0.0, 120.0)),
         "FresnelLens": R("FresnelLens")(scene, focal_distance=20.0, semi_diameter=10.0, zones=4, thickness=2.0),
         "KohlerLens": R("KohlerLens")(scene, (139.6, 2.0), (140.4, 2.0), (139.5, -2.5), (140.5, -2.5),
                                       (140.0, 0.6), (140.0, -0.6), blend_width=0.004, max_channels=2),

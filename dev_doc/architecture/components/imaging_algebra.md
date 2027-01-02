@@ -31,6 +31,9 @@ Its sibling `imaging_measures` traces the same lenses with Optiland, and
 - **`KD5`.** Each route has a second one: the thin sums against Optiland's
   paraxial trace, a Seidel table against a book's printed one.
 - **`KD9`.** The books' numbers are in notebooks, never their text.
+- **`KD16`.** A collection design is *checked* when its own numbers agree and
+  *confirmed* only by a second source or the original, surface by surface,
+  with the lineage of each source recorded (`C-IMG-67`).
 
 ## Modules
 

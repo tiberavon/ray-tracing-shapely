@@ -9,7 +9,7 @@ port: null
 viewpoint: physical
 status: enforced
 failure_mode: silent
-checked_by: src-python/ray_tracing_shapely_optiland/tests/test_lens_stock.py::test_a_lens_built_from_parts_reads_back
+checked_by: src-python/ray_tracing_shapely_optiland/tests/test_lens_stock.py::test_a_lens_built_from_parts_reads_back; src-python/ray_tracing_shapely_optiland/tests/test_lens_stock.py::test_the_air_is_kept_out_to_the_rims_not_only_on_the_axis
 witness: src-python/ray_tracing_shapely/ray_tracing_shapely/developer_tests/test_imaging_stock.py::test_focal_length_of_a_thick_lens_is_the_lensmakers
 tracked_by: null
 conflicts_with: null
@@ -42,6 +42,11 @@ fused silica, CaF₂ as Malitson's, and the crystals optoparts uses: `C-IMG-66`)
 - **The optimisation keeps what can be bought**: its variables are the air spaces
   (bounded below) and the curvatures of custom elements' curved faces; a plano face
   stays plano and a fitted part does not change.
+- **Air at every height, always**: every air space but the image distance keeps
+  ``min_air`` out to the smaller rim of its two faces (a part's half diameter, a
+  custom element's real rays' height), not only on the axis (`air_clearance`). The
+  solve holds it as a residual; an air space it leaves short is widened by what it
+  lacks and named in ``widened``; a fixed one short of it is warned of.
 - **The light stays inside the parts when asked**: with ``clear_fraction`` the optimisation holds the
   real rays' height on every part's faces within that fraction of its diameter (`aperture_excess` reports it).
 - **The loop ends with parts only**: `substitute` replaces the strongest custom
@@ -75,4 +80,5 @@ them.
   orientation and the order of substitution.
 - `test_lens_stock.py`: a made-up lens built from parts and read back, a glass
   alias, a part fitted, the optimisation lowering the wavefront with f′ held and
-  plano faces kept, the loop ending with parts only, the refusals.
+  plano faces kept, the loop ending with parts only, the refusals, two parts whose
+  hollow faces cross at their rims 0.3 mm apart on the axis left with the air kept.

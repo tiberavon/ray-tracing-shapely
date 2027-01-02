@@ -92,6 +92,7 @@ way round.
 | **KC7** | [headless_components_never_import_the_visualization_ones](KC7_headless_components_never_import_the_visualization_ones.md) | Batch assembly must stay usable without an interactive dependency. |
 | **KC8** | [a_lens_is_understood_surface_by_surface](KC8_a_lens_is_understood_surface_by_surface.md) | Aberrations reported where each surface makes them: a total near zero hides what makes it and what cancels it. |
 | **KC9** | [a_design_is_reasoned_before_it_is_optimised](KC9_a_design_is_reasoned_before_it_is_optimised.md) | First order, a Petzval budget and known parts first; the optimiser polishes and is one recorded step. |
+| **KC10** | [a_nonimaging_optic_and_its_lens_are_designed_on_the_light_that_is_there](KC10_a_nonimaging_optic_and_its_lens_are_designed_on_the_light_that_is_there.md) | The real source's light, traced through the real parts and read at the handover and the target, after the étendue limit; not edge rays, not sharpness. |
 
 ### How this project works on itself
 
@@ -112,10 +113,10 @@ way round.
 | **KD13** | [a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix](KD13_a_known_defect_has_a_register_entry_and_an_upstream_one_is_written_as_its_fix.md) | A stable id for what we know is wrong; a dependency's defect written as the pull request that fixes it. |
 | **KD14** | [a_speed_up_is_judged_by_identity_with_the_code_it_replaces](KD14_a_speed_up_is_judged_by_identity_with_the_code_it_replaces.md) | A fast filter in front of the unchanged exact code, checked against the old code's full output with no tolerance. |
 | **KD15** | [an_outside_proposal_is_checked_against_the_code_before_anything_is_built](KD15_an_outside_proposal_is_checked_against_the_code_before_anything_is_built.md) | Claim by claim, against the code and its sources; where proposal and plan differ, the plan wins. |
-| **KD16** | [a_lens_found_is_not_a_lens_checked](KD16_a_lens_found_is_not_a_lens_checked.md) | A transcription agreeing with itself shows it was read right; a second source or the original shows it is the lens. |
+| **KD16** | [a_lens_found_is_not_a_lens_checked](KD16_a_lens_found_is_not_a_lens_checked.md) | A transcription agreeing with itself shows it was read right; a second source or the original shows it is the lens. A maker's LED file is read, then confirmed against the datasheet. |
 
 ## Status
 
-**All 44 written.** Every link resolves. Each file carries its key, a
+**All 45 written.** Every link resolves. Each file carries its key, a
 `one_line`, an `informs:` list, and a `Read also` section pointing at close
 siblings.

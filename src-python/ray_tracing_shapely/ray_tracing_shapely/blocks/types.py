@@ -625,7 +625,7 @@ class _Record(ValueType):
 SCENE_ENTRY = _SceneEntry()
 SCENE_ENTRIES = _SceneEntries()
 SCENE = _Scene()
-RAYFILE = _FilePath("rayfile", "a rayfile (IES TM-25, positions in mm)", _read_rayfile, _rayfile_back)
+RAYFILE = _FilePath("rayfile", "a rayfile (IES TM-25 or Zemax binary, positions in mm)", _read_rayfile, _rayfile_back)
 PROFILE = _FilePath("profile", "a profile.json", _read_profile)
 
 
@@ -920,6 +920,30 @@ class _LensBrick(ValueType):
 LENS_BRICK = _LensBrick()
 
 
+class _NonimagingFace(ValueType):
+    """A face of a nonimaging optic with the property it guarantees: its JSON form is `Face.to_dict`'s, made again
+    from its kind and arguments when read."""
+
+    name = "nonimaging_face"
+
+    def parse(self, value, where="value"):
+        from ..optical_elements.nonimaging_bricks import BrickError, Face  # noqa: PLC0415
+        if isinstance(value, Face):
+            return value
+        if isinstance(value, dict) and "kind" in value:
+            try:
+                return Face.from_dict(value)
+            except BrickError as exc:
+                raise BlockTypeError(f"{where}: {exc}") from None
+        raise _refuse(where, "a nonimaging face (Face.to_dict)", value)
+
+    def format(self, live):
+        return live.to_dict()
+
+
+NONIMAGING_FACE = _NonimagingFace()
+
+
 class _LensPart(ValueType):
     """A part of a lens to be joined: a lens brick or a lens record. A wire from either feeds it."""
 
@@ -951,7 +975,7 @@ LENS_PART = _LensPart()
 _SIMPLE: Dict[str, ValueType] = {t.name: t for t in (
     NUMBER, INTEGER, BOOL, TEXT, AMOUNT, POSITION, DIRECTION, JSON, SCENE_ENTRY, SCENE, RAYFILE, RAYFILE_SLICE, PROFILE,
     TRACE, DETECTOR_READING, CLASSIFICATION, LASER_CLASSIFICATION, GLASS_VERTEX, PART_ESTIMATE, DELIVERED, COST_OF_LIGHT, COST_INPUTS, TIME_BAND, EURO_BAND, FAR_FIELD_TALLY,
-    PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES, LENS_PRESCRIPTION, LENS_BRICK, LENS_PART)}
+    PICTURE, AXIS, ACROSS_LINE, SCENE_ENTRIES, LENS_PRESCRIPTION, LENS_BRICK, LENS_PART, NONIMAGING_FACE)}
 
 
 def register_type(value_type: ValueType) -> None:

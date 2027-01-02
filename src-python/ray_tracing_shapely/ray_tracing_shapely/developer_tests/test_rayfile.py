@@ -21,7 +21,8 @@ Every file here is synthetic, written by write_tm25: a measured LED's file
 is its supplier's and no shipped test needs one. A Lambertian square emitter
 written and read back must keep every ray and its spectrum, and its
 far-field intensity must follow cos(theta). A file that is not the layout
-described in the module is refused, by the field that differs.
+described in the module is refused, by the field that differs. The same
+holds for the Zemax binary layout, written by write_zemax_bin.
 ===============================================================================
 """
 
@@ -33,7 +34,7 @@ import numpy as np
 import pytest
 
 from ray_tracing_shapely.optical_elements.sources.rayfile import (RAY_FLAGS, intensity_vs_angle, read_rayfile,
-                                                                  write_tm25)
+                                                                  sniff_format, write_tm25, write_zemax_bin)
 
 N = 20_000
 SPECTRUM = [(840.0, 10.0), (850.0, 80.0), (854.0, 100.0), (860.0, 60.0), (870.0, 5.0)]
@@ -109,3 +110,48 @@ def test_a_wrong_ray_count_or_a_non_unit_direction_is_refused(written, tmp_path)
     bad.write_bytes(bytes(data))
     with pytest.raises(ValueError, match="unit length"):
         read_rayfile(bad)
+
+
+def test_a_zemax_binary_file_reads_back_ray_for_ray(tmp_path):
+    pos, dirs, flux = lambertian()
+    path = write_zemax_bin(tmp_path / "lamb.dat", pos, dirs, flux, description="LAMB-1")
+    assert sniff_format(path) == "zemax_bin"
+    rf = read_rayfile(path)
+    assert rf.n_rays == N and rf.name == "LAMB-1" and rf.flux_unit == "W" and rf.spectrum_nm is None
+    assert np.array_equal(rf.positions, pos.astype(np.float32).astype(float))
+    assert np.array_equal(rf.directions, dirs.astype(np.float32).astype(float))
+    assert rf.flux_check["agrees"] and rf.header["format"] == "zemax_bin"
+    assert rf.header["wavelength_um"] == pytest.approx(0.55)
+    lm = read_rayfile(write_zemax_bin(tmp_path / "lm.dat", pos, dirs, flux * 50, flux_unit="lm"), "zemax_bin")
+    assert lm.flux_unit == "lm" and lm.total_flux == pytest.approx(100.0, rel=1e-5)
+
+
+def test_a_zemax_header_that_disagrees_is_reported_not_refused(tmp_path):
+    pos, dirs, flux = lambertian()
+    rf = read_rayfile(write_zemax_bin(tmp_path / "off.dat", pos, dirs, flux, ray_set_flux=1.0))
+    assert not rf.flux_check["agrees"] and rf.flux_check["ratio"] == pytest.approx(2.0, rel=1e-5)
+
+
+@pytest.mark.parametrize("kwargs, message", [
+    ({"units": 2}, "dimension units 2"),
+    ({"ray_format": 2}, "ray format 2"),
+    ({"transform": (0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0)}, "location, rotation, scale"),
+])
+def test_a_zemax_field_not_read_is_refused_by_name(tmp_path, kwargs, message):
+    pos, dirs, flux = lambertian(n=100)
+    path = write_zemax_bin(tmp_path / "x.dat", pos, dirs, flux, **kwargs)
+    with pytest.raises(ValueError, match=message):
+        read_rayfile(path)
+
+
+def test_a_zemax_file_of_the_wrong_length_is_refused(tmp_path):
+    pos, dirs, flux = lambertian(n=100)
+    path = write_zemax_bin(tmp_path / "x.dat", pos, dirs, flux)
+    path.write_bytes(path.read_bytes()[:-4])
+    with pytest.raises(ValueError, match="100 rays of 7 float32"):
+        read_rayfile(path)
+    assert sniff_format(write_zemax_bin(tmp_path / "y.dat", pos, dirs, flux)) == "zemax_bin"
+    (tmp_path / "z.dat").write_bytes(b"\x00" * 300)
+    assert sniff_format(tmp_path / "z.dat") is None
+    with pytest.raises(ValueError, match="IES TM-25 or Zemax binary"):
+        read_rayfile(tmp_path / "z.dat")

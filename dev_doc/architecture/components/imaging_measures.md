@@ -28,6 +28,11 @@ to it.
   measure of the same thing, or the core's algebra.
 - **`KD15`.** A generated starting point (`protolens`) is set beside the
   book's construction and optimised the same way.
+- **`KC10`.** A lens after a nonimaging optic is asked what share of the light there it accepts
+  (`accepted_etendue`) and is shaped on that light (`light_lenses`), not on its sharpness alone.
+- **`KD16`.** The collection built here is checked in Optiland, each design's
+  focal length against its own; an opened design says what, if anything,
+  confirms it (`C-IMG-64`, `C-IMG-67`).
 
 ## Modules
 
@@ -37,8 +42,8 @@ All in `ray_tracing_shapely_optiland/`.
 |---|---|
 | `imaging.py` | A prescription's rows into an Optiland `Optic`; wave coefficients in the book's sign; glass by catalogue only. |
 | `catalogue.py` (imaging part) | A glass held at printed indices; materials for a band beyond the visible. |
-| `lens_design.py` | The method end to end: specification, two-doublet construction, thickening, Seidel re-solve, RMS optimisation, the report. |
-| `starting_points.py` | `protolens` starting points behind the `design` extra; the prescription's rows read back from an `Optic`. |
+| `lens_design.py` | The method end to end: specification, two-doublet construction, thickening, Seidel re-solve, RMS optimisation, the report; `specification_from_gate`, a specification from the light at a gate, the gate kept with it (`C-LIGHT-04`). |
+| `starting_points.py` | `protolens` starting points behind the `design` extra; the prescription's rows read back from an `Optic`; `DesignSweepSpec` with the light a lens accepts beside its spot (``"accepted"``, `accepted_metrics`, `gate_for`) and published lenses measured in batches (``"entries"``, `measure_entry`) (`C-LIGHT-10`). |
 | `lens_layout.py` | A first-order layout as an Optiland lens of paraxial surfaces. |
 | `lens_operations.py` | Scale, reverse, split, bend and re-aim on an `Optic`. |
 | `lens_staged.py` | A merit function grown in stages, minimised by the core's damped least squares; test plates fitted. |
@@ -55,7 +60,8 @@ All in `ray_tracing_shapely_optiland/`.
 | `lens_afocal.py` | An image at infinity judged in angle; the vergence in diopters. |
 | `lens_stress.py` | An `Optic`'s paraxial rays per surface as the core's; W, S, R. |
 | `lens_system.py` | Pupil coefficients by two routes; a lens given an external stop; two lenses joined. |
-| `lens_radiometry.py` | Relative illumination by four routes. |
+| `lens_radiometry.py` | Relative illumination by four routes; `accepted_etendue`, the share of a gate's light a lens accepts (`C-LIGHT-05`): its Jacobian-weighted pupil cone overlapped with the gate's at each height, as given, telecentric and with the best field lens. |
+| `light_lenses.py` | Lenses shaped on the light a nonimaging optic hands over (`C-LIGHT-07`): `ConicSinglet` (two conic faces, thickness from its sags), `lens_train`, `trace_light` (a core `PlaneLight` traced by Optiland, rims cutting), `rim_clearance` (the least air across each gap out to its faces' smaller rim), `lenses_on_light` (a thin `ZoomLayout` made real, curvatures, conics and every position's gaps shaped on the light merit, every gap keeping 0.5 mm of air at every height: a hard limit; a position's target a beam or a spot read past the lenses), `LensesAfter` (lenses kept fixed after an optic as a merit of the light on its plane, with the room they leave it). |
 | `lens_vignetting.py` | Vignetting from the clear apertures, by Optiland and by the 2D section. |
 | `lens_ghosts.py` | Ghosts by three routes: first order, `GhostAnalysis`, the 3D trace. |
 | `lens_tolerance.py` | Tolerances as Optiland's `Tolerancing`, with the book's criterion; Monte Carlo as a sweep. |
@@ -64,7 +70,7 @@ All in `ray_tracing_shapely_optiland/`.
 | `lens_mirrors.py` | Mirror systems as Optiland optics. |
 | `lens_catadioptric.py` | A catadioptric lens's physical faces, each used once or several times. |
 | `lens_miniature.py` | A phone lens: plastics, aspheres, the sensor's specification read on it. |
-| `lens_stock.py` | A lens of catalogue parts, built and substituted. |
+| `lens_stock.py` | A lens of catalogue parts, built and substituted; every air space keeps its least air out to its faces' rims, not only on the axis (`air_clearance`, `C-IMG-17`). |
 | `lens_prescription.py` | The core's `LensPrescription` as an Optiland `Optic` (`optic_of`), and any `Optic` read back as one (`prescription_of`). |
 | `lens_collection.py` | The lens collection built from the installed os-optics-lens and checked: each entry opened in Optiland, its paraxial focal length against the record's (`python -m ray_tracing_shapely_optiland.lens_collection build`), and its index written; an entry opened as a lens with its citation (`open_entry`, the `lens_from_collection` block); the agent's three tools on it (`describe_collection_schema`, `query_collection`, `open_collection_design`), registered with the lens tools; the stock list from optoparts built and each part checked at its design wavelength (`build_stock_list`, `check_stock`, the command `stock`). |
 | `lens_db.py` | A lens as thirteen SQL tables, each filled from its record by the function above that computes it, when a query names it, its Seidel tables with the paraxial or the aimed chief ray; the stop shift, the sums' sensitivity and the limiting order. |
@@ -149,6 +155,9 @@ All in `ray_tracing_shapely_optiland/`.
 | `C-IMG-66` | **Shares** it with `imaging_algebra`. Stock lenses fetched from optoparts at a pinned commit are listed once per lens and each checked at its own design wavelength (`check_stock`, the command `stock`; the crystals' names in `GLASS_ALIASES`), and a design published twice is found once. |
 | `C-IMG-64` | **Shares** it with `imaging_algebra`. A published lens record becomes a lens record with its citation, or is refused by code; nothing is corrected silently, the source's own approximations travel with it, and its focal length is checked in Optiland. |
 | `C-VOCAB-02` | **Shares** it with `imaging_agentic`, `imaging_algebra`. The imaging modules' parameters use the vocabulary's words, and no name is both a block and an agent tool. |
+| `C-LIGHT-04` | Shares it with `analysis_field`: `specification_from_gate`, and the gate kept through the specification's JSON. |
+| `C-LIGHT-05` | **Owns** it. The light a lens accepts from a gate: the Jacobian-weighted overlap of the cones, as given, telecentric and with the best field lens. |
+| `C-LIGHT-07` | Shares it with `analysis_field`: real conic lenses traced by Optiland and shaped on the light. |
 
 ## How it is shipped
 

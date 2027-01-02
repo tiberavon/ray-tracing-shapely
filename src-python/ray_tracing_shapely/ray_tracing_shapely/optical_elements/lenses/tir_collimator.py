@@ -192,6 +192,28 @@ class TIRCollimator(BasePrism):
         self._n_design = float(n)
         super().__init__(scene, size=2.0 * mount_radius, position=position, rotation=rotation, n=n)
 
+    #: The mount kept just outside the cavity's rear end by `free_proportions`: this share and this length beyond it.
+    MOUNT_MARGIN: ClassVar[Tuple[float, float]] = (0.02, 0.05)
+
+    @classmethod
+    def free_proportions(cls, scene: Any, *, lens_distance: float, cavity_radius: float, cavity_depth: float,
+                         center_thickness: float, exit_tilt_deg: float, cavity_draft_deg: float, n: float = 1.49,
+                         mount_length: float = 0.3, position: Tuple[float, float] = (0.0, 0.0),
+                         rotation: float = 90.0) -> "TIRCollimator":
+        """The collimator by its six free proportions, for a search over them: the mount follows the cavity,
+        just outside its rear end (`MOUNT_MARGIN`: 2 % and 0.05 beyond it), and 22c takes all of 22b's light
+        (``outer_radius`` None). Its axis is +y by default.
+
+        Raises:
+            ValueError: As the constructor, for a geometry the design cannot meet.
+        """
+        rear = cavity_radius + (lens_distance - cavity_depth) * math.tan(math.radians(cavity_draft_deg))
+        share, length = cls.MOUNT_MARGIN
+        return cls(scene, n=n, lens_distance=lens_distance, cavity_radius=cavity_radius,
+                   cavity_draft_deg=cavity_draft_deg, cavity_depth=cavity_depth, center_thickness=center_thickness,
+                   mount_radius=(1.0 + share) * rear + length, mount_length=mount_length,
+                   exit_tilt_deg=exit_tilt_deg, outer_radius=None, position=position, rotation=rotation)
+
     # --- placement -------------------------------------------------------------
 
     @property

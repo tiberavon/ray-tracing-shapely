@@ -33,6 +33,8 @@ Each setup gives the étendue of its task, the ideal size of an optic for it, an
 design in 2D and in 3D (`RaySet`, in the scene frame (a, b, c): (a, b) the 2D plane, c out of it). Every ray
 carries its share of the setup's power in watts, so the power a traced design delivers
 (`delivered`, with its Monte Carlo noise) is in watts too, and divides a part's cost (`design_economics`).
+`spot_profile` reads the same crossing as a profile: the power in rings of equal area out to a spot's radius,
+the share inside any radius, and the unevenness `LightMerit` scores, by the merit's own functions.
 
 A notebook that changes a common number does it through the setup's own fields (``dataclasses.replace``),
 and the setup's ``as_dict`` goes into its result, so the change is recorded (`C-ECON-01`).
@@ -636,6 +638,85 @@ def delivered(points: np.ndarray, directions: np.ndarray, flux: np.ndarray, cent
     return Delivered(total, math.sqrt(max(var, 0.0)), of, int(got.sum()), n, where)
 
 
+@dataclass(frozen=True)
+class SpotProfile:
+    """The light across a spot (`spot_profile`).
+
+    Attributes:
+        radius_mm: The spot's radius.
+        share: The power inside it, of ``of_w``: `delivered`'s fraction on the same disc.
+        sigma: Its Monte Carlo standard deviation, as `delivered`'s.
+        ring_edges_mm: The edges of ``rings`` rings of equal area out to the radius (``rings`` + 1).
+        ring_shares: The power in each ring, of ``of_w``.
+        relative: Each ring's irradiance over the spot's mean (1 everywhere is even).
+        unevenness: `light_merit.unevenness` of the same rays (the merit's: rings within 0.95 of the radius).
+        encircled: (radius, share of ``of_w`` inside it) at each radius asked.
+        of_w, rays: The power the rays came from, and how many were traced.
+    """
+
+    radius_mm: float
+    share: float
+    sigma: float
+    ring_edges_mm: Tuple[float, ...]
+    ring_shares: Tuple[float, ...]
+    relative: Tuple[float, ...]
+    unevenness: float
+    encircled: Tuple[Tuple[float, float], ...]
+    of_w: float
+    rays: int
+
+    def as_dict(self) -> Dict[str, Any]:
+        return {k: (list(map(list, v)) if k == "encircled" else list(v) if isinstance(v, tuple) else v)
+                for k, v in self.__dict__.items()}
+
+
+def spot_profile(points: np.ndarray, directions: np.ndarray, flux: np.ndarray, centre: Sequence[float],
+                 axis_deg: float, radius_mm: float, *, rings: Optional[int] = None,
+                 radii: Sequence[float] = (), of_w: Optional[float] = None,
+                 rays: Optional[int] = None) -> SpotProfile:
+    """The light crossing a disc of ``radius_mm`` at ``centre`` square to ``axis_deg``, travelling along it, as a
+    profile: the rays and the crossing are `delivered`'s, the rings and the unevenness `light_merit`'s
+    (`ring_powers`, `unevenness`, ``rings`` its default), so a profile and a spot merit on the same rays agree.
+
+    Args:
+        points, directions, flux: Each ray's last free segment, scene frame (3D).
+        radii: Radii at which to give the encircled share (the spot's own radius is always ``share``).
+        of_w, rays: As `delivered`'s.
+
+    Raises:
+        SetupError: a radius that is not positive, or fewer than one ring.
+    """
+    from .light_merit import EVEN_RINGS, ring_powers, unevenness  # noqa: PLC0415
+
+    rings = EVEN_RINGS if rings is None else int(rings)
+    if not (radius_mm > 0.0) or rings < 1:
+        raise SetupError(f"a spot needs a positive radius and one ring or more, got {radius_mm!r}, {rings!r}")
+    p = np.atleast_2d(np.asarray(points, float))
+    d = np.atleast_2d(np.asarray(directions, float))
+    f = np.asarray(flux, float)
+    t, u, c = _frame(axis_deg)
+    rel = p - np.asarray([*centre[:2], 0.0], float)
+    along, speed = rel @ t, d @ t
+    reach = (speed > 1e-12) & (along <= 1e-9)
+    s = np.where(reach, -along / np.where(reach, speed, 1.0), 0.0)
+    hit = rel + s[:, None] * d
+    r = np.hypot(hit @ u, hit @ c)[reach]
+    w = f[reach]
+    of = float(f.sum() if of_w is None else of_w)
+    n = int(rays if rays is not None else len(f))
+    inside = r <= radius_mm
+    total = float(w[inside].sum())
+    var = float((w[inside] ** 2).sum()) - total * total / max(n, 1)
+    edges = radius_mm * np.sqrt(np.linspace(0.0, 1.0, rings + 1))
+    ring = ring_powers(r, w, radius_mm, rings)
+    mean = ring.mean()
+    return SpotProfile(float(radius_mm), total / of, math.sqrt(max(var, 0.0)) / of, tuple(float(e) for e in edges),
+                       tuple(float(v) / of for v in ring), tuple(float(v / mean) if mean > 0 else math.nan
+                                                                 for v in ring),
+                       unevenness(r, w, radius_mm, rings),
+                       tuple((float(a), float(w[r <= a].sum()) / of) for a in radii), of, n)
+
+
 def trace_setup_2d(scene: Any, rays: RaySet, *, max_rays: Optional[int] = None
                    ) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
     """A 2D ray set traced through a 2D scene: the last segment of every ray that left, in watts (per mm).
@@ -783,6 +864,7 @@ COMMON = {"concentrator": ConcentratorSetup(), "finite source": FiniteSourceSetu
           "illuminator": IlluminatorSetup(), "envelope": Envelope()}
 
 __all__ = ["COMMON", "ConcentratorSetup", "Delivered", "Envelope", "EnvelopeCheck", "FiniteSourceSetup",
-           "IlluminatorSetup", "RECEIVER_MM", "RaySet", "SHAPES", "SUN_HALF_ANGLE_DEG", "SetupError", "delivered",
+           "IlluminatorSetup", "RECEIVER_MM", "RaySet", "SHAPES", "SUN_HALF_ANGLE_DEG", "SetupError", "SpotProfile",
+           "delivered", "spot_profile",
            "arrivals_2d", "setups_dict", "shape_area_mm2", "shape_width_mm", "trace_setup_2d", "tube_arrivals_2d",
            "tube_etendue"]

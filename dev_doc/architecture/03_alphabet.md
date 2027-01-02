@@ -287,17 +287,19 @@ section and is refused.
 ## `P-RAYFILE` — a measured LED's rays
 
 A supplier's rayfile (IES TM-25, binary), and what `read_rayfile` returns
-from it: a `Rayfile`. Only the layout checked against a file is read; any
-other is refused (`C-SOURCE-02`).
+from it: a `Rayfile`. Only the layouts checked against files are read, the
+flags deciding the columns; a flag no file has shown is refused by name
+(`C-SOURCE-02`, `C-SOURCE-04`).
 
 | Field | Meaning | Type |
 |---|---|---|
 | `positions` | Where each ray starts, in the LED's own frame: z along its axis, origin where the supplier puts it (for ams OSRAM, the centre of the package on top of the mould's base). Rays start in air. | n × 3, mm |
 | `directions` | Each ray's direction. | n × 3, unit |
-| `flux` | Each ray's share of the flux. | n numbers, W |
+| `flux` | Each ray's share of the flux, in `flux_unit`. | n numbers, W or lm |
+| `flux_unit` | The file's unit, kept (`C-SOURCE-05`). | "W" or "lm" |
 | `spectrum_nm` | One spectrum for every ray: wavelength and relative value. | k × 2, nm |
 | `name` | The product, from the header. | text |
-| `header` | Every header field read: radiant flux, ray count, date, text fields; fields not decoded kept raw. | record |
+| `header` | Every header field read: radiant and luminous flux, ray count, date, text fields, the rays' flux checked against the header's (`flux_check`); fields not decoded kept raw. | record |
 
 **In 3D** a rayfile is placed like a source specification's axes: its z along
 the emission axis, its x along `e_out`, its y along `e_in`, at a point of the

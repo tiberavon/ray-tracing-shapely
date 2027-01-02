@@ -75,6 +75,17 @@ methods, so that a caller states the requirement and gets the geometry.
   curve through designed points with the exact direction given at each, so
   a face designed point by point keeps the design's own normals.
 
+- **`KC10`** — a nonimaging optic is judged on the light that is there. The
+  faces of a nonimaging optic are bricks, each with the property it was
+  designed by checked when it is made (`C-LIGHT-13`), so a design searched on
+  its traced light is still made of faces whose reason is stated.
+
+- **`KD16`** — a maker's LED is read before it is trusted. The rayfile reader
+  refuses what no file has shown and reports a header that disagrees with its
+  rays (`C-SOURCE-04`, `C-SOURCE-09`); a rayfile describes its own apparent
+  source (`C-SOURCE-06`); an LED in the LED library is `read` until a person
+  confirms it against the datasheet (`C-SOURCE-07`).
+
 ## Modules
 
 One line a module; the longer entries continue under *Module details* below.
@@ -85,6 +96,7 @@ One line a module; the longer entries continue under *Module details* below.
 | `lenses/singlet.py` | `SingletLens`: a labelled lens from its radii, thickness, semi-diameter and index, in Optiland's sign convention. |
 | `lenses/tir_collimator.py` | `TIRCollimator`: the LED collimator of US 7,762,697 B2, a central lens inside a TIR ring, both faces designed exactly. |
 | `lenses/fresnel.py` | `FresnelLens`: a straight-facet Fresnel collimator for a point F, its grooves towards F or away. The central cap is exact (a conic, or a spline for grooves facing away, or that spline's best-fit conic); each facet is tilted so that the ray of F through its middle leaves parallel, or (grooves towards F, `facets="conic"`) is exact, a hyperbola of focus F like the cap; risers lean by a draft angle; tips and troughs are rounded to a tool radius (`tip_radius`, arcs labelled T and V). |
+| `nonimaging_bricks.py` | The faces of a nonimaging optic as bricks, each with the property it guarantees and that property checked when made (`C-LIGHT-13`): `flat_face`, `refracting_wall`, `collimating_face`, `tir_face`; `join_faces` closes the upper half's faces into one outline, a step where two faces do not meet; `tir_cup_faces`, the TIR cup made by them, which is `TIRCollimator`'s section exactly; `FacesGlass`, the recipe of a glass joined from its faces. |
 | `lenses/collimator_design.py` | The constructions both collimators share: a ray through a flat face, the face behind it that collimates a point (a Cartesian oval), the inverse (the ray that reaches a given point), points and normals as a spline edge, and a least-squares conic fit. |
 | `lenses/profile_scan.py` | A measured lens face: a profilometer's DXF read, fitted with an even asphere and its vertex and tilt, and modelled as fitted and as measured; and the inverse, a designed face exported as an even asphere, checked between its fitted points, read back, and its metrology plan. |
 | `mirrors/conic.py` | `ConicMirror` and `CircularArcMirror`: exact curved mirrors, met by a quadratic and reflected about the exact normal. |
@@ -136,7 +148,11 @@ One line a module; the longer entries continue under *Module details* below.
 | `prism_utils.py`, `tir_utils.py` | Dispersion formulas, critical-angle helpers, and the derivation behind the refractometer's constructor. |
 | `profile_export.py` | Writing a `profile.json` for the 3D bridge, a revolve checked against the element's declared symmetry, and an assembly on an axis. |
 | `sources/source_spec.py`, `sources/ray_set_source.py` | The source half of the 2D–3D handoff: source specifications, a patch's section, a measured LED's spec, and `RaySetSource`. |
-| `sources/rayfile.py` | A measured LED's rays (`P-RAYFILE`): `read_rayfile` (IES TM-25, only the layout checked against a file), `write_tm25` (the same layout, for synthetic files), `intensity_vs_angle` (the far field, flux per steradian against the angle from the axis). numpy only. |
+| `sources/rayfile.py` | A measured LED's rays (`P-RAYFILE`): `read_rayfile` (IES TM-25, the layouts files have shown, the flags deciding the columns, the unit kept, the rays' flux checked against the header: `C-SOURCE-04`, `C-SOURCE-05`; or Zemax binary, millimetres and flux-only records, other fields refused by name: `C-SOURCE-09`), `sniff_format` (the format a file's first bytes name), `write_tm25` (those layouts and the variants makers' files have, for synthetic files), `write_zemax_bin` (the Zemax layout and its refused fields), `intensity_vs_angle` (the far field, flux per steradian against the angle from the axis). numpy only. |
+| `sources/source_description.py` | What a rayfile's light is (`C-SOURCE-06`): `describe` (the apparent source its forward light seems to come from, its height, 90 % disc and offset from the axis, the half-flux angle, the flux, its unit and check, the distance from a maker's stated focus), `disc_at`; `placement_shift`, the point a placement by the apparent source puts on the focus (`C-SOURCE-08`). numpy only. |
+| `sources/led_package.py` | A synthetic LED (`C-SOURCE-06`): `LedPackage`, a square Lambertian chip bare or under a half-ball dome (Snell and Fresnel at the sphere, an absorbing base), as a `Rayfile`. numpy only. |
+| `sources/led_library.py` | The LED library (`P-LED-LIBRARY`, `C-SOURCE-07`): `LedLibrary` (`open`: made in an empty folder, rebuilt from the folders; `find`, `entry`, `rays`, `confirm`, `add_package`), the keys, the checks, `GUIDE` (how an agent brings a package in, notes by maker). stdlib and numpy. |
+| `sources/led_package_flow.py` | The flow `led_package` (`C-SOURCE-07`): `LedPackageFlow` asks for the library, the unzipped package, each file's role, the maker's stated facts with their sources, the terms and the ray counts, checks each answer, and writes the entry. Needs the `flows` extra. |
 | `sources/rayfile_slice.py` | A rayfile in a 2D section of a symmetric optic (`C-SOURCE-03`): `slice_rayfile` turns each ray about the axis into the plane with its direction kept, keeps those passing within a stated distance of the axis, and reports `skew_share`, the flux it could not keep; `RayfileSlice.source_2d` emits them. |
 | `sources/radiation_plot.py` | A rayfile's radiation pattern and its slice's (`C-SOURCE-03`): `radiation_pattern` (intensity against the signed angle from the axis: the 3D half averages, the 3D cross sections in the plane and across it, the slice scaled to the whole flux; the share within stated angles), `radiation_plot_svg` (drawn as a datasheet draws it, cartesian or polar, with svgwrite). |
 | `sources/rayfile_slicing_flow.py` | `RayfileSlicingFlow`: choosing a slice's limit on h from a table of the flux each limit keeps. |
@@ -153,7 +169,7 @@ The prism family. `BasePrism` owns the two-label scheme, the per-surface edge me
 
 ### `lenses/tir_collimator.py`
 
-`TIRCollimator`: the LED collimator of US 7,762,697 B2, FIG. 3, as a section to revolve: a central lens (flat rear face, front face designed to collimate a point F) inside a ring (cavity wall, a face designed to send the light of F out parallel by total internal reflection, a flat exit face, a mounting protrusion). Both designed faces are exact points with exact normals, built by constant optical path length, stored as spline edges; the central face can instead be its best-fit conic. Defaults are the patent's figure read in units of its 1 mm chip. `design` reports where each channel begins and ends, in angles from F, and the margin over the critical angle.
+`TIRCollimator`: the LED collimator of US 7,762,697 B2, FIG. 3, as a section to revolve: a central lens (flat rear face, front face designed to collimate a point F) inside a ring (cavity wall, a face designed to send the light of F out parallel by total internal reflection, a flat exit face, a mounting protrusion). Both designed faces are exact points with exact normals, built by constant optical path length, stored as spline edges; the central face can instead be its best-fit conic. Defaults are the patent's figure read in units of its 1 mm chip. `design` reports where each channel begins and ends, in angles from F, and the margin over the critical angle. `TIRCollimator.free_proportions` builds it from its six free proportions for a search over them (`C-LIGHT-09`): the mount follows the cavity, just outside its rear end, and the ring takes all of the cavity's light.
 
 ### `lenses/profile_scan.py`
 
@@ -285,7 +301,7 @@ Writing a `profile.json` for the 3D bridge, with the `sources` the element is de
 
 ### `sources/source_spec.py`, `sources/ray_set_source.py`
 
-The source half of the handoff (`P-SOURCE-SPEC`): `validate_source_spec`, a patch's frame and its exact section by the scene plane (`source_axes`, `patch_centre`, `patch_section`), `build_source_2d`, and a profile's sources (`profile_sources`, `merged_sources`). A measured LED (schema 1.4): `rayfile_source_spec` writes one (path, parser format, the file's count, flux and digest, the slice), `spec_rayfile` reads its file back and refuses another; in 2D it is its recorded slice, checked. `RaySetSource` emits a given list of rays, independent of the scene's ray density. The 3D builder is the bridge's (`optiland_scene_bridge`).
+The source half of the handoff (`P-SOURCE-SPEC`): `validate_source_spec`, a patch's frame and its exact section by the scene plane (`source_axes`, `patch_centre`, `patch_section`), `build_source_2d`, and a profile's sources (`profile_sources`, `merged_sources`). A measured LED (schema 1.4): `rayfile_source_spec` writes one (path, parser format, the file's count, flux and digest, the slice), `spec_rayfile` reads its file back and refuses another; in 2D it is its recorded slice, checked. Placed by its apparent source (`place`, recorded as `placed`; `rayfile_origin`), its position is the origin that follows, and its slice is folded about the axis it is placed on (`slice_axis`, `spec_slice`, `C-SOURCE-08`). `RaySetSource` emits a given list of rays, independent of the scene's ray density. The 3D builder is the bridge's (`optiland_scene_bridge`).
 
 ### `grin.py`
 
@@ -357,6 +373,7 @@ Choosing a slice's limit on h (`C-SOURCE-03`): `RayfileSlicingFlow` asks for a r
 | `C-SMS-06` | **Owns** it. The path length adjustment finds the S_B that gives the curve through the top points the SMS normal at the seed; adjusted, the chain is smooth and the traced lens takes tilted edge beams to the receiver's edges. |
 | `C-SMS-07` | **Owns** it. A thin-edge lens starts at an edge on curve e with the wedge that sends the four edge rays; its étendue is the same in and out, and traced it takes each edge front to its target; the lens for a prescribed intensity, traced, gives that intensity. |
 | `C-SMS-09` | **Owns** it. A lens cut in two across an air gap keeps every ray's optical path: the gap's two new faces, solved between the kept outer faces' eikonals, satisfy their optical paths and Snell's law to the solver's tolerance. |
+| `C-LIGHT-13` | **Shares** it with `blocks`. A nonimaging brick is a face with a stated property, checked when made; the cup's faces joined are its constructor's section. |
 | `C-SMS-08` | **Owns** it. The direct RXI is a fixed point of the book's bottom-from-top step, and a perturbed top iterates back to it within 1e-3. |
 | `C-SMS-04` | **Owns** it. The XX sends every unshaded edge ray onto the receiver's edge, collects its acceptance, declares its symmetry, and its decentred secondary loses light alike either way. |
 | `C-SMS-03` | **Shares** it with `analysis_field`. The mirror optic for a prescribed intensity gives it, traced, with no light outside the region; a constant lit area designs the CPC; folding is refused. |
@@ -391,6 +408,12 @@ Choosing a slice's limit on h (`C-SOURCE-03`): `RayfileSlicingFlow` asks for a r
 | `C-BRIDGE-06` | **Owns** it, with `optiland_scene_bridge`. `from_profile` keeps every edge's name, role and mechanism, and refuses an outline that does not close, winds clockwise, carries a wrong normal, or has a point on a curved span that is off the curve (circle, conic or spline) the span declares. |
 | `C-SOURCE-01` | **Owns** it, with `optiland_scene_bridge`. A source specification is validated here, and its 2D source is its exact section by the scene plane, with the same emission law. |
 | `C-SOURCE-02` | **Owns** it, with `optiland_scene_bridge`. A rayfile is read only in the layout checked against a file; every other is refused by the field that differs. |
+| `C-SOURCE-04` | **Owns** it. A TM-25 file is read in every layout a file has shown, a flag no file has shown refused by name, its rays' flux compared with its header. |
+| `C-SOURCE-05` | **Owns** it, with `optiland_scene_bridge`. A rayfile's unit is kept through the light at a plane; a comparison across units is refused. |
+| `C-SOURCE-06` | **Owns** it. A rayfile is described by the source its forward light seems to come from; `LedPackage` gives a chip's rays, bare or domed. |
+| `C-SOURCE-09` | **Owns** it. A Zemax binary file is read as far as a maker's file shows the layout, a field not read refused by name, its rays' flux compared with its ray-set flux; the library keeps it as TM-25. |
+| `C-SOURCE-08` | **Owns** it, with `optiland_scene_bridge`. Placing a rayfile by its apparent source: `placement_shift`, the spec's `placed` and `rayfile_origin`, the 2D slice folded about the placed axis (`spec_slice`). |
+| `C-SOURCE-07` | **Owns** it, with `agentic_layer` and `blocks`. The LED library's folder, keys and rebuild, and the flow that brings a package in, each answer checked. |
 | `C-SOURCE-03` | **Owns** it, with `optiland_scene_bridge`. A rayfile slice keeps each ray's direction, keeps only the near-meridional rays, and reports the share it could not keep, and its radiation pattern against the LED's. |
 | `C-LABEL-02` | **Implements** it. The class owns each surface's role; the template that assembles a compound device owns how they compose. |
 | `C-ZOOM-01` | **Owns** it. A reflector in nested sections is placed by one travel by the mirror-splitting rule; a placement that cuts one wall through another is refused; the outer section's lit test; the walls go to a scene as 2D mirrors and through a sheet profile to 3D. |

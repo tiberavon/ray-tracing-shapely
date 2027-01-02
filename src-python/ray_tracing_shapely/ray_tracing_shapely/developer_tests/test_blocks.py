@@ -196,6 +196,8 @@ UNTYPED = {
     ("LightPipe", "centre_line"): "segments [\"line\", length] or [\"arc\", radius, angle]",
     ("LightPipe", "tip_params"): "the tip's sizes, by name",
     ("LightPipe", "entry_params"): "the entry's sizes, by name",
+    ("FacesGlass", "faces"): "the faces as data (face_brick types one)",
+    ("FacesGlass", "paths"): "paths, each a list of [label, mechanism]",
 }
 
 #: The arguments that are lengths. A float with any other name is refused here until it is looked at:

@@ -15,6 +15,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 """
 
+import functools
 import math
 from typing import List, Optional, Dict, Any, Union, Tuple, TYPE_CHECKING
 
@@ -31,6 +32,34 @@ else:
 if TYPE_CHECKING:
     from ..ray import Ray
     from ..geometry import Point
+
+
+def _checked_motion(fn):
+    """``fn`` (a glass's move, rotate or scale), followed by the overlap check once the outermost such call ends."""
+    @functools.wraps(fn)
+    def wrapper(self, *args, **kwargs):
+        scene = getattr(self, 'scene', None)
+        if scene is None or not getattr(scene, 'check_glass_overlaps', True) or self not in getattr(scene, 'objs', ()):
+            return fn(self, *args, **kwargs)
+        depth = getattr(scene, '_glass_motion_depth', 0)
+        if depth == 0:
+            scene._glass_moved = []
+        scene._glass_motion_depth = depth + 1
+        try:
+            out = fn(self, *args, **kwargs)
+            scene._glass_moved.append(self)
+        finally:
+            scene._glass_motion_depth = depth
+        if depth == 0:
+            from ...analysis.glass_overlap import forget, warn_glass_overlaps
+            moved = list({id(o): o for o in scene._glass_moved}.values())
+            scene._glass_moved = []
+            for o in moved:
+                forget(scene, o)
+            warn_glass_overlaps(scene, moved, stacklevel=3)
+        return out
+    wrapper._checks_overlap = True
+    return wrapper
 
 
 class BaseGlass(BaseSceneObj):
@@ -63,6 +92,24 @@ class BaseGlass(BaseSceneObj):
     """
 
     merges_with_glass = True
+
+    # =========================================================================
+    # PYTHON-SPECIFIC FEATURE: Overlap check when a glass moves (C-SCENE-02)
+    # =========================================================================
+    # Upstream traces overlapping glasses (the indices multiply), so a lens
+    # pushed into another traces without complaint. Each subclass's move,
+    # rotate and scale are wrapped so that, once the outermost of them
+    # returns, the glasses moved are checked against the rest of their scene
+    # (analysis.glass_overlap): a group moving its parts one at a time is
+    # judged where it ends.
+    # =========================================================================
+
+    def __init_subclass__(cls, **kwargs: Any) -> None:
+        super().__init_subclass__(**kwargs)
+        for name in ('move', 'rotate', 'scale'):
+            fn = getattr(cls, name, None)
+            if fn is not None and not getattr(fn, '_checks_overlap', False):
+                setattr(cls, name, _checked_motion(fn))
 
     # =========================================================================
     # PYTHON-SPECIFIC FEATURE: Edge Labeling

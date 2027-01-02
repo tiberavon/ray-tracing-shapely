@@ -68,6 +68,16 @@ about it. It has no emission law, size or flux of its own; instead:
     wavelength_um    optional: one wavelength; the file's spectrum otherwise
                      (its peak, in 2D).
 
+    placed           optional, {"by", "at", "shift_mm"}: the source placed by
+                     its apparent source (``rayfile_source_spec``'s
+                     ``place``): ``by`` one of "apparent_height" and
+                     "apparent_source" (``source_description.PLACEMENTS``),
+                     ``at`` where that point is, [a, b, c], ``shift_mm`` the
+                     point in the file's frame, (x, y, z) mm. ``position``
+                     stays the file's origin, at - shift along the file's
+                     axes (``rayfile_origin``), so 2D and 3D build from it
+                     unchanged; a ``position`` that is not that is refused.
+
 ``flux`` and ``flux_unit`` are filled in from the ``rayfile`` block (given,
 they must equal it).
 
@@ -102,15 +112,19 @@ the section's own rays, not the 3D source's total.
 from __future__ import annotations
 
 import copy
+import dataclasses
 import hashlib
 import json
 import math
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Mapping, Optional, Sequence, Tuple
 
+import numpy as np
+
 from .ray_set_source import RaySetSource
 from .rayfile import FORMATS, Rayfile, read_rayfile
-from .rayfile_slice import slice_rayfile
+from .rayfile_slice import RayfileSlice, slice_rayfile
+from .source_description import PLACEMENTS, describe, placement_shift
 
 if TYPE_CHECKING:
     from ...core.scene import Scene
@@ -227,7 +241,7 @@ _SLICE_FIELDS = {"max_offset_mm", "kept_share", "rays_kept"}
 
 def _validate_rayfile_spec(spec: Mapping[str, Any], name: str) -> Dict[str, Any]:
     allowed = {"name", "kind", "position", "direction_deg", "roll_deg", "rayfile", "slice", "wavelength_um",
-               "flux", "flux_unit"}
+               "flux", "flux_unit", "placed"}
     unknown = sorted(set(spec) - allowed)
     if unknown:
         raise ValueError(f"source {name!r}: unknown field(s) {unknown} for kind 'rayfile'")
@@ -280,7 +294,59 @@ def _validate_rayfile_spec(spec: Mapping[str, Any], name: str) -> Dict[str, Any]
     if wl is not None and not float(wl) > 0.0:
         raise ValueError(f"source {name!r}: wavelength_um must be > 0, got {wl}")
     out["wavelength_um"] = None if wl is None else float(wl)
+    if "placed" in spec:
+        out["placed"] = _validate_placed(spec["placed"], out, name)
     return out
+
+
+def _validate_placed(placed: Any, out: Mapping[str, Any], name: str) -> Dict[str, Any]:
+    if not isinstance(placed, Mapping) or set(placed) != {"by", "at", "shift_mm"}:
+        raise ValueError(f"source {name!r}: 'placed' must have exactly ['at', 'by', 'shift_mm'], got "
+                         f"{sorted(placed) if isinstance(placed, Mapping) else placed!r}")
+    if placed["by"] not in PLACEMENTS[1:]:
+        raise ValueError(f"source {name!r}: placed by one of {list(PLACEMENTS[1:])}, got {placed['by']!r}")
+    at = _floats(placed["at"], (2, 3), "placed.at", name)
+    at = at if len(at) == 3 else at + [0.0]
+    shift = _floats(placed["shift_mm"], (3,), "placed.shift_mm", name)
+    origin = rayfile_origin(at, out["direction_deg"], out["roll_deg"], shift)
+    if max(abs(a - b) for a, b in zip(origin, out["position"])) > 1e-9:
+        raise ValueError(f"source {name!r}: placed by {placed['by']} at {at}, its position is the file's origin "
+                         f"{[round(v, 12) for v in origin]}, got {out['position']}")
+    return {"by": placed["by"], "at": at, "shift_mm": shift}
+
+
+def rayfile_origin(at: Sequence[float], direction_deg: float, roll_deg: float,
+                   shift_mm: Sequence[float]) -> List[float]:
+    """Where a rayfile's origin goes, scene frame (a, b, c), for the point ``shift_mm`` of its frame to be at ``at``.
+
+    The file's x, y and z lie along the source's ``e_out``, ``e_in`` and ``n`` (``rayfile_frame``).
+    """
+    ax = source_axes({"direction_deg": float(direction_deg), "roll_deg": float(roll_deg)})
+    at = [float(v) for v in at] + [0.0] * (3 - len(at))
+    sx, sy, sz = (float(v) for v in shift_mm)
+    return [at[i] - sx * ax["e_out"][i] - sy * ax["e_in"][i] - sz * ax["n"][i] for i in range(3)]
+
+
+def slice_axis(spec: Mapping[str, Any]) -> Tuple[List[float], Tuple[float, float]]:
+    """The axis a rayfile spec is sliced about: its point, scene frame (a, b, c), and the file's (x, y) it passes.
+
+    The file's own axis, at its origin, unless the source is placed by its apparent source: then the file's line
+    through the source's centre, which is where the optic's axis is (``placed.at``).
+    """
+    shift = spec.get("placed", {}).get("shift_mm", (0.0, 0.0, 0.0))
+    sx, sy = float(shift[0]), float(shift[1])
+    ax = source_axes(spec)
+    point = [spec["position"][i] + sx * ax["e_out"][i] + sy * ax["e_in"][i] for i in range(3)]
+    return point, (sx, sy)
+
+
+def spec_slice(spec: Mapping[str, Any], rayfile: Rayfile, max_offset_mm: float) -> RayfileSlice:
+    """A validated rayfile spec's 2D slice of ``rayfile``, folded about the axis it is placed on (``slice_axis``)."""
+    point, (sx, sy) = slice_axis(spec)
+    if sx or sy:
+        rayfile = dataclasses.replace(rayfile, positions=rayfile.positions - np.array([sx, sy, 0.0]))
+    return slice_rayfile(rayfile, (point[0], point[1]), spec["direction_deg"], max_offset_mm=max_offset_mm,
+                         roll_deg=spec["roll_deg"])
 
 
 def file_sha256(path: Any) -> str:
@@ -326,7 +392,8 @@ def spec_rayfile(spec: Mapping[str, Any], base_dir: Any = None) -> Rayfile:
 
 def rayfile_source_spec(name: str, path: Any, position: Sequence[float], direction_deg: float, *,
                         roll_deg: float = 0.0, max_offset_mm: Optional[float] = None, format: str = "tm25",
-                        base_dir: Any = None, wavelength_um: Optional[float] = None) -> Dict[str, Any]:
+                        base_dir: Any = None, wavelength_um: Optional[float] = None,
+                        place: str = "origin") -> Dict[str, Any]:
     """Write a ``rayfile`` source spec for a file, with its slice if a limit on h is given.
 
     Reads the file once, to record its count, flux and digest, and, with
@@ -336,25 +403,36 @@ def rayfile_source_spec(name: str, path: Any, position: Sequence[float], directi
         name: The source's name.
         path: The file, as it is to be written into the spec: relative to
             ``base_dir`` (the profile's folder) or absolute.
-        position, direction_deg, roll_deg: The placement, as ``rayfile_frame``'s.
+        position, direction_deg, roll_deg: The placement, as ``rayfile_frame``'s: ``position`` is where the
+            point ``place`` names goes (the file's origin by default).
         max_offset_mm: The slice's limit on h (``slice_rayfile``), or None
             for a source used in 3D only.
         format: The parser's format, one of ``FORMATS``.
         wavelength_um: One wavelength, or None for the file's spectrum.
+        place: One of ``source_description.PLACEMENTS``: ``"origin"``; ``"apparent_height"`` (the apparent
+            source's height on the file's axis at ``position``); ``"apparent_source"`` (the apparent source
+            itself, its offset taken out). Recorded as ``placed``.
     """
     resolved = _resolve(str(path), base_dir)
     rayfile = read_rayfile(resolved, format)
+    at = [float(v) for v in position]
+    origin, placed = at, None
+    if place != "origin":
+        shift = placement_shift(describe(rayfile) if place in PLACEMENTS else None, place)
+        origin = rayfile_origin(at, direction_deg, roll_deg, shift)
+        placed = {"by": place, "at": at + [0.0] * (3 - len(at)), "shift_mm": list(shift)}
     spec: Dict[str, Any] = {
-        "name": name, "kind": "rayfile", "position": [float(v) for v in position],
+        "name": name, "kind": "rayfile", "position": origin,
         "direction_deg": float(direction_deg), "roll_deg": float(roll_deg),
         "rayfile": {"path": str(path), "format": format, "n_rays": rayfile.n_rays, "flux": rayfile.total_flux,
                     "flux_unit": rayfile.flux_unit, "sha256": file_sha256(resolved)},
     }
     if wavelength_um is not None:
         spec["wavelength_um"] = float(wavelength_um)
+    if placed is not None:
+        spec["placed"] = placed
     if max_offset_mm is not None:
-        slc = slice_rayfile(rayfile, tuple(spec["position"][:2]), direction_deg, max_offset_mm=max_offset_mm,
-                            roll_deg=roll_deg)
+        slc = spec_slice(validate_source_spec(spec), rayfile, max_offset_mm)
         spec["slice"] = {"max_offset_mm": float(max_offset_mm), "kept_share": 1.0 - slc.skew_share,
                          "rays_kept": int(len(slc.flux))}
     return validate_source_spec(spec)
@@ -511,13 +589,12 @@ def _rayfile_source_2d(scene: "Scene", spec: Dict[str, Any], base_dir: Any) -> R
     if "slice" not in spec:
         raise ValueError(f"source {name!r}: a rayfile has a 2D section only once it is sliced: give 'slice' "
                          "(rayfile_source_spec with max_offset_mm)")
-    if abs(spec["position"][2]) > PLANE_TOL:
-        raise ValueError(f"source {name!r}: a rayfile sliced about an axis at c = {spec['position'][2]} is off "
-                         "the 2D plane")
+    axis_c = slice_axis(spec)[0][2]
+    if abs(axis_c) > PLANE_TOL:
+        raise ValueError(f"source {name!r}: a rayfile sliced about an axis at c = {axis_c} is off the 2D plane")
     rayfile = spec_rayfile(spec, base_dir)
     rec = spec["slice"]
-    slc = slice_rayfile(rayfile, tuple(spec["position"][:2]), spec["direction_deg"],
-                        max_offset_mm=rec["max_offset_mm"], roll_deg=spec["roll_deg"])
+    slc = spec_slice(spec, rayfile, rec["max_offset_mm"])
     if len(slc.flux) != rec["rays_kept"] or not math.isclose(1.0 - slc.skew_share, rec["kept_share"],
                                                              rel_tol=1e-9, abs_tol=1e-12):
         raise ValueError(f"source {name!r}: the slice keeps {len(slc.flux)} rays, {1.0 - slc.skew_share:.6f} of the "

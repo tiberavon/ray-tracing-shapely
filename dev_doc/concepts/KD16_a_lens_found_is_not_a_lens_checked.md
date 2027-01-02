@@ -1,9 +1,9 @@
 ---
 key: KD16
 title: Why a lens found is not a lens checked
-one_line: A published prescription that agrees with its own numbers (its focal length recomputed, its glasses resolved) has shown only that it was read correctly; whether it is the lens the patent or the book prints is a separate check, against a second source or the original, and each design carries which of the two it has passed.
+one_line: A published prescription that agrees with its own numbers (its focal length recomputed, its glasses resolved) has shown only that it was read correctly; whether it is the lens the patent or the book prints is a separate check, against a second source or the original, and each design carries which of the two it has passed. The same holds for a light source read from a maker's file.
 status: active
-informs: [imaging_algebra, imaging_measures, imaging_agentic]
+informs: [imaging_algebra, imaging_measures, imaging_agentic, nonimaging_design, agentic_layer, C-IMG-64, C-IMG-67, C-SOURCE-04, C-SOURCE-06, C-SOURCE-07, C-SOURCE-09]
 since: 0.7
 ---
 
@@ -48,9 +48,32 @@ done otherwise.
 - Two transcriptions that agree with neither lineage stated are recorded as
   agreeing, not as independent: one may still be a copy of the other.
 
+## The same for a light source
+
+A maker's rayfile is a measurement someone else made and wrote in a format
+someone else defined. Reading it proves that its bytes were decoded: the
+rays sum to the flux in its header, the directions are unit vectors, the
+apparent source sits where the rays say. None of that says the file holds
+the LED its datasheet describes, at the current and temperature the
+datasheet states.
+
+So an LED kept in the LED library has the same two levels. It is *read*
+when its files have been decoded and its own numbers checked against each
+other and against what the maker states (the flux, the stated focus). It is
+*confirmed* only when a person has compared it with the datasheet, and the
+entry records who, when and what they compared.
+
+- The reader refuses what no file has shown rather than guessing at it, and
+  reports a header that disagrees with its rays instead of hiding it
+  (`C-SOURCE-04`, `C-SOURCE-09`).
+- A rayfile describes itself from its rays, not from its file name
+  (`C-SOURCE-06`).
+- An entry's trust is `read` until the tool that confirms it is called with a
+  name (`C-SOURCE-07`).
+
 ## What this does not claim
 
-That a confirmed design is the patent's. Two transcriptions can share an
+That a confirmed design is the patent's, or that a confirmed LED is the one on the bench. Two transcriptions can share an
 error copied from a common file. Only the comparison with the original is a
 check of the original, and it is recorded as such.
 

@@ -71,6 +71,14 @@ crossing, not to relitigate these three:
   `analysis/scene_file`. Resolving the base through that one registry keeps
   a milled glass and a scene file in step; a copy of the registry here
   would drift. Deferred to call time, as the simulator's two are.
+- `core/scene.py` (`add_object`, `glass_overlaps`) and
+  `core/scene_objs/base_glass.py` (the wrapper of every glass's `move`,
+  `rotate` and `scale`): import `analysis.glass_overlap` *inside the
+  function body*, to warn when a glass added or moved overlaps another
+  (`C-SCENE-02`). The check needs shapely's polygons of the outlines, which
+  the analysis layer builds; the core only calls it. Deferred to call time,
+  as the simulator's are (`analysis.glass_overlap` imports `core` at module
+  level).
 
 Run with:
     python src-python/ray_tracing_shapely/developer_tests/test_architecture_layering.py
@@ -96,6 +104,8 @@ _ALLOWED: Set[Tuple[str, str]] = {
     ('core/svg_renderer.py', 'analysis'),
     ('optical_elements/prisms/tir_utils.py', 'analysis'),
     ('optical_elements/glass_working/milling.py', 'analysis'),
+    ('core/scene.py', 'analysis'),
+    ('core/scene_objs/base_glass.py', 'analysis'),
 }
 
 

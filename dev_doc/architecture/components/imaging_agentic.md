@@ -26,6 +26,9 @@ tools.
 - **`KC9`.** Each block is a step of the design, recorded on the lens it
   returns (`steps`).
 - **`KC8`.** The tools report per surface where the measures do.
+- **`KD16`.** The collection index an agent queries by SQL carries each
+  design's `confirmed_by`, so a design found says what confirms it, or that
+  nothing does yet.
 
 ## Modules
 

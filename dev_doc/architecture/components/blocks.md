@@ -314,6 +314,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `blocks/evenness.py` | `evenness`: a detector's length cut into equal parts and their light compared, as numbers and a picture. |
 | `blocks/economics.py` | The blocks from a design to its tolerances and its cost: `tolerance_sensitivity`, `part_estimate`, `cost_of_light`, `beam_metrics`. |
 | `blocks/moulding_cost.py` | The cost of a moulded optic factor by factor (`C-MFG-21`): `cooling_time` (a plate, a box or a cylinder), `cooling_fem` (a section by finite elements, with a share of the volume left hot and a contact at the wall, `C-MFG-22`), `cycle_time`, `cost_inputs`, `tooling_cost`, `moulding_cost`, `coating_cost`, `part_cost`, `capacity`, `drying`, `yield_from_samples`, `yield_cost`, `cavity_choice`, `cost_sensitivity`, `cost_band`, `module_cost`; `band_of` (a time band by hand). |
+| `blocks/led_library.py` | `find_led`: the LEDs of a library that match (text, trust, unit, largest apparent source, widest light), each in a few fields; `open_led`: one LED's processed rays as a rayfile, with its description (`C-SOURCE-07`). |
+| `blocks/nonimaging_bricks.py` | `face_brick`: a face of a nonimaging optic with the property it guarantees, its checks holding; `tir_cup_faces`: the TIR cup's faces from its free proportions; `join_faces`: faces joined into one glass on an axis (`C-LIGHT-13`). |
 | `blocks/lens_bricks.py` | `brick`: a lens fragment with the property it guarantees, its checks holding (`C-IMG-50`); `rule_lens`, `rule_lens_search`: lenses of surface rules, one layout or a ranked search (`C-IMG-59`). |
 | `blocks/matrix_sheets.py` | `matrix_sheet`: a first-order system, given as numbers, drawn with a 2 × 2 matrix per gap and power, their product and its reading (`C-IMG-60`). |
 | `blocks/cardinal_points.py` | `cardinal_points`: a centred lens's focal, principal and nodal points from its surfaces, with any medium on each side, and the lens drawn with them (`C-IMG-61`). |
@@ -359,6 +361,8 @@ float, so a chain run through JSON gives the numbers a chain run live does.
 | `C-UNITS-02` | **Relies on** it. A quantity's JSON form is the unit-bearing text that contract fixes. |
 | `C-MFG-21` | **Owns** it. The moulding cost blocks give the cost model's numbers factor by factor: a time a band, a cost at its two ends, every input sourced. |
 | `C-MFG-22` | **Shares** it with `manufacturability`: `cooling_time` with a box or a cylinder, and `cooling_fem`, are the series and the finite elements that contract checks against each other. |
+| `C-SOURCE-07` | **Shares** it with `nonimaging_design`: `find_led` and `open_led` read the library; `open_led` refuses a count the LED has not. |
+| `C-LIGHT-13` | **Shares** it with `nonimaging_design`: the `face_brick` block and the `nonimaging_face` type carry a face only when its checks hold. |
 | `C-IMG-50` | **Shares** it with `imaging_algebra`: the `brick` block and the `lens_brick` type carry a brick only when its checks hold. |
 | `C-IMG-54` | **Shares** it with `imaging_algebra`: the `lens_part` type takes a brick or a lens record, the parts a join takes. |
 | `C-IMG-56` | **Owns** it. A claim is a block: `check_against` reports a value against its reference by a test (within, beyond, below, above), a failing claim reported and not raised; `value_at`, `combine_numbers` and `table_difference` bring its number out of another output. |

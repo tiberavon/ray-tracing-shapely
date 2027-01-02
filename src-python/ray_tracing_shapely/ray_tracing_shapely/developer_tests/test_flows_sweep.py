@@ -299,15 +299,23 @@ def test_c_flow_04_recover_all_after_the_waiter_died(tmp_path):
     cid = config_id(cfg)
     waiter = subprocess.Popen([sys.executable, "-c", WAITER, str(tmp_path)])
     try:
+        # until chunk 0 is kept and chunk 1 runs: chunk 1 starts only once chunk 0's worker has exited,
+        # which on a loaded machine can be after chunk 0 is kept; killed before that, chunk 1 is queued
+        # and recover_all rightly cancels it
         deadline = time.time() + 90.0
-        while time.time() < deadline:                              # until chunk 0 is kept
+        while time.time() < deadline:
             if (tmp_path / "s.sqlite").exists():
                 with SweepStore(tmp_path / "s.sqlite") as store:
-                    if store.chunks(cid):
+                    kept = bool(store.chunks(cid))
+                group = [h for hb in read_heartbeats(tmp_path / "runs").values()
+                         for h in ((hb.get("detail") or {}).get("job") or {}).get("group") or []]
+                if kept and len(group) == 3:
+                    handle = Handle.from_dict(group[1])
+                    if executor_for(handle).status(handle).state == "running":
                         break
             time.sleep(0.3)
         else:
-            pytest.fail("chunk 0 was never kept")
+            pytest.fail("chunk 0 was never kept with chunk 1 running")
     finally:
         waiter.kill()                                             # the session's end, for the waiter
         waiter.wait()

@@ -22,7 +22,9 @@ What is checked:
   trace of the setup through a CPC is its ideal step at 30°; an immersed receiver (a face of a PMMA slab) gets
   the light Fresnel lets through the entrance, each ray counted once; a trough's rectangular aperture
   (``length_mm``) carries E · width · length and its rays cover it; a tubular receiver's étendue is 2 n × its
-  perimeter (2D), and a 2D trace through a CMPC delivers all of the light within ±θ to the tube, each ray once.
+  perimeter (2D), and a 2D trace through a CMPC delivers all of the light within ±θ to the tube, each ray once;
+  a spot's profile counts the light `delivered` counts on the same disc, its rings add up to it, and its share
+  and unevenness are a spot merit's on the same rays.
 - C-ECON-02: a cost per watt divides a part's cost band by a traced power, refuses an ideal one, adds a module's
   parts and says its band is wider; a result record needs its example, setups and economics.
 """
@@ -36,8 +38,8 @@ import pytest
 
 from ray_tracing_shapely.analysis.common_setups import (COMMON, ConcentratorSetup, Delivered, Envelope,
                                                          FiniteSourceSetup, IlluminatorSetup, SetupError, delivered,
-                                                         arrivals_2d, setups_dict, shape_area_mm2, trace_setup_2d,
-                                                         tube_arrivals_2d, tube_etendue)
+                                                         arrivals_2d, setups_dict, shape_area_mm2, spot_profile,
+                                                         trace_setup_2d, tube_arrivals_2d, tube_etendue)
 from ray_tracing_shapely.analysis.design_economics import (EconomicsError, design_economics, read_result,
                                                            write_result)
 from ray_tracing_shapely.core.scene import Scene
@@ -357,3 +359,32 @@ def test_c_econ_01_a_domed_emitter(dim, below):
     assert cos_n.min() > -1e-9 and cos_n.mean() == pytest.approx(2 / 3 if dim == 3 else math.pi / 4, abs=5e-3)
     with pytest.raises(SetupError):
         IlluminatorSetup().dome_rays((0.0, 0.0), 90.0, diameter_mm=0.0)
+
+
+def test_a_spot_profile_is_the_light_delivered_and_the_merit_on_the_same_rays():
+    from ray_tracing_shapely.analysis.light_merit import LightMerit
+
+    g = np.random.default_rng(5)
+    k, L, R = 4000, 1000.0, 60.0
+    xy = g.normal(0.0, 3.0, (k, 2))                                    # on the plane a = 0, (b, c)
+    slopes = g.normal(0.0, 0.04, (k, 2))
+    d = np.c_[np.ones(k), slopes]
+    d /= np.linalg.norm(d, axis=1)[:, None]
+    p = np.c_[np.zeros(k), xy]
+    w = g.uniform(0.5, 1.5, k)
+    w[:10] = 0.0
+    d[10:20] *= -1.0                                                  # going back: never counted
+    prof = spot_profile(p, d, w, (L, 0.0), 0.0, R, radii=(R / 2, R, 2 * R), of_w=w.sum() * 1.25)
+    got = delivered(p, d, w, (L, 0.0), 0.0, 2 * R, of_w=w.sum() * 1.25)
+    assert prof.share == pytest.approx(got.fraction, abs=1e-12) and prof.sigma * prof.of_w == pytest.approx(got.sigma_w)
+    assert sum(prof.ring_shares) == pytest.approx(prof.share, abs=1e-12)
+    assert prof.encircled[1] == (R, pytest.approx(prof.share, abs=1e-12)) and prof.encircled[0][1] < prof.share
+    assert len(prof.ring_edges_mm) == 9 and prof.ring_edges_mm[-1] == R and np.mean(prof.relative) == pytest.approx(1)
+    m = LightMerit(spot_radius_mm=R, distances_mm=(L,), evenness_weight=0.0)
+    planar = np.c_[d[:, 1], d[:, 2], d[:, 0]]                         # the merit's frame: z along the axis
+    v = m(xy, planar, w)                                               # a share of the power it is given
+    assert v.share / 1.25 == pytest.approx(prof.share, abs=1e-12)
+    assert v.unevenness == pytest.approx(prof.unevenness, abs=1e-12)
+    with pytest.raises(SetupError, match="positive radius"):
+        spot_profile(p, d, w, (L, 0.0), 0.0, 0.0)
+

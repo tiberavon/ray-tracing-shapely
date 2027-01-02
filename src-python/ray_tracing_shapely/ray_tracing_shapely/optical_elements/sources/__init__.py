@@ -17,19 +17,20 @@ limitations under the License.
 Light sources written here: a flat and a round lamp, a source that emits a
 given list of rays, the
 source specification that builds one source in 2D and in 3D, and a reader
-for a measured LED's rayfile (IES TM-25), its slice into the 2D plane, and its
+for a measured LED's rayfile (IES TM-25 or Zemax binary), its slice into the 2D plane, and its
 radiation plot.
 """
 
 from .lamps import FlatLamp, RoundLamp, lamps_power
 from .ray_set_source import RaySetSource
-from .rayfile import Rayfile, intensity_vs_angle, read_rayfile, write_tm25
+from .rayfile import Rayfile, intensity_vs_angle, read_rayfile, sniff_format, write_tm25, write_zemax_bin
 from .rayfile_slice import RayfileSlice, slice_rayfile
 from .radiation_plot import RadiationPattern, radiation_pattern, radiation_plot_svg
 from .source_spec import (build_source_2d, file_sha256, merged_sources, patch_centre, patch_section,
-                          profile_sources, rayfile_source_spec, source_axes, spec_rayfile, validate_source_spec)
+                          profile_sources, rayfile_origin, rayfile_source_spec, source_axes, spec_rayfile,
+                          validate_source_spec)
 
 __all__ = ["FlatLamp", "RadiationPattern", "RaySetSource", "Rayfile", "RayfileSlice", "RoundLamp", "build_source_2d", "file_sha256", "intensity_vs_angle", "lamps_power", "merged_sources", "patch_centre",
-           "patch_section", "profile_sources", "radiation_pattern", "radiation_plot_svg", "rayfile_source_spec", "read_rayfile", "slice_rayfile", "source_axes",
+           "patch_section", "profile_sources", "radiation_pattern", "radiation_plot_svg", "rayfile_origin", "rayfile_source_spec", "read_rayfile", "slice_rayfile", "sniff_format", "source_axes",
            "spec_rayfile", "validate_source_spec",
-           "write_tm25"]
+           "write_tm25", "write_zemax_bin"]

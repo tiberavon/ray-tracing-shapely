@@ -20,32 +20,35 @@ since: 0.3
 # C-SOURCE-02 — A measured LED's rays, read exactly or not at all, traced as they are
 
 **Assumptions.** The file is IES TM-25, binary. The standard is sold and the
-reader was written from a supplier's file, so only the layout checked
-against that file is read:
+reader was written from files, so only the layouts checked against files
+are read (`C-SOURCE-04`):
 - version 2013;
-- ray-data flags (1, 1, 1, 0, …): position, direction and flux per ray;
-- seven float32 per ray, filling the file after the header exactly.
+- ray-data flags with position, direction and one flux per ray, in W
+  (flag 2) or lm (flag 4);
+- the ray table filling the file after the header.
 
 **Guarantees.**
 - **Read exactly, or refused.**
-  - **Refused, by the field that differs:** another magic, version, flag
-    set or ray count, a direction more than 1e-4 from unit length, a
+  - **Refused, by the field that differs:** another magic, version, a flag
+    set no file has shown (`C-SOURCE-04`), or a ray count that does not fill the file, a direction more than 1e-4 from unit length, a
     negative flux.
   - **Kept raw:** header fields not decoded are returned as read, and
     nothing uses them.
 - **What a read returns.**
   - The rays, in the LED's frame: positions in mm, unit directions, flux
-    per ray in W.
+    per ray in the file's unit, W or lm (`C-SOURCE-05`).
   - The spectrum, as (nm, relative value).
-  - The product's name and the header's radiant flux.
+  - The product's name, the header's radiant and luminous flux, and the
+    rays' flux checked against it (`C-SOURCE-04`).
 - **Traced as read.** `RayfileSource` emits the file's records in order:
   - ray *k* of a run is record *k* mod *n*;
   - it is placed by `rayfile_frame`: the file's z along the emission axis,
     x along `e_out`, y along `e_in`, the axes of `C-SOURCE-01`;
   - each ray carries its own share of the flux, scaled to the source's
-    total, the file's by default;
+    total in W, the file's by default (a file in lumens converted,
+    `C-SOURCE-05`);
   - wavelengths are drawn from the file's spectrum, unless one is given.
-- **Written alike.** `write_tm25` writes the same layout, so the tests use
+- **Written alike.** `write_tm25` writes the same layouts, so the tests use
   synthetic files only. A supplier's file is used under its terms and is
   never needed by a shipped test.
 
@@ -54,7 +57,7 @@ read, written and read again gives the same rays and spectrum.
 
 **Units and frames.**
 - **Positions:** mm, in the LED's frame.
-- **Flux:** W.
+- **Flux:** W or lm, as the file gives it; W in a 3D trace.
 - **Spectrum:** nm in the file, µm in Optiland.
 
 **If the assumption is violated.** Loud.

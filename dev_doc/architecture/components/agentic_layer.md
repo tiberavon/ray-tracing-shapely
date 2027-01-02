@@ -105,12 +105,17 @@ That single fact explains most of what is in here.
   A separate program would need the whole simulation sent to it on every
   question.
 
+- **`KD16`** — the LED library's tools keep the two levels apart: `led_find`
+  and `led_entry` say whether an LED is `read` or `confirmed`, and only
+  `led_confirm`, given a person's name and note, raises it.
+
 ## Modules
 
 | File | What it holds |
 |---|---|
 | `analysis/agentic_tools.py` | The tools themselves; the store of named contexts (`_CONTEXTS`, the active one's name, `list_contexts`, `set_active_context`, `drop_context` for an agent, `clear_context` of one or all from Python), with `set_extension_context` and `get_extension_context`, a namespaced slot in each context for a package outside the core; and the two helpers that build an `ok` or an `error` answer. |
 | `analysis/agentic_db.py` | Builds the seven-table database from a run (and a lens's traced section's three optional tables, `populate_surface_tables`), holds the column descriptions `describe_schema` returns, and refuses queries that would modify data. |
+| `analysis/led_library_tools.py` | The LED library's four tools, added by an explicit `register()`: `led_guide` (how to bring a package in, notes by maker), `led_find`, `led_entry`, `led_confirm` (`C-SOURCE-07`). |
 | `analysis/tool_registry.py` | The catalogue of the Python API (`_REGISTRY`), the agent tools with their descriptions and parameter schemas (`get_agentic_tools`), the withdrawn ones with their reasons (`withdrawn_tools`), the list to publish derived from those two (`get_exposed_tools`), `register_tool` for a package outside the core, `check_tool_lists`, and the generators that write the paragraph a person pastes into the assistant's chat, which name exactly the published tools. |
 | `analysis/mcp_server.py` | The background server the assistant connects to, publishing `get_exposed_tools()`; `expose` for a tool registered after it was imported and before it starts. Written for `mcp` 1.x (the `agentic` extra pins `mcp<2`). |
 
@@ -147,6 +152,7 @@ checks it.
 
 | Contract | This component's part |
 |---|---|
+| `C-SOURCE-07` | **Shares** it with `nonimaging_design`: the library's tools; `led_confirm` records who confirmed. |
 | `C-AGENT-01` | **Makes** it. Every tool answers with the `ok`/`error` shape; nothing raises an exception toward the assistant. |
 | `C-AGENT-02` | **Makes** it. The three lists agree: the published list is derived, and the agreement is tested. |
 | `C-AGENT-03` | **Makes** it, with `optiland_nsq_run_registry`. A package's tools join the same lists through `register_tool`, and its live objects the same registry through `set_extension_context`. |
